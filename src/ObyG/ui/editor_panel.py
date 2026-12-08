@@ -91,15 +91,8 @@ class EditorPanelMixin:
         self.btn_reset = ctk.CTkButton(self.frame_toolbar, text="↺ Đặt lại", width=80, height=30, corner_radius=CORNER, fg_color=BTN_IDLE, hover_color=BTN_HOVER, text_color=TEXT_MAIN, font=FONT_BUTTON, command=self.reset_page_text)
         self.btn_reset.pack(side="left", padx=(0, 8))
 
-        self.btn_reocr = ctk.CTkButton(self.frame_toolbar, text="Re-OCR", width=70, height=30, corner_radius=CORNER, fg_color=BTN_IDLE, hover_color=BTN_HOVER, text_color=TEXT_MAIN, font=FONT_BUTTON, command=self.trigger_reocr_current_page)
-        self.btn_reocr.pack(side="left", padx=(0, 2))
-        self.btn_reocr.bind("<Button-3>", self.show_reocr_options_menu)
-
-        self.btn_reocr_menu = ctk.CTkButton(self.frame_toolbar, text="▾", width=24, height=30, corner_radius=CORNER, fg_color=BTN_IDLE, hover_color=BTN_HOVER, text_color=TEXT_MAIN, font=FONT_CAPTION, command=self.show_reocr_options_menu)
-        self.btn_reocr_menu.pack(side="left", padx=(0, 8))
-
-        self.btn_ruby = ctk.CTkButton(self.frame_toolbar, text="ふりがな", width=70, height=30, corner_radius=CORNER, fg_color=BTN_IDLE, hover_color=BTN_HOVER, text_color=TEXT_MAIN, font=("Yu Gothic UI", 12), command=self.toggle_ruby_view)
-        self.btn_ruby.pack(side="left", padx=(0, 8))
+        self.btn_reocr = ctk.CTkButton(self.frame_toolbar, text="OCR lại", width=76, height=30, corner_radius=CORNER, fg_color=BTN_IDLE, hover_color=BTN_HOVER, text_color=TEXT_MAIN, font=FONT_BUTTON, command=self.trigger_reocr_current_page)
+        self.btn_reocr.pack(side="left", padx=(0, 8))
 
         for button, hint in (
             (self.btn_move_up, "Đưa dòng đang chọn lên trên (Ctrl+↑)"),
@@ -109,9 +102,7 @@ class EditorPanelMixin:
             (self.btn_add_box, "Thêm một dòng mới"),
             (self.btn_del_box, "Xóa dòng đang chọn (bấm số No. rồi nhấn Del)"),
             (self.btn_reset, "Khôi phục toàn bộ chữ gốc của trang này"),
-            (self.btn_reocr, "Chạy lại OCR cho trang hiện tại"),
-            (self.btn_reocr_menu, "Chọn model / mức suy luận cho Re-OCR"),
-            (self.btn_ruby, "Bật/tắt hiển thị furigana"),
+            (self.btn_reocr, "Đọc lại trang đang xem (bỏ các sửa đổi của trang này)"),
         ):
             HoverTip(button, hint)
 
@@ -127,16 +118,6 @@ class EditorPanelMixin:
         self.btn_cancel_edit = ctk.CTkButton(self.frame_actions, text="Hủy", width=58, height=30, corner_radius=CORNER, fg_color=BTN_IDLE, hover_color=BTN_HOVER, text_color=TEXT_MAIN, font=FONT_BUTTON, command=self.cancel_editing)
         self.btn_cancel_edit.pack(side="right", padx=(0, 6))
 
-        self.seg_export = ctk.CTkSegmentedButton(self.frame_actions, values=list(EXPORT_CHOICES), height=30, corner_radius=CORNER, fg_color=BG_INPUT, selected_color=ROW_SELECTED, selected_hover_color=BTN_HOVER, unselected_color=BG_INPUT, unselected_hover_color=BTN_IDLE, text_color=TEXT_MAIN, font=FONT_BODY, command=lambda _choice: self.save_settings())
-        self.seg_export.set(EXPORT_CHOICES[0])
-        self.seg_export.pack(side="left")
-        HoverTip(
-            self.seg_export,
-            "Chọn định dạng file .txt khi lưu:\n"
-            "• Xuất chữ thuần: chỉ lưu chữ gốc\n"
-            "• Xuất kèm furigana: lưu dạng 漢字《かんじ》",
-        )
-
         self.frame_header = ctk.CTkFrame(self.frame_edit, fg_color=BTN_IDLE, corner_radius=0, height=30)
         self.frame_header.pack(fill="x")
         self.frame_header.grid_columnconfigure(1, weight=1)
@@ -144,7 +125,7 @@ class EditorPanelMixin:
         self.lbl_col_box = ctk.CTkLabel(self.frame_header, text="No.", font=FONT_SECTION, text_color=TEXT_MAIN, width=50)
         self.lbl_col_box.grid(row=0, column=0, padx=5, pady=3, sticky="w")
 
-        self.lbl_col_text = ctk.CTkLabel(self.frame_header, text="Text", font=FONT_SECTION, text_color=TEXT_MAIN)
+        self.lbl_col_text = ctk.CTkLabel(self.frame_header, text="Chữ", font=FONT_SECTION, text_color=TEXT_MAIN)
         self.lbl_col_text.grid(row=0, column=1, padx=5, pady=3, sticky="w")
 
         self.scroll_list = ctk.CTkScrollableFrame(self.frame_edit, fg_color=BG_INPUT, corner_radius=0, scrollbar_button_color=BORDER, scrollbar_button_hover_color=BTN_HOVER)

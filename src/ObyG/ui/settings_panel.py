@@ -1,7 +1,8 @@
-"""Settings panel, model discovery, configuration persistence, logging, and input loading mixin."""
+"""Setup panel: model state, run controls, theme, log, and input loading."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox
@@ -9,40 +10,19 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 
 from ObyG.core.config import (
-    API_MODE_OPTIONS,
-    API_PROVIDER_AI_STUDIO,
-    AppConfig,
     CONFIG_FILE,
-    DEFAULT_API_MODE,
-    DEFAULT_MODEL,
-    DEFAULT_PROMPT_MODE,
     DEFAULT_THEME,
-    DEFAULT_THINKING,
-    DEFAULT_THREADS,
     MAX_LOG_LINES,
-    PROMPT_MODE_LABELS,
-    RuntimeBatchConfig,
     THEME_DARK,
     THEME_LIGHT,
-    THINKING_OPTIONS,
-    THINKING_UNSUPPORTED_LABEL,
-    THREAD_OPTIONS,
     load_config,
-    normalize_api_mode,
-    normalize_num_threads,
-    normalize_prompt_mode,
     normalize_theme,
     save_config,
 )
 from ObyG.core.export import build_default_export_path, folder_export_path
-from ObyG.core.gemini_client import (
-    DEFAULT_FALLBACK_MODELS,
-    ModelOption,
-    _sanitize_error_message,
-    fetch_available_models,
-)
 from ObyG.core.image_utils import build_image_filedialog_pattern, collect_image_files
 from ObyG.ui.dialogs import HoverTip
+from ObyG.ui.ocr_workflow import local_run_config
 from ObyG.ui.theme import (
     BG_INPUT,
     BG_PANEL,
@@ -54,7 +34,6 @@ from ObyG.ui.theme import (
     CORNER,
     CORNER_PANEL,
     CORNER_SM,
-    EXPORT_CHOICES,
     FONT_BODY,
     FONT_BUTTON,
     FONT_CAPTION,
@@ -88,7 +67,7 @@ def classify_log_level(message: str) -> str:
 
 
 class SettingsPanelMixin:
-    """Mixin for main setup UI, API/model/prompt settings, logging, and file/folder loading."""
+    """Mixin for the setup panel, logging, and file/folder loading."""
 
     # ---------------------------------------------------------
     # PANEL BÊN PHẢI: CẤU HÌNH & LOG
@@ -102,23 +81,8 @@ class SettingsPanelMixin:
 
         self.frame_setup_header = ctk.CTkFrame(self.frame_setup, fg_color="transparent")
         self.frame_setup_header.pack(fill="x", pady=(0, 12))
-        self.lbl_title_right = ctk.CTkLabel(self.frame_setup_header, text="CÀI ĐẶT & XỬ LÝ", font=FONT_TITLE, text_color=TEXT_MAIN)
+        self.lbl_title_right = ctk.CTkLabel(self.frame_setup_header, text="Xử lý", font=FONT_TITLE, text_color=TEXT_MAIN)
         self.lbl_title_right.pack(side="left")
-        self.btn_check_update = ctk.CTkButton(
-            self.frame_setup_header,
-            text="↻ Cập nhật",
-            width=100,
-            height=28,
-            corner_radius=CORNER,
-            fg_color=BTN_IDLE,
-            hover_color=BTN_HOVER,
-            border_width=1,
-            border_color=BORDER,
-            text_color=TEXT_MAIN,
-            font=FONT_CAPTION,
-            command=lambda: self.check_updates_async(manual=True),
-        )
-        self.btn_check_update.pack(side="right")
         self.btn_theme = ctk.CTkButton(
             self.frame_setup_header,
             text="☀ Sáng",
@@ -133,115 +97,21 @@ class SettingsPanelMixin:
             font=FONT_CAPTION,
             command=self.toggle_theme,
         )
-        self.btn_theme.pack(side="right", padx=(0, 6))
+        self.btn_theme.pack(side="right")
         HoverTip(self.btn_theme, "Chuyển giao diện Sáng / Tối")
 
-        self.frame_api = ctk.CTkFrame(self.frame_setup, fg_color=BG_PANEL, corner_radius=CORNER_PANEL, border_width=1, border_color=BORDER)
-        self.frame_api.pack(fill="x", pady=(0, 12))
-        self.frame_api_header = ctk.CTkFrame(self.frame_api, fg_color="transparent")
-        self.frame_api_header.pack(fill="x", padx=16, pady=(12, 6))
-        self.lbl_api = ctk.CTkLabel(self.frame_api_header, text="Google Gemini API Key:", font=FONT_CAPTION, text_color=TEXT_MUTED)
-        self.lbl_api.pack(side="left")
-        self.combo_api_mode = ctk.CTkOptionMenu(
-            self.frame_api_header,
-            values=list(API_MODE_OPTIONS),
-            width=160,
-            height=28,
-            fg_color=BG_INPUT,
-            button_color=BTN_IDLE,
-            button_hover_color=BTN_HOVER,
-            text_color=TEXT_MAIN,
-            dropdown_fg_color=BG_PANEL,
-            dropdown_hover_color=BTN_HOVER,
-            dropdown_text_color=TEXT_MAIN,
-            corner_radius=CORNER,
-            font=FONT_CAPTION,
-            dropdown_font=FONT_CAPTION,
-        )
-        self.combo_api_mode.pack(side="right")
-        self.combo_api_mode.set(DEFAULT_API_MODE)
-        self.frame_api_row = ctk.CTkFrame(self.frame_api, fg_color="transparent")
-        self.frame_api_row.pack(fill="x", padx=16, pady=(0, 16))
-        self.entry_api = ctk.CTkEntry(self.frame_api_row, height=32, corner_radius=CORNER, placeholder_text="Nhập API Key (AIza... hoặc AQ....)...", show="•", border_width=1, border_color=BORDER, fg_color=BG_INPUT, text_color=TEXT_MAIN, font=FONT_BODY)
-        self.entry_api.pack(side="left", expand=True, fill="x", padx=(0, 8))
-        self.btn_refresh_models = ctk.CTkButton(
-            self.frame_api_row,
-            text="↻ Tải Model",
-            width=108,
-            height=32,
-            corner_radius=CORNER,
-            fg_color=BTN_IDLE,
-            hover_color=BTN_HOVER,
-            border_width=1,
-            border_color=BORDER,
-            text_color=TEXT_MAIN,
-            font=FONT_BUTTON,
-            command=lambda: self.refresh_models_async(manual=True),
-        )
-        self.btn_refresh_models.pack(side="right")
-
-        self.frame_options = ctk.CTkFrame(self.frame_setup, fg_color=BG_PANEL, corner_radius=CORNER_PANEL, border_width=1, border_color=BORDER)
-        self.frame_options.pack(fill="x", pady=(0, 12))
-        self.frame_options.grid_columnconfigure(0, weight=2)
-        self.frame_options.grid_columnconfigure(1, weight=2)
-        self.frame_options.grid_columnconfigure(2, weight=1)
-
-        self.lbl_model = ctk.CTkLabel(self.frame_options, text="Model:", font=FONT_CAPTION, text_color=TEXT_MUTED)
-        self.lbl_model.grid(row=0, column=0, padx=(16, 6), pady=(12, 4), sticky="w")
-        self.combo_model = ctk.CTkOptionMenu(
-            self.frame_options,
-            values=[m.name for m in DEFAULT_FALLBACK_MODELS],
-            fg_color=BG_INPUT,
-            button_color=BTN_IDLE,
-            button_hover_color=BTN_HOVER,
-            text_color=TEXT_MAIN,
-            dropdown_fg_color=BG_PANEL,
-            dropdown_hover_color=BTN_HOVER,
-            dropdown_text_color=TEXT_MAIN,
-            corner_radius=CORNER,
-            font=FONT_BODY,
-            dropdown_font=FONT_BODY,
-            command=self.on_model_selected,
-        )
-        self.combo_model.grid(row=1, column=0, padx=(16, 6), pady=(0, 8), sticky="ew")
-        self.combo_model.set(DEFAULT_MODEL)
-
-        self.lbl_thinking = ctk.CTkLabel(self.frame_options, text="Thinking Level:", font=FONT_CAPTION, text_color=TEXT_MUTED)
-        self.lbl_thinking.grid(row=0, column=1, padx=6, pady=(12, 4), sticky="w")
-        self.combo_thinking = ctk.CTkOptionMenu(self.frame_options, values=list(THINKING_OPTIONS),
-                                                fg_color=BG_INPUT, button_color=BTN_IDLE, button_hover_color=BTN_HOVER,
-                                                text_color=TEXT_MAIN, dropdown_fg_color=BG_PANEL, dropdown_hover_color=BTN_HOVER, dropdown_text_color=TEXT_MAIN,
-                                                corner_radius=CORNER, font=FONT_BODY, dropdown_font=FONT_BODY)
-        self.combo_thinking.grid(row=1, column=1, padx=6, pady=(0, 8), sticky="ew")
-        self.combo_thinking.set(DEFAULT_THINKING)
-
-        self.lbl_threads = ctk.CTkLabel(self.frame_options, text="Threads:", font=FONT_CAPTION, text_color=TEXT_MUTED)
-        self.lbl_threads.grid(row=0, column=2, padx=(6, 16), pady=(12, 4), sticky="w")
-        self.combo_threads = ctk.CTkOptionMenu(self.frame_options, values=list(THREAD_OPTIONS),
-                                               fg_color=BG_INPUT, button_color=BTN_IDLE, button_hover_color=BTN_HOVER,
-                                               text_color=TEXT_MAIN, dropdown_fg_color=BG_PANEL, dropdown_hover_color=BTN_HOVER, dropdown_text_color=TEXT_MAIN,
-                                               corner_radius=CORNER, font=FONT_BODY, dropdown_font=FONT_BODY)
-        self.combo_threads.grid(row=1, column=2, padx=(6, 16), pady=(0, 8), sticky="ew")
-        self.combo_threads.set(str(DEFAULT_THREADS))
-
-        self.lbl_prompt_mode = ctk.CTkLabel(self.frame_options, text="Prompt Mode:", font=FONT_CAPTION, text_color=TEXT_MUTED)
-        self.lbl_prompt_mode.grid(row=2, column=0, columnspan=3, padx=16, pady=(4, 4), sticky="w")
-        self.combo_prompt_mode = ctk.CTkOptionMenu(
-            self.frame_options,
-            values=list(PROMPT_MODE_LABELS.values()),
-            fg_color=BG_INPUT,
-            button_color=BTN_IDLE,
-            button_hover_color=BTN_HOVER,
-            text_color=TEXT_MAIN,
-            dropdown_fg_color=BG_PANEL,
-            dropdown_hover_color=BTN_HOVER,
-            dropdown_text_color=TEXT_MAIN,
-            corner_radius=CORNER,
-            font=FONT_BODY,
-            dropdown_font=FONT_BODY,
-        )
-        self.combo_prompt_mode.grid(row=3, column=0, columnspan=3, padx=16, pady=(0, 14), sticky="ew")
-        self.combo_prompt_mode.set(PROMPT_MODE_LABELS[DEFAULT_PROMPT_MODE])
+        # What reads the pages: nothing to set up, so only its state is shown.
+        self.frame_models = ctk.CTkFrame(self.frame_setup, fg_color=BG_PANEL, corner_radius=CORNER_PANEL, border_width=1, border_color=BORDER)
+        self.frame_models.pack(fill="x", pady=(0, 12))
+        self.lbl_models_title = ctk.CTkLabel(self.frame_models, text="Nhận diện ngay trên máy", font=FONT_TITLE, text_color=TEXT_MAIN)
+        self.lbl_models_title.pack(anchor="w", padx=16, pady=(12, 0))
+        self.lbl_models_hint = ctk.CTkLabel(self.frame_models, text="Không cần mạng hay API key. Đọc chữ Nhật và Anh, chưa đọc furigana.", font=FONT_CAPTION, text_color=TEXT_MUTED, justify="left")
+        self.lbl_models_hint.pack(anchor="w", padx=16)
+        self.lbl_models_state = ctk.CTkLabel(self.frame_models, text="Đang nạp model...", font=FONT_BODY, text_color=TEXT_MUTED, justify="left", wraplength=460)
+        self.lbl_models_state.pack(anchor="w", padx=16, pady=(8, 12))
+        self.btn_load = ctk.CTkButton(
+            self.frame_models, text="Nạp model", width=120, height=32, corner_radius=CORNER, fg_color=BTN_PRIMARY,
+            hover_color=BTN_PR_HOVER, text_color=TEXT_ON_ACCENT, font=FONT_BUTTON, command=self.preload_models)
 
         self.frame_control = ctk.CTkFrame(self.frame_setup, fg_color=BG_PANEL, corner_radius=CORNER_PANEL, border_width=1, border_color=BORDER)
         self.frame_control.pack(fill="x", pady=(0, 12))
@@ -316,175 +186,95 @@ class SettingsPanelMixin:
     # XỬ LÝ TẠM DỪNG / TIẾP TỤC
     # ================================
     def set_config_controls_state(self, state):
-        self.entry_api.configure(state=state)
-        self.combo_api_mode.configure(state=state)
-        self.btn_refresh_models.configure(state="disabled" if (state == "disabled" or self.is_loading_models) else "normal")
-        self.combo_model.configure(state=state)
-        if state == "disabled" or not self._current_model_supports_thinking():
-            self.combo_thinking.configure(state="disabled")
-        else:
-            self.combo_thinking.configure(state="normal")
-        self.combo_threads.configure(state=state)
-        self.combo_prompt_mode.configure(state=state)
+        """Inputs cannot change while a batch runs."""
+        for name in ("btn_select_folder", "btn_select_images"):
+            button = self.__dict__.get(name)
+            if button is not None:
+                button.configure(state=state)
 
     def _export_furigana_selected(self) -> bool:
-        choice = self.__dict__.get("seg_export")
-        return False if choice is None else choice.get() == EXPORT_CHOICES[1]
+        return False  # the on-device reader gives no furigana
 
-    def _validate_api_key(self, api_key: str, action_label: str) -> bool:
-        if not api_key:
-            messagebox.showerror("Error", f"Please enter API Key before {action_label}.")
-            return False
-        return True
+    def show_models_state(self, error: str | None = None) -> None:
+        """One line saying where the models stand, with the load button only when there is something to load."""
+        engine = self.__dict__.get("local_engine")
+        offer = False
+        if self.__dict__.get("models_loading"):
+            text, colour = "Đang nạp model...", TEXT_MUTED
+        elif error:
+            text, colour, offer = f"Không nạp được model. {error}", LOG_COLOR_ERROR, True
+        elif engine is not None and engine.ready:
+            where = "bằng CPU" if engine.device_name == "CPU" else f"dò khung trên {engine.device_name}, đọc chữ trên CPU"
+            text, colour = f"Sẵn sàng: {where}.", LOG_COLOR_SUCCESS
+        else:
+            text, colour, offer = "Chưa nạp. Bấm \"Nạp model\", hoặc cứ bắt đầu OCR để app tự nạp.", STATUS_WARN, True
+        self.lbl_models_state.configure(text=text, text_color=colour)
+        if offer:
+            self.btn_load.pack(anchor="w", padx=16, pady=(0, 12))
+        else:
+            self.btn_load.pack_forget()
 
-    def _build_runtime_config(self):
-        return RuntimeBatchConfig(
-            api_key=self.entry_api.get().strip(),
-            model=self.combo_model.get().strip() or DEFAULT_MODEL,
-            thinking_level=self.combo_thinking.get(),
-            num_threads=normalize_num_threads(self.combo_threads.get()),
-            supports_thinking=self._current_model_supports_thinking(),
-            api_mode=normalize_api_mode(self.combo_api_mode.get()),
-            prompt_mode=normalize_prompt_mode(self.combo_prompt_mode.get()),
-        )
+    def ensure_models_loading(self) -> None:
+        engine = self._engine()
+        if not engine.ready:
+            self.preload_models()
+
+    def preload_models(self) -> None:
+        """Load the models in the background, one load at a time."""
+        if self.__dict__.get("models_loading"):
+            return
+        engine = self._engine()
+        self.models_loading = True
+        self.show_models_state()
+
+        def done(error: str | None) -> None:
+            self.models_loading = False
+            self.show_models_state(error)
+
+        def work() -> None:
+            try:
+                engine.load()
+            except Exception as exc:
+                message = str(exc)
+                self.log(f"❌ Không nạp được model: {message}")
+                self.after(0, done, message)
+                return
+            self.after(0, done, None)
+
+        threading.Thread(target=work, daemon=True).start()
 
     def toggle_pause(self):
         if not self.is_running or self.batch_runner is None:
             return
-
         if not self.is_paused:
             self.batch_runner.pause()
             self.is_paused = True
-            self.set_config_controls_state("normal")
             self.btn_pause.configure(text="Tiếp tục", fg_color=BTN_PRIMARY, hover_color=BTN_PR_HOVER, text_color=TEXT_ON_ACCENT)
-            self.lbl_status_main.configure(text="Đang tạm dừng (có thể chỉnh cấu hình)", text_color=STATUS_WARN)
-            self.log("⏸️ Tiến trình đã tạm dừng. Có thể chỉnh API Key, API Mode, Model, Thinking Level, Threads hoặc Prompt Mode trước khi Tiếp tục.")
-            if hasattr(self, "_sync_page_nav"):
-                self._sync_page_nav()
+            self.lbl_status_main.configure(text="Đang tạm dừng", text_color=STATUS_WARN)
+            self.log("⏸️ Đã tạm dừng.")
         else:
-            api_key = self.entry_api.get().strip()
-            if not self._validate_api_key(api_key, "resuming"):
-                return
-            self.save_settings()
-            new_cfg = self._build_runtime_config()
-            self.set_config_controls_state("disabled")
             self.is_paused = False
             self.btn_pause.configure(text="Tạm dừng", fg_color=BTN_IDLE, hover_color=BTN_HOVER, text_color=TEXT_MAIN)
-            self.lbl_status_main.configure(text=f"Đang xử lý ({new_cfg.num_threads} luồng)...", text_color=TEXT_MAIN)
-            self.log(f"▶️ Tiến trình tiếp tục ({new_cfg.num_threads} luồng | {new_cfg.api_mode} | prompt={new_cfg.prompt_mode} | model={new_cfg.model} | thinking={new_cfg.thinking_level}).")
-            self.batch_runner.resume(new_cfg)
-            if hasattr(self, "_sync_page_nav"):
-                self._sync_page_nav()
+            self.lbl_status_main.configure(text="Đang xử lý...", text_color=TEXT_MAIN)
+            self.log("▶️ Chạy tiếp.")
+            self.batch_runner.resume(local_run_config())
+        if hasattr(self, "_sync_page_nav"):
+            self._sync_page_nav()
 
     # ================================
     # QUẢN LÝ CẤU HÌNH & LOG
     # ================================
-    def _apply_loaded_models(self, models: list[ModelOption], manual: bool, provider: str = API_PROVIDER_AI_STUDIO):
-        self.is_loading_models = False
-        btn_state = "disabled" if (self.is_running and not self.is_paused) else "normal"
-        self.btn_refresh_models.configure(state=btn_state, text="↻ Tải Model")
-
-        effective_models = list(models) if models else list(DEFAULT_FALLBACK_MODELS)
-        current_model = self.combo_model.get().strip() or DEFAULT_MODEL
-        self.model_options = {m.name: m for m in effective_models}
-        values = [m.name for m in effective_models]
-        if current_model and current_model not in self.model_options:
-            values.append(current_model)
-            self.model_options[current_model] = ModelOption(current_model, True)
-
-        self.combo_model.configure(values=values)
-        selected = current_model if current_model in self.model_options else values[0]
-        self.combo_model.set(selected)
-        self.sync_thinking_menu_for_model(selected)
-        if manual and models:
-            self.log(f"✓ Đã tải {len(models)} model từ {provider}.")
-
-    def _current_model_supports_thinking(self) -> bool:
-        opt = self.model_options.get(self.combo_model.get().strip())
-        return opt.supports_thinking if opt is not None else True
-
-    def sync_thinking_menu_for_model(self, model_name: str):
-        opt = self.model_options.get(model_name.strip())
-        supports = opt.supports_thinking if opt is not None else True
-        if supports:
-            self.combo_thinking.configure(values=list(THINKING_OPTIONS))
-            current = self.combo_thinking.get().strip().lower()
-            if current not in THINKING_OPTIONS:
-                self.combo_thinking.set(DEFAULT_THINKING)
-            target_state = "disabled" if (self.is_running and not self.is_paused) else "normal"
-            self.combo_thinking.configure(state=target_state)
-        else:
-            self.combo_thinking.configure(values=[THINKING_UNSUPPORTED_LABEL], state="disabled")
-            self.combo_thinking.set(THINKING_UNSUPPORTED_LABEL)
-
-    def on_model_selected(self, selected_model: str):
-        self.sync_thinking_menu_for_model(selected_model)
-
-    def refresh_models_async(self, manual: bool = False):
-        if self.is_loading_models:
-            return
-        api_key = self.entry_api.get().strip()
-        if manual:
-            if not self._validate_api_key(api_key, "tải danh sách model"):
-                return
-        elif not api_key:
-            return
-
-        api_mode = normalize_api_mode(self.combo_api_mode.get())
-        self.is_loading_models = True
-        self.btn_refresh_models.configure(state="disabled", text="Đang tải...")
-
-        def _worker():
-            try:
-                loaded = fetch_available_models(api_key, api_mode=api_mode)
-                if not loaded:
-                    self.log(f"⚠️ Không tìm thấy model phù hợp từ {api_mode}, dùng danh sách mặc định.")
-                    self.after(0, lambda: self._apply_loaded_models(list(DEFAULT_FALLBACK_MODELS), manual=False, provider=api_mode))
-                    return
-                self.after(0, lambda m=loaded: self._apply_loaded_models(m, manual=manual, provider=api_mode))
-            except Exception as exc:
-                msg = _sanitize_error_message(exc, api_key)
-                self.log(f"⚠️ Không thể tải danh sách model từ {api_mode} ({msg}). Dùng danh sách mặc định.")
-                self.after(0, lambda: self._apply_loaded_models(list(DEFAULT_FALLBACK_MODELS), manual=False, provider=api_mode))
-
-        threading.Thread(target=_worker, daemon=True).start()
-
     def load_settings(self):
-        cfg = load_config(CONFIG_FILE, on_error=self.log)
-        self.entry_api.delete(0, tk.END)
-        if cfg.api_key:
-            self.entry_api.insert(0, cfg.api_key)
-        self.combo_api_mode.set(cfg.api_mode)
-        saved_model = cfg.model or DEFAULT_MODEL
-        values = list(self.model_options.keys())
-        if saved_model not in self.model_options:
-            values.append(saved_model)
-            self.model_options[saved_model] = ModelOption(saved_model, True)
-            self.combo_model.configure(values=values)
-        self.combo_model.set(saved_model)
-        self.combo_thinking.set(cfg.thinking_level)
-        self.sync_thinking_menu_for_model(saved_model)
-        self.combo_threads.set(str(cfg.num_threads))
-        self.combo_prompt_mode.set(PROMPT_MODE_LABELS[normalize_prompt_mode(cfg.prompt_mode)])
-        choice = self.__dict__.get("seg_export")
-        if choice is not None:
-            choice.set(EXPORT_CHOICES[1 if cfg.export_furigana else 0])
-        self.apply_theme(cfg.theme, persist=False)
-        if cfg.api_key:
-            self.after(150, lambda: self.refresh_models_async(manual=False))
+        saved = load_config(CONFIG_FILE, on_error=self.log)
+        self.detect_saved = dict(saved.detect)
+        self.apply_theme(saved.theme, persist=False)
 
     def save_settings(self):
-        cfg = AppConfig(
-            api_key=self.entry_api.get().strip(),
-            thinking_level=self.combo_thinking.get(),
-            num_threads=normalize_num_threads(self.combo_threads.get()),
-            model=self.combo_model.get().strip() or DEFAULT_MODEL,
-            api_mode=normalize_api_mode(self.combo_api_mode.get()),
-            prompt_mode=normalize_prompt_mode(self.combo_prompt_mode.get()),
-            export_furigana=self._export_furigana_selected(),
-            theme=normalize_theme(getattr(self, "theme_mode", DEFAULT_THEME)),
-        )
-        save_config(CONFIG_FILE, cfg, on_error=self.log)
+        # only these two are ours; the rest of the file (shared with the online version) is kept as it is
+        saved = load_config(CONFIG_FILE, on_error=self.log)
+        theme = normalize_theme(getattr(self, "theme_mode", DEFAULT_THEME))
+        detect = self.__dict__.get("detect_saved", saved.detect)
+        save_config(CONFIG_FILE, replace(saved, theme=theme, detect=detect), on_error=self.log)
 
     def apply_theme(self, mode: str, persist: bool = False) -> None:
         target = normalize_theme(mode)
@@ -545,7 +335,7 @@ class SettingsPanelMixin:
                 self.clipboard_append(content)
             if hasattr(self, "btn_copy_log"):
                 self.btn_copy_log.configure(text="Đã copy ✓")
-                self.after(1500, lambda: self.btn_copy_log.configure(text="Copy log") if hasattr(self, "btn_copy_log") else None)
+                self.after(1500, lambda: self.btn_copy_log.configure(text="Sao chép log") if hasattr(self, "btn_copy_log") else None)
         except (tk.TclError, AttributeError):
             pass
 
@@ -622,5 +412,5 @@ class SettingsPanelMixin:
         self.progress_bar.set(0)
         self.lbl_status_main.configure(text="Sẵn sàng xử lý", text_color=TEXT_MUTED)
 
-        self.log(f"📁 Loaded {len(self.image_files)} files.", clear=True)
+        self.log(f"📁 Đã mở {len(self.image_files)} ảnh.", clear=True)
         self.load_preview_image(0)

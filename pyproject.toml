@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ObyG"
 version = "0.4.0"
-description = "Desktop GUI workspace for batch Manga OCR using Google Gemini"
+description = "Desktop GUI workspace for batch Manga OCR with on-device models"
 requires-python = ">=3.11"
 dependencies = [
     "customtkinter>=5.2.2",
@@ -14,6 +14,8 @@ dependencies = [
     "opencv-python-headless>=4.8",
     "pillow>=10.0.0",
     "tkinterdnd2>=0.4.2",
+    "onnxruntime-directml>=1.20",
+    "tokenizers>=0.20",
 ]
 
 [project.optional-dependencies]

@@ -73,6 +73,7 @@ class AppConfig:
     prompt_mode: str = DEFAULT_PROMPT_MODE
     export_furigana: bool = False
     theme: str = DEFAULT_THEME
+    detect: dict = field(default_factory=dict)   # detector choice and its settings
 
 
 @dataclass(frozen=True)
@@ -209,6 +210,7 @@ def load_config(
         prompt_mode=prompt_mode,
         export_furigana=data.get("export_furigana") is True,
         theme=normalize_theme(data.get("theme")),
+        detect=data.get("detect") if isinstance(data.get("detect"), dict) else {},
     )
 
 
@@ -244,6 +246,7 @@ def save_config(
         "num_threads": normalize_num_threads(config.num_threads),
         "export_furigana": bool(config.export_furigana),
         "theme": normalize_theme(config.theme),
+        "detect": dict(config.detect),
     }
     try:
         write_text_atomic(config_file, json.dumps(payload, indent=2))

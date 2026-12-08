@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 
 import customtkinter as ctk
 from tkinterdnd2 import DND_FILES, TkinterDnD
 
 from ObyG.core.batch_runner import OcrBatchRunner
-from ObyG.core.config import DEFAULT_THEME
-from ObyG.core.gemini_client import DEFAULT_FALLBACK_MODELS, ModelOption
-from ObyG.core.updater import cleanup_stale_installers, is_frozen_executable
+from ObyG.core.config import BASE_DIR, DEFAULT_THEME
+from ObyG.ui.debug_view import DebugBoxesMixin
 from ObyG.ui.editor_panel import EditorPanelMixin
 from ObyG.ui.ocr_workflow import OcrWorkflowMixin
 from ObyG.ui.page_picker import PagePickerMixin
@@ -31,7 +31,7 @@ class DnDCTk(ctk.CTk, TkinterDnD.DnDWrapper):
         self.configure(fg_color=BG_MAIN)
 
 
-class ObyGApp(SettingsPanelMixin, PreviewCropMixin, EditorPanelMixin, OcrWorkflowMixin, UpdaterUiMixin, PagePickerMixin, RubyViewMixin, DnDCTk):
+class ObyGApp(SettingsPanelMixin, PreviewCropMixin, EditorPanelMixin, OcrWorkflowMixin, UpdaterUiMixin, PagePickerMixin, RubyViewMixin, DebugBoxesMixin, DnDCTk):
     def __init__(self):
         super().__init__()
         self.title("ObyG")
@@ -67,8 +67,6 @@ class ObyGApp(SettingsPanelMixin, PreviewCropMixin, EditorPanelMixin, OcrWorkflo
         self._restoring_snapshot: bool = False
         self._drag_state: dict | None = None
         self._drag_indicator = None
-        self.reocr_model_override: str | None = None
-        self.reocr_thinking_override: str | None = None
         self.is_reocr_running: bool = False
         self.is_crop_mode: bool = False
         self.crop_rect_id: int | None = None
@@ -78,8 +76,6 @@ class ObyGApp(SettingsPanelMixin, PreviewCropMixin, EditorPanelMixin, OcrWorkflo
         self.saved_output_path: Path | None = None
         self.folder_output_path: Path | None = None
         self.active_checkpoint_file: Path | None = None
-        self.model_options: dict[str, ModelOption] = {m.name: m for m in DEFAULT_FALLBACK_MODELS}
-        self.is_loading_models = False
         self.is_checking_update = False
         self.is_downloading_update = False
         self.theme_mode = DEFAULT_THEME
@@ -96,12 +92,20 @@ class ObyGApp(SettingsPanelMixin, PreviewCropMixin, EditorPanelMixin, OcrWorkflo
         self.setup_edit_panel()
         self._setup_edit_shortcuts()
         self.load_settings()
-        if is_frozen_executable():
-            cleanup_stale_installers()
-            self.after(1500, lambda: self.check_updates_async(manual=False))
+        self.after(200, self.preload_models)
+
+
+def _keep_output_streams() -> None:
+    """Started without a console there is nowhere to print, and the model libraries do print."""
+    if sys.stdout is None or sys.stderr is None:
+        BASE_DIR.mkdir(parents=True, exist_ok=True)
+        stream = open(BASE_DIR / "log.txt", "w", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stdout or stream
+        sys.stderr = sys.stderr or stream
 
 
 def main():
+    _keep_output_streams()
     app = ObyGApp()
     app.mainloop()
 

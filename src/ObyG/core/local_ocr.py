@@ -1,0 +1,468 @@
+"""OCR with two models on this computer: a detector finds the text blocks, hayai-ocr reads each one.
+
+Detector settings start from the user's notebook (manga_ocr.ipynb); crops use the "contact" padding the
+detector's model card recommends.
+Both run on ONNX Runtime: the detector uses the graphics card through DirectML, the reader runs on the
+processor (DirectML cannot execute its graph). The runtime is imported only when the models are first loaded.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import queue
+import sys
+import threading
+import uuid
+from concurrent.futures import Future
+from pathlib import Path
+from typing import Any, Callable
+
+import cv2
+import numpy as np
+from PIL import Image
+
+from ObyG.core import reading_layout as layout
+from ObyG.core.detectors import ONNX_DETECTORS, DetectSettings, recommended, split_dot_columns, tighten_to_ink
+from ObyG.core.image_utils import load_rgb_image
+
+DETECT_IOU = 0.7
+TEXT_CLASS = 0                 # class 1 is sound effects, which are left out
+DEBUG_FLOOR = 0.01             # the debug view also shows what the model hardly believes in
+BLOCKER_CONF = 0.05            # even a doubtful box stops its neighbours' crops from growing into it
+NESTED_SHARE = 0.8             # a box lying this much inside a larger one is the same text again
+WEAK_SHARE = 0.5               # an outer box this much less certain than the inner one is the stray
+DETECTOR_FILE = "manga-text.onnx"   # exported from the detector's best.pt; accepts any size
+STRIDE = 32                    # the detector wants both sides in steps of this
+OCR_FOLDER = "hayai-onnx"
+READER_PRECISION = "int8"      # what the model's author ships for processors
+COMMIT_NEEDED_GB = 2.5
+MAX_NEW_TOKENS = 128
+WORKER_STACK_BYTES = 32 * 1024 * 1024
+
+
+class MissingModelError(RuntimeError):
+    """The model files are not where the app expects them."""
+
+
+class NotEnoughMemoryError(RuntimeError):
+    """Loading now would leave Windows unable to give memory to anything else."""
+
+
+def free_commit_gb() -> float | None:
+    """How much more memory Windows can still promise to programs (RAM plus page files)."""
+    if sys.platform != "win32":
+        return None
+
+    class Status(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+            (name, ctypes.c_ulonglong) for name in
+            ("total_phys", "free_phys", "total_page", "free_page", "total_virtual", "free_virtual", "extended")]
+
+    status = Status()
+    status.length = ctypes.sizeof(status)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        return None
+    return status.free_page / 2**30
+
+
+def check_memory() -> None:
+    free = free_commit_gb()
+    if free is not None and free < COMMIT_NEEDED_GB:
+        raise NotEnoughMemoryError(
+            f"Máy chỉ còn {free:.1f} GB bộ nhớ ảo, cần khoảng {COMMIT_NEEDED_GB:.1f} GB. Hãy đóng bớt chương trình.")
+
+
+def models_dir() -> Path:
+    """Next to the .exe when packaged, the project's models folder otherwise (OBYG_MODELS overrides)."""
+    override = os.environ.get("OBYG_MODELS")
+    if override:
+        return Path(override)
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "models"
+    return Path(__file__).resolve().parents[3] / "models"
+
+
+# ---------------------------------------------------------------- geometry (no models needed)
+def _area(box: tuple) -> float:
+    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
+
+
+def drop_nested(found: list[tuple]) -> list[tuple]:
+    """From [(x1, y1, x2, y2, confidence)], one box per block. When one box lies inside another, the larger
+    stays (the smaller is part of the same text), unless the model hardly believes in the larger one: then it
+    is a stray box around good text and goes instead."""
+    boxes = sorted(found, key=_area, reverse=True)
+    gone: set[int] = set()
+    for i, big in enumerate(boxes):
+        for j in range(i + 1, len(boxes)):
+            small = boxes[j]
+            overlap = (max(big[0], small[0]), max(big[1], small[1]), min(big[2], small[2]), min(big[3], small[3]))
+            if i in gone or j in gone or _area(overlap) < NESTED_SHARE * _area(small):
+                continue
+            gone.add(i if big[4] < WEAK_SHARE * small[4] else j)
+    return [box[:4] for k, box in enumerate(boxes) if k not in gone]
+
+
+def label_candidates(found: list[tuple], threshold: float) -> list[dict]:
+    """What the app does with each [(x1, y1, x2, y2, confidence, class)]: "keep", "filtered" (nested),
+    "below" the confidence threshold, or "sfx"."""
+    passing = [box[:5] for box in found if box[5] == TEXT_CLASS and box[4] > threshold]
+    kept = set(drop_nested(passing))
+    items = []
+    for box in found:
+        if box[5] != TEXT_CLASS:
+            state = "sfx"
+        elif box[4] <= threshold:
+            state = "below"
+        else:
+            state = "keep" if box[:4] in kept else "filtered"
+        items.append({"box": box[:4], "conf": box[4], "state": state})
+    return items
+
+
+def reading_order(boxes: list[tuple], panels: list[tuple]) -> list[tuple]:
+    """Manga order: panels as the page is cut (top to bottom, right to left), then inside a panel top to
+    bottom, except that a block standing wholly to the right of the one before it is read first."""
+    if not boxes:
+        return []
+    if not panels:
+        panels = [(0, 0, 10**9, 10**9)]
+    sides = sorted(min(b[2] - b[0], b[3] - b[1]) for b in boxes)
+    ch = max(8.0, sides[len(sides) // 2] / 3)          # rough character size
+    order = sorted(boxes, key=lambda b: (layout.panel_index(panels, b), b[1], -b[0]))
+
+    def comes_first(a: tuple, b: tuple) -> bool:
+        index = layout.panel_index(panels, a)
+        if index != layout.panel_index(panels, b):
+            return False
+        panel = panels[index]
+        lower = b[1] - a[3]                            # how far b starts below the end of a
+        return b[0] >= a[2] - 0.2 * ch and lower < min(9.5 * ch, 0.45 * (panel[3] - panel[1]))
+
+    for _ in range(len(order)):
+        swapped = False
+        for k in range(len(order) - 1):
+            if comes_first(order[k], order[k + 1]):
+                order[k], order[k + 1] = order[k + 1], order[k]
+                swapped = True
+        if not swapped:
+            break
+    return order
+
+
+def contact_padded(box: tuple, others: list[tuple], width: int, height: int,
+                   cap_share: float) -> tuple[int, int, int, int]:
+    """The crop to hand the reader: each side grows by cap_share of the box's short side, but no further
+    than halfway to a neighbouring box. others may include this box's own candidate; a box lying mostly
+    inside the other is the same text again and does not block."""
+    cap = min(box[2] - box[0], box[3] - box[1]) * cap_share
+    grow = [cap, cap, cap, cap]                                    # left, top, right, bottom
+    for other in others:
+        shared = (max(box[0], other[0]), max(box[1], other[1]), min(box[2], other[2]), min(box[3], other[3]))
+        if _area(shared) >= NESTED_SHARE * min(_area(box), _area(other)):
+            continue
+        gaps = [max(other[a] - box[a + 2], box[a] - other[a + 2]) for a in (0, 1)]   # negative: overlapping
+        axis = 0 if gaps[0] >= gaps[1] else 1                      # the axis that keeps the two apart
+        after = other[axis] + other[axis + 2] > box[axis] + box[axis + 2]
+        side = axis + (2 if after else 0)
+        grow[side] = min(grow[side], max(0.0, gaps[axis]) / 2)
+    return (max(0, int(box[0] - grow[0])), max(0, int(box[1] - grow[1])),
+            min(width, int(box[2] + grow[2])), min(height, int(box[3] + grow[3])))
+
+
+def to_box_2d(box: tuple, width: int, height: int) -> list[int]:
+    """[ymin, xmin, ymax, xmax] on a 0..1000 scale, the form the editor draws."""
+    return [round(box[1] / height * 1000), round(box[0] / width * 1000),
+            round(box[3] / height * 1000), round(box[2] / width * 1000)]
+
+
+# ---------------------------------------------------------------- the models
+class _ModelThread:
+    """The one thread that touches the models: they are loaded and run in the same place every time."""
+
+    def __init__(self) -> None:
+        self._jobs: queue.Queue = queue.Queue()
+        self._thread: threading.Thread | None = None
+        self._start = threading.Lock()
+
+    def run(self, job: Callable[[], Any]) -> Any:
+        """Run job on the model thread and hand back its result (or its exception) to the caller."""
+        with self._start:
+            if self._thread is None:
+                previous = threading.stack_size()
+                threading.stack_size(WORKER_STACK_BYTES)  # kernel compilers recurse deeply
+                try:
+                    self._thread = threading.Thread(target=self._loop, name="obyg-models", daemon=True)
+                    self._thread.start()
+                finally:
+                    threading.stack_size(previous)
+        if threading.current_thread() is self._thread:
+            return job()
+        done: Future = Future()
+        self._jobs.put((job, done))
+        return done.result()
+
+    def _loop(self) -> None:
+        while True:
+            job, done = self._jobs.get()
+            try:
+                done.set_result(job())
+            except BaseException as exc:  # the caller decides what to do with it
+                done.set_exception(exc)
+
+
+def main_graphics_card() -> tuple[int, str]:
+    """(DirectML device number, name) of the card with the most memory of its own, or (-1, "") when there
+    is none. On laptops device 0 is often the processor's built-in graphics, not the NVIDIA card."""
+    if sys.platform != "win32":
+        return -1, ""
+
+    class Description(ctypes.Structure):
+        _fields_ = [("name", ctypes.c_wchar * 128), ("ids", ctypes.c_uint * 4), ("video", ctypes.c_size_t),
+                    ("system", ctypes.c_size_t), ("shared", ctypes.c_size_t), ("luid", ctypes.c_byte * 8),
+                    ("flags", ctypes.c_uint)]
+
+    def call(obj, slot, *types_and_args):
+        table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        types, args = types_and_args[::2], types_and_args[1::2]
+        return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *types)(table[slot])(obj, *args)
+
+    try:
+        factory = ctypes.c_void_p()
+        iid = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID("770aae78-f26f-4dba-a829-253c83d1b387").bytes_le)
+        if ctypes.windll.dxgi.CreateDXGIFactory1(ctypes.byref(iid), ctypes.byref(factory)) != 0:
+            return -1, ""
+        best, index = (-1, "", 0), 0
+        while True:
+            adapter = ctypes.c_void_p()
+            if call(factory, 12, ctypes.c_uint, index, ctypes.c_void_p, ctypes.byref(adapter)) != 0:  # EnumAdapters1
+                break
+            info = Description()
+            call(adapter, 10, ctypes.c_void_p, ctypes.byref(info))                                   # GetDesc1
+            if not info.flags & 2 and info.video > max(best[2], 1 << 30):                           # not software
+                best = (index, info.name, info.video)
+            index += 1
+        return best[0], best[1]
+    except (OSError, ValueError, AttributeError):
+        return -1, ""
+
+
+def letterbox(pixels: np.ndarray, side: int) -> tuple[np.ndarray, float, tuple[int, int]]:
+    """(canvas, scale, (left, top)): the page's long side becomes side, and grey fills up to the next step of
+    STRIDE only, the way the detector was run when its settings were measured."""
+    height, width = pixels.shape[:2]
+    scale = side / max(width, height)
+    new_w, new_h = round(width * scale), round(height * scale)
+    full_w, full_h = (-(-length // STRIDE) * STRIDE for length in (new_w, new_h))
+    left, top = (full_w - new_w) // 2, (full_h - new_h) // 2
+    canvas = np.full((full_h, full_w, 3), 114, dtype=np.uint8)
+    canvas[top:top + new_h, left:left + new_w] = cv2.resize(pixels, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+    return canvas, scale, (left, top)
+
+
+def decode_detections(output: np.ndarray, scale: float, pad: tuple[int, int], size: tuple[int, int],
+                      floor: float, iou: float = DETECT_IOU) -> list[tuple]:
+    """[(x1, y1, x2, y2, confidence, class)] in image pixels from the raw output [1, 4 + classes, candidates].
+    Overlapping candidates are suppressed within each class."""
+    rows = output[0].T
+    scores = rows[:, 4:]
+    best = scores.argmax(axis=1)
+    boxes = []
+    for cls in range(scores.shape[1]):
+        keep = (best == cls) & (scores[:, cls] > floor)
+        if not keep.any():
+            continue
+        cx, cy, w, h = rows[keep, :4].T
+        confidence = scores[keep, cls]
+        corners = np.stack([cx - w / 2, cy - h / 2, w, h], axis=1)
+        chosen = cv2.dnn.NMSBoxes(corners.tolist(), confidence.tolist(), floor, iou)
+        for i in np.asarray(chosen).reshape(-1):
+            x, y, bw, bh = corners[i]
+            box = ((x - pad[0]) / scale, (y - pad[1]) / scale, (x + bw - pad[0]) / scale, (y + bh - pad[1]) / scale)
+            boxes.append((max(0.0, float(box[0])), max(0.0, float(box[1])),
+                          min(float(size[0]), float(box[2])), min(float(size[1]), float(box[3])),
+                          float(confidence[i]), cls))
+    return boxes
+
+
+class LocalOcr:
+    """Both models, loaded once; every call is served by the same thread, one at a time."""
+
+    def __init__(self, folder: Path | None = None, use_gpu: bool = True) -> None:
+        self.folder = Path(folder) if folder else models_dir()
+        self.use_gpu = use_gpu
+        self.device_name = ""
+        self._detector: Any = None
+        self._reader: Any = None
+        self._extra: dict[str, Any] = {}                  # other detectors, loaded when first chosen
+        self.settings: DetectSettings = recommended(DetectSettings.detector)
+        self._thread = _ModelThread()
+
+    @property
+    def ready(self) -> bool:
+        return self._reader is not None
+
+    def load(self) -> str:
+        """Load the models if needed and return the name of the device they run on."""
+        return self._thread.run(self._load_now)
+
+    def _load_now(self) -> str:
+        if self.ready:
+            return self.device_name
+        check_memory()
+        detector_file = self.folder / "detector" / DETECTOR_FILE
+        reader_folder = self.folder / OCR_FOLDER
+        for needed in (detector_file, reader_folder / f"hayai_prefill_{READER_PRECISION}.onnx"):
+            if not needed.is_file():
+                raise MissingModelError(f"Thiếu file model: {needed}")
+
+        import onnxruntime as ort
+
+        from ObyG.core.hayai_onnx import HayaiOnnx
+
+        options = ort.SessionOptions()
+        options.log_severity_level = 3
+        options.intra_op_num_threads = max(1, (os.cpu_count() or 4) // 2)  # leave the rest of the computer usable
+        self._detector, card_name = self._onnx_session(detector_file)
+        self._reader = HayaiOnnx(reader_folder, READER_PRECISION, ["CPUExecutionProvider"], options)
+        self.device_name = card_name or "CPU"
+        return self.device_name
+
+    def _onnx_session(self, path: Path) -> tuple[Any, str]:
+        """(session, card name or "") on the graphics card through DirectML when possible."""
+        import onnxruntime as ort
+
+        card, name = main_graphics_card() if self.use_gpu else (-1, "")
+        if card >= 0 and "DmlExecutionProvider" in ort.get_available_providers():
+            options = ort.SessionOptions()
+            options.log_severity_level = 3
+            options.enable_mem_pattern = False                    # both required by DirectML
+            options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+            try:
+                return ort.InferenceSession(
+                    str(path), options,
+                    providers=[("DmlExecutionProvider", {"device_id": card}), "CPUExecutionProvider"]), name
+            except Exception:
+                pass
+        return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"]), ""
+
+    def _read_text(self, image: Image.Image) -> str:
+        return str(self._reader.read(image.convert("RGB"), MAX_NEW_TOKENS)).strip()
+
+    def _detect(self, image: Image.Image) -> tuple[list[tuple], list[tuple]]:
+        """([(x1, y1, x2, y2, confidence)] of the text the app reads, every box that limits a crop)."""
+        used = self.settings
+        # the transformer detectors' doubtful guesses are mostly noise, so only the YOLO ones are looked at
+        floor = min(used.conf, BLOCKER_CONF) if used.detector.startswith("yolo") else used.conf
+        text = [box[:5] for box in self._candidates(image, floor, used) if box[5] == TEXT_CLASS]
+        return [box for box in text if box[4] > used.conf], [box[:4] for box in text]
+
+    def inspect(self, path: Path) -> list[dict]:
+        """Every candidate on a page with its confidence and fate, for the debug view."""
+        return self._thread.run(lambda: self._inspect_now(path))
+
+    def _inspect_now(self, path: Path) -> list[dict]:
+        self._load_now()
+        used = self.settings
+        image = load_rgb_image(path)
+        # the transformer detectors always propose hundreds of near-zero guesses: showing them hides the page
+        floor = DEBUG_FLOOR if used.detector.startswith("yolo") else 0.1
+        items = label_candidates(self._candidates(image, floor, used), used.conf)
+        if used.tighten:
+            gray = np.asarray(image.convert("L"), dtype=np.uint8)
+            split = []
+            for item in items:
+                if item["state"] != "keep":
+                    split.append(item)
+                    continue
+                tight = tighten_to_ink(gray, item["box"])[:4]
+                split += [{**item, "box": part} for part in split_dot_columns(gray, tight)]
+            items = split
+        return items
+
+    def _candidates(self, image: Image.Image, floor: float, used: DetectSettings) -> list[tuple]:
+        """[(x1, y1, x2, y2, confidence, class)] above floor, from the detector(s) chosen in used."""
+        if used.detector == "yolo":
+            return self._yolo(image, floor, used)
+        if used.detector != "yolo+ogkalu":
+            return self._other(used.detector, image, floor, used.conf, used)
+        # the first detector's boxes, plus the second's where the first one found nothing
+        first = self._yolo(image, floor, used)
+        taken = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
+        for box in self._other("ogkalu", image, used.conf2, used.conf2, used):
+            if all(_area((max(box[0], t[0]), max(box[1], t[1]), min(box[2], t[2]), min(box[3], t[3])))
+                   < 0.3 * min(_area(box), _area(t)) for t in taken):
+                # its own threshold has been applied; make sure the first detector's does not drop it again
+                first.append((*box[:4], max(box[4], used.conf + 0.001), box[5]))
+        return first
+
+    def _other(self, name: str, image: Image.Image, floor: float, conf: float, used: DetectSettings) -> list[tuple]:
+        """An ONNX-only detector, loaded the first time it is chosen."""
+        detector = self._extra.get(name)
+        if detector is None:
+            klass, relative = ONNX_DETECTORS[name]
+            path = self.folder / relative
+            if not path.is_file():
+                raise MissingModelError(f"Thiếu file model: {path}")
+            detector = self._extra[name] = klass(self._onnx_session(path)[0])
+        iou = used.iou if used.detector == name else 0.6
+        size = used.imgsz if used.detector == name else 640
+        return [(*box[:5], 1 if box[5] == "sfx" else TEXT_CLASS)
+                for box in detector.candidates(image, floor, iou, size) if box[5] != "bubble"]
+
+    def _yolo(self, image: Image.Image, floor: float, used: DetectSettings) -> list[tuple]:
+        canvas, scale, pad = letterbox(np.asarray(image.convert("RGB")), used.imgsz)
+        tensor = canvas.transpose(2, 0, 1)[None].astype(np.float32) / 255.0
+        output = self._detector.run(None, {self._detector.get_inputs()[0].name: tensor})[0]
+        return decode_detections(output, scale, pad, image.size, floor, used.iou)
+
+    def _read_blocks(self, image: Image.Image) -> list[tuple[str, tuple]]:
+        """[(text, box in image pixels)] in reading order."""
+        used = self.settings
+        confident, blockers = self._detect(image)
+        boxes = drop_nested(confident)
+        if not boxes:
+            return []
+        gray = np.asarray(image.convert("L"), dtype=np.uint8)
+        if used.tighten:
+            boxes = [part for box in boxes for part in split_dot_columns(gray, tighten_to_ink(gray, box)[:4])]
+            blockers += boxes                      # so that a split column's crop stops short of the next
+        panels = layout.panels_in_reading_order(gray)
+        found = []
+        for box in reading_order(boxes, panels):
+            text = self._read_text(image.crop(contact_padded(box, blockers, *image.size, used.pad_cap)))
+            if text:
+                found.append((text, box))
+        return found
+
+    def read_page(self, path: Path) -> list[dict]:
+        return self._thread.run(lambda: self._read_page_now(path))
+
+    def _read_page_now(self, path: Path) -> list[dict]:
+        self._load_now()
+        image = load_rgb_image(path)
+        return [
+            {"id": number, "text": text, "box_2d": to_box_2d(box, *image.size)}
+            for number, (text, box) in enumerate(self._read_blocks(image), 1)
+        ]
+
+    def read_region(self, path: Path, region: tuple[int, int, int, int]) -> list[dict]:
+        """Every block inside a hand-drawn region, each with its own box in page coordinates. When the
+        detector finds nothing there, the whole region is read as one block."""
+        return self._thread.run(lambda: self._read_region_now(path, region))
+
+    def _read_region_now(self, path: Path, region: tuple[int, int, int, int]) -> list[dict]:
+        self._load_now()
+        page = load_rgb_image(path)
+        crop = page.crop(region)
+        found = self._read_blocks(crop)
+        if not found:
+            text = self._read_text(crop)
+            found = [(text, (0, 0, *crop.size))] if text else []
+        left, top = region[0], region[1]
+        return [
+            {"id": number, "text": text,
+             "box_2d": to_box_2d((box[0] + left, box[1] + top, box[2] + left, box[3] + top), *page.size)}
+            for number, (text, box) in enumerate(found, 1)
+        ]

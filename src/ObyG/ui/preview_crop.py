@@ -112,6 +112,10 @@ class PreviewCropMixin:
         self.btn_toggle_overlay.pack(side="left", padx=(0, 0))
         HoverTip(self.btn_toggle_overlay, "Bật/tắt khung chữ trên ảnh")
 
+        self.btn_debug = ctk.CTkButton(self.frame_controls, text="Conf", width=52, height=28, corner_radius=CORNER, fg_color=BTN_IDLE, hover_color=BTN_HOVER, text_color=TEXT_MAIN, font=FONT_BUTTON, command=self.toggle_debug_boxes)
+        self.btn_debug.pack(side="left", padx=(6, 0))
+        HoverTip(self.btn_debug, "Gỡ lỗi: xem mọi khung model dò ra kèm độ tin cậy")
+
         self.canvas_frame = ctk.CTkFrame(self.panel_left, fg_color=BG_INPUT, corner_radius=CORNER_PANEL, border_width=1, border_color=BORDER)
         self.canvas_frame.pack(expand=True, fill="both", padx=16, pady=(0, 16))
         self.canvas_frame.grid_rowconfigure(0, weight=1)
@@ -442,6 +446,8 @@ class PreviewCropMixin:
         self._clear_pending_crop_ui()
 
         self._sync_page_nav(index)
+        if self.__dict__.get("debug_boxes"):
+            self._draw_debug_boxes()
 
         if self.is_edit_mode:
             if not self.edit_rows:
@@ -530,6 +536,7 @@ class PreviewCropMixin:
         items = getattr(self, "ocr_results", {}).get(getattr(self, "current_img_index", 0), [])
         sel_idx = getattr(self, "selected_row_index", -1)
         show_overlay = bool(getattr(self, "is_edit_mode", False)) and bool(getattr(self, "show_box_overlay", True))
+        show_overlay = show_overlay and not self.__dict__.get("debug_boxes")  # one set of boxes at a time
 
         render_key = self._compute_overlay_render_key(base_pil, items, sel_idx, show_overlay)
         if render_key != self.__dict__.get("_overlay_render_key"):
