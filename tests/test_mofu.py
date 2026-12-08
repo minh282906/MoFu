@@ -260,6 +260,13 @@ class TestListedFurigana(unittest.TestCase):
         # two places and one word to spare: no telling which, so what was seen stays
         self.assertEqual(ruby.attach("全て進む", ["きょう"], lambda: "｜全《ぜん》て｜進《すす》む"), "｜全《ぜん》て｜進《すす》む")
 
+    def test_with_no_positions_the_dictionary_says_which_kanji_a_reading_belongs_to(self) -> None:
+        text = "金はだが借金と利息で貸し二つだからな"
+        self.assertEqual(ruby.attach(text, ["かま", "しゃっきん", "か ふた"], lambda: text),
+                         "金はだが｜借金《しゃっきん》と利息で｜貸《か》し｜二《ふた》つだからな")
+        # a reading the dictionary knows for none of the words is left out, not forced somewhere
+        self.assertEqual(ruby.attach("利息と二人", ["ぞう"], lambda: "利息と二人"), "利息と二人")
+
     def test_a_reading_listed_in_three_pieces_is_put_back_together(self) -> None:
         seen = "｜一般女子中学生《いつぱんじよしちゆうがくせい》として"
         self.assertEqual(ruby.attach("一般女子中学生として", ["いっぱんじょ し ちゅうがくせい"], lambda: seen),

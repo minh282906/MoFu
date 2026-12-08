@@ -8,8 +8,11 @@ turned page, and what is read is cut from the page as printed."""
 from __future__ import annotations
 
 import difflib
+import json
 import re
 import unicodedata
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Callable
 
 import cv2
@@ -30,6 +33,8 @@ FLAT_LINE = 2.5    # a box this many times wider than tall is one horizontal lin
 WIDE_COLUMN = 1.3   # a column this much wider than usual has something stuck to it
 
 
+VOICED = dict(zip("かきくけこさしすせそたちつてとはひふへほ",
+                  ["が", "ぎ", "ぐ", "げ", "ご", "ざ", "じ", "ず", "ぜ", "ぞ", "だ", "じぢ", "ずづ", "で", "ど", "ばぱ", "びぴ", "ぶぷ", "べぺ", "ぼぽ"]))
 ALIKE = 0.5         # how alike a listed reading must be to what was seen at a place
 PIECES = 4          # most pieces of the list that may make up one word's reading
 
@@ -317,7 +322,58 @@ def attach(text: str, listed: list[str], located: Callable[[], str]) -> str:
     if unsure and len(unsure) == len(free):
         for (at, k), i in zip(unsure, free):
             found[at] = (found[at][0], k, words[i])
+        free = []
+    # Readings still without a place (the first method saw nothing where the print is faint) go where the
+    # dictionary says a kanji can be read that way, keeping their order. What it does not know is left out.
+    taken = [span for span, _, _ in found]
+    at = 0
+    for i in free:
+        place_ = _place_by_dictionary(text, words[i], at, taken)
+        if place_:
+            found.append((place_, len(found), words[i]))
+            taken.append(place_)
+            at = place_[1]
     return mark(text, found)
+
+
+@lru_cache(maxsize=1)
+def _dictionary() -> dict[str, list[str]]:
+    """How common kanji are read: the table the window also uses (web/readings.js, from KANJIDIC2)."""
+    script = (Path(__file__).resolve().parents[1] / "web" / "readings.js").read_text(encoding="utf-8")
+    table = json.loads(script[script.index("const READINGS = ") + len("const READINGS = "):].rstrip().rstrip(";"))
+    return {kanji: [_loose(r) for r in readings.split()] for kanji, readings in table.items()}
+
+
+def _can_read(word: str, reading: str) -> bool:
+    """Whether the kanji of word, one after another, can sound like reading: voiced inside the word (人々), the
+    end clipped before the next (学校)."""
+    def shapes(i: int) -> set[str]:
+        out = set()
+        for base in _dictionary().get(word[i - 1] if word[i] == "々" and i else word[i], []):
+            heads = [base] + ([v + base[1:] for v in VOICED.get(base[0], "")] if i else [])
+            for head in heads:
+                out.add(head)
+                if i < len(word) - 1 and len(head) > 1 and head[-1] in "つくちき":
+                    out.add(head[:-1] + "つ")
+        return out
+
+    def fits(i: int, j: int) -> bool:
+        if i == len(word):
+            return j == len(reading)
+        return any(reading.startswith(shape, j) and fits(i + 1, j + len(shape)) for shape in shapes(i))
+
+    return fits(0, 0)
+
+
+def _place_by_dictionary(text: str, reading: str, start: int, taken: list) -> tuple[int, int] | None:
+    """The first free stretch of kanji from start on that can be read as reading, the longest one there."""
+    sound = _loose(reading)
+    for run in KANJI.finditer(text):
+        for a in range(max(run.start(), start), run.end()):
+            for b in range(run.end(), a, -1):
+                if all(b <= x or a >= y for x, y in taken) and _can_read(text[a:b], sound):
+                    return a, b
+    return None
 
 
 def _loose(reading: str) -> str:
