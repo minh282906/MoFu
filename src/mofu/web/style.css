@@ -50,7 +50,7 @@ aside{display:flex;flex-direction:column;min-height:0;min-width:0}
 #list{flex:1;overflow-y:auto;background:var(--field);list-style:none;min-height:0}
 #list li{display:grid;grid-template-columns:34px 1fr;border-bottom:1px solid var(--soft)}
 .n{display:flex;align-items:flex-end;justify-content:flex-end;padding:0 8px 16px 0;color:var(--dim);font-variant-numeric:tabular-nums;border-right:1px solid var(--soft);cursor:grab}
-.t{padding:7px 12px 8px;font:17px/2.1 "Yu Gothic UI","Yu Gothic",sans-serif;min-width:0;overflow-wrap:anywhere;user-select:text;cursor:text;outline:none}
+.t{padding:7px 12px 8px;font:var(--textsize,21px)/2.1 "Yu Gothic UI","Yu Gothic",sans-serif;min-width:0;overflow-wrap:anywhere;user-select:text;cursor:text;outline:none}
 #list li:hover{background:var(--hover)}
 #list li.on{background:var(--sel);color:var(--sel-ink)}#list li.on .n{color:inherit}
 /* the row being typed in shows the markup, in a field like any text box */

@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -12,9 +13,10 @@ from PIL import Image
 from mofu.app import Api
 from mofu.core import ruby
 from mofu.core.detectors import tighten_to_ink
+from mofu.core.furi_model import pick_device
 from mofu.core.images import find_pages
 from mofu.core.library import Library
-from mofu.core.local_ocr import LocalOcr, merge_effects, split_lumps, weak_effect
+from mofu.core.local_ocr import LocalOcr, NotEnoughMemoryError, agreed, check_memory, merge_effects, split_lumps, weak_effect
 
 
 class _Engine:
@@ -101,6 +103,27 @@ class TestAskingOnline(_Case):
                 self.assertEqual(self.api.ask_ai(0, [0, 0, 500, 500]), {"text": "20x30"})
 
 
+class TestPagesAtOnce(_Case):
+    def test_asking_for_pages_while_others_are_asked_for_or_read_never_fails(self) -> None:
+        self.api.open_paths([str(self.chapter)])
+        failures: list[Exception] = []
+
+        def hammer(index: int) -> None:
+            try:
+                for k in range(40):
+                    self.api.page(index)
+                    self.api.set_lines((index + k) % 3, [{"s": "あ", "box": [0, 0, 1, 1]}])
+            except Exception as exc:                       # in the app the page then never appears
+                failures.append(exc)
+
+        threads = [threading.Thread(target=hammer, args=(i % 3,)) for i in range(6)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=60)
+        self.assertEqual(failures[:1], [])
+
+
 class TestSoundEffects(_Case):
     def test_they_are_kept_marked_and_written_apart_unless_turned_off(self) -> None:
         self.api.open_paths([str(self.chapter)])
@@ -131,6 +154,45 @@ class TestSoundEffects(_Case):
         page.paste((0, 0, 0), (155, 25, 175, 85))                    # the speech
         self.assertEqual([sfx for _, _, sfx in ocr._read_blocks(page)], [False, True])
         self.assertEqual(seen, [0, 255])                              # the effect's crop no longer shows it
+
+
+    def test_a_wide_effect_is_read_from_its_own_box_without_the_art_around_it(self) -> None:
+        ocr = LocalOcr()
+        ocr._detect = lambda image: ([], [], [(20, 40, 180, 90, 0.8), (20, 100, 60, 190, 0.8)])
+        sizes = []
+        ocr._read_text = lambda crop: sizes.append(crop.size) or "ドン"
+        ocr._read_blocks(Image.new("RGB", (200, 200), "white"))
+        self.assertIn((160, 50), sizes)                             # the wide one, as detected
+        self.assertNotIn((40, 90), sizes)                           # the tall one still gets its margin
+
+
+    def test_two_letters_apart_become_one_effect_only_if_reading_them_together_agrees(self) -> None:
+        ocr = LocalOcr()
+        ocr._detect = lambda image: ([], [], [(10, 20, 60, 70, 0.8), (100, 20, 150, 70, 0.8)])
+        page = Image.new("RGB", (200, 100), "white")
+        for together, expected in (("ドン", [("ドン", (10, 20, 150, 70))]),
+                                   ("ガガ", [("ン", (100, 20, 150, 70)), ("ド", (10, 20, 60, 70))])):
+            ocr._read_text = lambda crop: together if crop.width > 100 else ("ド" if crop.getpixel((0, 0))[0] == 0 else "ン")
+            page.paste((0, 0, 0), (0, 0, 40, 100))                    # tells the left crop from the right one
+            self.assertEqual([(t, b) for t, b, _ in ocr._read_blocks(page)], expected)
+
+    def test_the_number_of_repeats_goes_by_majority_but_letters_are_not_swapped(self) -> None:
+        self.assertEqual(agreed("ドドドン", ["ドドン", "ドドン"]), "ドドン")
+        self.assertEqual(agreed("バッ", ["ドッ", "ドッ"]), "バッ")
+        self.assertEqual(agreed("ぽわわーん", ["ぽわーん", "ぽわわ"]), "ぽわわーん")
+
+
+class TestDots(unittest.TestCase):
+    def test_the_dots_after_a_word_are_counted_on_the_page(self) -> None:
+        ocr = LocalOcr()
+        ocr.furigana = ocr.sfx = False
+        ocr._detect = lambda image: ([(20, 10, 80, 230, 0.9)], [], [])
+        ocr._read_text = lambda crop: "王..."
+        page = Image.new("RGB", (120, 260), "white")
+        page.paste((0, 0, 0), (25, 15, 75, 65))
+        for k in range(6):
+            page.paste((0, 0, 0), (45, 90 + 22 * k, 55, 100 + 22 * k))
+        self.assertEqual(ocr._read_blocks(page)[0][0], "王......")
 
 
 class TestMergingEffects(unittest.TestCase):
@@ -174,6 +236,54 @@ class TestTightening(unittest.TestCase):
         self.assertGreaterEqual(tighten_to_ink(gray, (32, 44, 346, 80))[2], 330)
 
 
+class TestListedFurigana(unittest.TestCase):
+    """The furigana model lists the readings of a block; they still have to be put over the right words."""
+
+    def test_as_many_readings_as_kanji_words_are_laid_over_them_in_turn(self) -> None:
+        never = lambda: self.fail("no need to look for positions")
+        self.assertEqual(ruby.attach("彼女が俺を好きになる", ["かのじょ おれ", "す"], never),
+                         "｜彼女《かのじょ》が｜俺《おれ》を｜好《す》きになる")
+
+    def test_otherwise_each_place_found_takes_the_reading_most_like_what_was_seen_there(self) -> None:
+        seen = "ここ｜最近《さいっさん》｜恋愛《れんあい》にうつつを抜かし｜過《す》ぎた"
+        self.assertEqual(ruby.attach("ここ最近恋愛にうつつを抜かし過ぎた", ["さいきん", "れんあい"], lambda: seen),
+                         "ここ｜最近《さいきん》｜恋愛《れんあい》にうつつを抜かし｜過《す》ぎた")
+
+    def test_a_reading_listed_in_three_pieces_is_put_back_together(self) -> None:
+        seen = "｜一般女子中学生《いつぱんじよしちゆうがくせい》として"
+        self.assertEqual(ruby.attach("一般女子中学生として", ["いっぱんじょ し ちゅうがくせい"], lambda: seen),
+                         "｜一般女子中学生《いっぱんじょしちゅうがくせい》として")
+
+    def test_nothing_listed_leaves_what_the_first_method_found(self) -> None:
+        self.assertEqual(ruby.attach("寝る", [], lambda: "｜寝《ね》る"), "｜寝《ね》る")
+        self.assertEqual(ruby.attach("うん", [], lambda: "うん"), "うん")
+
+    def test_the_app_asks_the_model_about_each_block(self) -> None:
+        ocr = LocalOcr()
+        ocr.sfx = False
+        ocr._detect = lambda image: ([(50, 20, 90, 180, 0.9)], [], [])
+        ocr._read_text = lambda crop: "寝る"
+        asked = []
+        ocr._furi = mock.Mock(running=True, readings=lambda crop: asked.append(crop.size) or ["ね"])
+        self.assertEqual(ocr._read_blocks(Image.new("RGB", (200, 200), "white"))[0][0], "｜寝《ね》る")
+        self.assertEqual(len(asked), 1)
+
+    def test_the_graphics_built_into_the_processor_is_not_taken(self) -> None:
+        listing = "Available devices:\n  Vulkan0: AMD Radeon(TM) Graphics (12240 MiB)\n  Vulkan1: NVIDIA GeForce RTX 3070 Laptop GPU (8020 MiB)\n"
+        self.assertEqual(pick_device(listing, "NVIDIA GeForce RTX 3070 Laptop GPU"), "Vulkan1")
+        self.assertEqual(pick_device(listing, ""), "")
+
+
+class TestMemory(unittest.TestCase):
+    def test_the_app_asks_only_for_what_it_uses_and_the_numbers_never_look_equal(self) -> None:
+        self.assertFalse(LocalOcr().use_gpu)                # the graphics card doubles the memory used
+        with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=2.1):
+            check_memory()
+        with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=1.97):
+            with self.assertRaisesRegex(NotEnoughMemoryError, "1\.9 GB.*2\.0 GB"):
+                check_memory()
+
+
 class TestFurigana(unittest.TestCase):
     def test_strips_over_one_word_are_joined_from_the_top(self) -> None:
         marked = ruby.mark("いくら前世の", [((3, 5), 90, "せ"), ((3, 5), 40, "ぜん")])
@@ -184,6 +294,81 @@ class TestFurigana(unittest.TestCase):
         column = (100, 0, 120, 80)
         self.assertEqual(ruby.place("私は学生", [column], [4], (122, 42, 130, 78), 0), (2, 4))
         self.assertEqual(ruby.place("私は学生", [column], [4], (122, 2, 130, 18), 0), (0, 1))
+
+    def test_speed_lines_behind_big_letters_do_not_hide_the_furigana(self) -> None:
+        gray = np.full((340, 1400), 255, np.uint8)
+        for top in (20, 120, 220):
+            gray[top:top + 90, 50:140] = 0                          # three big characters
+            gray[top + 15:top + 75, 62:128] = 255                   # open inside, as letters are
+            for y in range(top + 10, top + 70, 22):
+                gray[y:y + 18, 146:166] = 0                         # their small kana
+        for y in range(8, 330, 9):
+            gray[y, 30:48] = 0                                      # slivers of speed lines
+        for y in (114, 214):
+            gray[y, 138:146] = 0                                    # these bridge the letters and the kana
+        columns, small = ruby.strips(gray, (44, 18, 144, 312))
+        self.assertEqual(len(columns), 1)
+        self.assertTrue(small)
+
+    @staticmethod
+    def _row_of_letters() -> np.ndarray:
+        gray = np.full((220, 420), 255, np.uint8)
+        for left in (50, 150, 250):
+            gray[60:150, left:left + 90] = 0                        # three characters in a row
+            gray[75:135, left + 12:left + 78] = 255
+        for left in (58, 80, 102):
+            gray[34:52, left:left + 18] = 0                         # small kana above the first
+        return gray
+
+    def test_furigana_above_a_horizontal_line_is_read_the_right_way_up(self) -> None:
+        gray = self._row_of_letters()
+        seen = []
+        text = ruby.annotate(Image.fromarray(gray).convert("RGB"), gray, (50, 56, 340, 154), "学校へ",
+                             lambda crop: seen.append(crop.size) or "がく")
+        self.assertEqual(text, "｜学校《がく》へ")
+        self.assertGreater(seen[-1][0], seen[-1][1])                # the strip is handed over lying flat
+
+    def test_marks_that_are_no_reading_are_left_out(self) -> None:
+        gray = self._row_of_letters()
+        page = Image.fromarray(gray).convert("RGB")
+        for junk, text in (("ー", "学校へ"), ("ーン", "学校へ"), ("カ", "学校へ"), ("がく", "?!へ")):
+            if junk == "がく":
+                self.assertNotIn("?《", ruby.annotate(page, gray, (50, 56, 340, 154), "?!?", lambda crop: junk))
+            else:
+                self.assertEqual(ruby.annotate(page, gray, (50, 56, 340, 154), text, lambda crop: junk), text)
+        self.assertEqual(ruby.annotate(page, gray, (50, 56, 340, 154), "学校へ", lambda crop: "・がく"), "｜学校《がく》へ")
+
+    def test_a_reading_stays_inside_the_column_it_stands_beside(self) -> None:
+        # "ここ最近" on the right, "恋愛に" on the left with its kana: the four kanji run on in the text
+        page = Image.new("RGB", (100, 100), "white")
+        columns = [(60, 0, 80, 80), (30, 0, 50, 60)]
+        with mock.patch.object(ruby, "strips", return_value=(columns, [((52, 2, 58, 38), 1)])):
+            text = ruby.annotate(page, np.asarray(page.convert("L")), (30, 0, 80, 80), "ここ最近恋愛に",
+                                 lambda crop: {0: "ここ最近", 1: "恋愛に"}.get(0 if crop.size == (24, 86) else
+                                                                           1 if crop.size == (24, 66) else 2, "れんあい"))
+        self.assertEqual(text, "ここ最近｜恋愛《れんあい》に")
+
+    def test_kana_touching_a_column_are_found(self) -> None:
+        gray = np.full((200, 200), 255, np.uint8)
+        gray[10:190, 120:163] = 0
+        gray[10:190, 151:163] = 255
+        gray[20:90, 151:163] = 0                                    # kana stuck to the side of a column
+        column, [rect] = ruby._stuck(gray, (120, 10, 163, 190), 30.0)
+        self.assertLessEqual(column[2], 152)
+        self.assertLessEqual(abs(rect[1] - 20) + abs(rect[3] - 90) + abs(rect[2] - 163), 2)
+        self.assertIsNone(ruby._stuck(gray, (70, 10, 100, 190), 30.0))
+
+    def test_what_the_reader_makes_of_a_strip_is_cleaned(self) -> None:
+        self.assertEqual([ruby.clean(r) for r in ("れん・あい...", "\き", "LA'うちゅう", "!)")], ["れんあい", "き", "", ""])
+        for text, junk in (("気出す", "ドイイイ"), ("なやつ", "っ"), ("なって", "フー")):
+            self.assertEqual(ruby.mark(text, [((1, 2), 0, junk)]), text)
+        self.assertEqual(ruby.mark("筆で", [((0, 1), 0, "ぺん")]), "｜筆《ぺん》で")          # never rewritten
+
+    def test_a_p_sound_is_changed_only_if_the_reader_itself_mostly_sees_the_other_mark(self) -> None:
+        page = Image.new("RGB", (60, 120), "white")
+        for later, expected in (("べん", "べん"), ("ぺん", "ぺん")):
+            seen = ruby._second_looks(page, (20, 20, 32, 80), False, "ぺん", lambda crop: later)
+            self.assertEqual(seen, expected)
 
     def test_a_blank_page_has_no_strips(self) -> None:
         self.assertEqual(ruby.strips(np.full((100, 100), 255, np.uint8), (10, 10, 60, 90)), ([], []))

@@ -2,8 +2,9 @@
 
 Detector settings start from the user's notebook (manga_ocr.ipynb); crops use the "contact" padding the
 detector's model card recommends.
-Both run on ONNX Runtime: the detector uses the graphics card through DirectML, the reader runs on the
-processor (DirectML cannot execute its graph). The runtime is imported only when the models are first loaded.
+Both run on ONNX Runtime, on the processor, without keeping memory pools: about 1.1 GB in all. Detecting on
+the graphics card (use_gpu) saves a little over a second a page but doubles that. The runtime is imported only
+when the models are first loaded.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import ctypes
 import os
 import queue
+import re
 import sys
 import threading
 import uuid
@@ -27,8 +29,10 @@ from mofu.core import panels as layout
 from mofu.core import ruby
 from mofu.core.detectors import (ONNX_DETECTORS, DetectSettings, dot_line, recommended, split_dot_columns,
                                  tighten_to_ink)
+from mofu.core.furi_model import COMMIT_NEEDED_GB as FURIGANA_NEEDS_GB, FuriganaModel
 from mofu.core.images import load_rgb_image
 
+DOTS = re.compile(r"[.…‥・]{2,}")
 DETECT_IOU = 0.7
 TEXT_CLASS = 0                 # class 1 is sound effects, which are left out
 DEBUG_FLOOR = 0.01             # the debug view also shows what the model hardly believes in
@@ -36,6 +40,7 @@ BLOCKER_CONF = 0.05            # even a doubtful box stops its neighbours' crops
 NESTED_SHARE = 0.8             # a box lying this much inside a larger one is the same text again
 WEAK_SHARE = 0.5               # an outer box this much less certain than the inner one is the stray
 WIDE_VIEW = 640                # page size of the second look for big sound effects
+WIDE_EFFECT = 1.5              # a sound effect this much wider than tall is read without a margin
 SAME_EFFECT = 0.5              # two sound-effect boxes sharing this much of the smaller are one effect
 CLIPPED = 0.2                  # sharing this much with a surer one ...
 WEAK_CLIP = 0.6                # ... while this much less certain: a stray
@@ -46,7 +51,7 @@ DETECTOR_FILE = "manga-text.onnx"   # exported from the detector's best.pt; acce
 STRIDE = 32                    # the detector wants both sides in steps of this
 OCR_FOLDER = "hayai-onnx"
 READER_PRECISION = "int8"      # what the model's author ships for processors
-COMMIT_NEEDED_GB = 2.5
+COMMIT_NEEDED_GB = 2.0         # measured: 1.1 GB while reading, a short rise to 1.8 while loading
 MAX_NEW_TOKENS = 128
 WORKER_STACK_BYTES = 32 * 1024 * 1024
 
@@ -79,8 +84,8 @@ def free_commit_gb() -> float | None:
 def check_memory() -> None:
     free = free_commit_gb()
     if free is not None and free < COMMIT_NEEDED_GB:
-        raise NotEnoughMemoryError(
-            f"Máy chỉ còn {free:.1f} GB bộ nhớ ảo, cần khoảng {COMMIT_NEEDED_GB:.1f} GB. Hãy đóng bớt chương trình.")
+        raise NotEnoughMemoryError(                    # rounded down, so it never reads "2.5 of 2.5"
+            f"Máy chỉ còn {int(free * 10) / 10:.1f} GB bộ nhớ ảo, cần khoảng {COMMIT_NEEDED_GB:.1f} GB. Hãy đóng bớt chương trình.")
 
 
 def models_dir() -> Path:
@@ -158,6 +163,30 @@ def split_lumps(first: list[tuple], second: list[tuple], threshold: float) -> li
         return len(parts) >= LUMP_PARTS
 
     return [box for box in first if not lump(box)]
+
+
+def agreed(first: str, others: list[str]) -> str:
+    """The reading of a long sound effect, given two more looks at it. The reader miscounts a repeated letter
+    ("ドドドン" for two ド), so a majority decides how often it repeats; other differences are not trusted."""
+    for other in others:
+        if others.count(other) == len(others) and re.sub(r"(.)\1+", r"\1", other) == re.sub(r"(.)\1+", r"\1", first):
+            return other
+    return first
+
+
+def next_to(a: tuple, b: tuple) -> bool:
+    """Whether two effect boxes of like size stand side by side (or one over the other) close enough to be
+    letters of one word."""
+    size = [max(box[2] - box[0], box[3] - box[1]) for box in (a, b)]
+    if max(size) > 1.8 * min(size):
+        return False
+    for along in (0, 1):
+        across = 1 - along
+        shared = min(a[across + 2], b[across + 2]) - max(a[across], b[across])
+        apart = max(a[along], b[along]) - min(a[along + 2], b[along + 2])
+        if shared >= 0.5 * min(a[across + 2] - a[across], b[across + 2] - b[across]) and apart <= 1.2 * max(size):
+            return True
+    return False
 
 
 def label_candidates(found: list[tuple], threshold: float, sfx_threshold: float | None = None) -> list[dict]:
@@ -347,7 +376,7 @@ def decode_detections(output: np.ndarray, scale: float, pad: tuple[int, int], si
 class LocalOcr:
     """Both models, loaded once; every call is served by the same thread, one at a time."""
 
-    def __init__(self, folder: Path | None = None, use_gpu: bool = True) -> None:
+    def __init__(self, folder: Path | None = None, use_gpu: bool = False) -> None:
         self.folder = Path(folder) if folder else models_dir()
         self.use_gpu = use_gpu
         self.furigana = True              # also read the small kana beside the columns
@@ -356,6 +385,7 @@ class LocalOcr:
         self._detector: Any = None
         self._reader: Any = None
         self._extra: dict[str, Any] = {}                  # other detectors, loaded when first chosen
+        self._furi = FuriganaModel(self.folder)
         self.settings: DetectSettings = recommended(DetectSettings.detector)
         self._thread = _ModelThread()
 
@@ -365,7 +395,43 @@ class LocalOcr:
 
     def load(self) -> str:
         """Load the models if needed and return the name of the device they run on."""
-        return self._thread.run(self._load_now)
+        def everything() -> str:
+            name = self._load_now()
+            if self.furigana:
+                self._start_furigana()
+            return name
+
+        return self._thread.run(everything)
+
+    def release_furigana(self) -> None:
+        """Give the memory back when furigana reading is turned off."""
+        self._furi.close()
+
+    def _start_furigana(self) -> None:
+        if self._furi.running:
+            return
+        missing = self._furi.missing()
+        if missing:
+            raise MissingModelError(f"Thiếu file model: {missing}")
+        free = free_commit_gb()
+        if free is not None and free < FURIGANA_NEEDS_GB:
+            raise NotEnoughMemoryError(
+                f"Máy chỉ còn {int(free * 10) / 10:.1f} GB bộ nhớ ảo, model furigana cần khoảng "
+                f"{FURIGANA_NEEDS_GB:.1f} GB. Hãy đóng bớt chương trình, hoặc tắt đọc furigana trong Cài đặt.")
+        self._furi.start(main_graphics_card()[1])
+
+    def _furigana(self, image: Image.Image, gray: np.ndarray, box: tuple, text: str) -> str:
+        """text with the furigana printed beside the block."""
+        if not any("ぁ" <= c <= "ヿ" or "一" <= c <= "鿿" for c in text):
+            return text                                            # no Japanese in it: dots, digits, Latin
+        self._start_furigana()
+        x1, y1, x2, y2 = (int(v) for v in box[:4])
+        pad = max(6, min(x2 - x1, y2 - y1) // 12)
+        above = int(0.6 * (y2 - y1)) if x2 - x1 > ruby.FLAT_LINE * (y2 - y1) else pad   # a line has it on top
+        crop = image.crop((max(0, x1 - pad), max(0, y1 - above), min(image.width, x2 + 2 * pad + 8),
+                           min(image.height, y2 + pad)))
+        return ruby.attach(text, self._furi.readings(crop),
+                           lambda: ruby.annotate(image, gray, box, text, self._read_text))
 
     def _load_now(self) -> str:
         if self.ready:
@@ -381,8 +447,7 @@ class LocalOcr:
 
         from mofu.core.hayai_onnx import HayaiOnnx
 
-        options = ort.SessionOptions()
-        options.log_severity_level = 3
+        options = self._lean_options(ort)
         options.intra_op_num_threads = max(1, (os.cpu_count() or 4) // 2)  # leave the rest of the computer usable
         self._detector, card_name = self._onnx_session(detector_file)
         self._reader = HayaiOnnx(reader_folder, READER_PRECISION, ["CPUExecutionProvider"], options)
@@ -405,7 +470,16 @@ class LocalOcr:
                     providers=[("DmlExecutionProvider", {"device_id": card}), "CPUExecutionProvider"]), name
             except Exception:
                 pass
-        return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"]), ""
+        return ort.InferenceSession(str(path), self._lean_options(ort), providers=["CPUExecutionProvider"]), ""
+
+    @staticmethod
+    def _lean_options(ort: Any) -> Any:
+        """Give memory back after each run instead of keeping it for the next: half the footprint."""
+        options = ort.SessionOptions()
+        options.log_severity_level = 3
+        options.enable_cpu_mem_arena = False
+        options.enable_mem_pattern = False
+        return options
 
     def _read_text(self, image: Image.Image) -> str:
         return str(self._reader.read(image.convert("RGB"), MAX_NEW_TOKENS)).strip()
@@ -507,9 +581,15 @@ class LocalOcr:
                 dots = dot_line(gray, box)
                 if dots:
                     text, box = "..." * max(1, round(dots[0] / 3)), dots[1]
+            elif text:
+                # the reader writes "..." however many dots follow a word: count them on the page
+                runs = list(DOTS.finditer(text))
+                dots = dot_line(gray, box) if len(runs) == 1 else None
+                if dots and dots[0] >= 5 and 3 * round(dots[0] / 3) > len(runs[0].group()):
+                    text = text[:runs[0].start()] + "..." * round(dots[0] / 3) + text[runs[0].end():]
             if text:
                 if self.furigana:
-                    text = ruby.annotate(image, gray, box, text, self._read_text)
+                    text = self._furigana(image, gray, box, text)
                 found.append((text, box, False))
         # An effect already read as text is not listed twice: one that speech covers half of. A word drawn
         # large may well have a speech block inside its box and is still an effect.
@@ -520,7 +600,10 @@ class LocalOcr:
                                                       min(r[3], box[3]))) >= SAME_EFFECT * min(_area(r), _area(box))),
                          default=1.0) for box in effects}
         for box in reading_order(effects, panels):
-            crop = contact_padded(box, blockers + effects, *image.size, used.pad_cap)
+            # A word drawn across the page is read from its own box: the margin that helps speech brings in so
+            # much art around big lettering that the reader gives up after the first letter.
+            wide = box[2] - box[0] >= WIDE_EFFECT * (box[3] - box[1])
+            crop = box if wide else contact_padded(box, blockers + effects, *image.size, used.pad_cap)
             shown, inside = image, [b for b in boxes if _area((max(box[0], b[0]), max(box[1], b[1]),
                                     min(box[2], b[2]), min(box[3], b[3]))) >= NESTED_SHARE * _area(b)]
             if inside:                                  # blank out the speech, or the reader reads that
@@ -528,9 +611,35 @@ class LocalOcr:
                 for b in inside:
                     shown.paste((255, 255, 255), tuple(int(v) for v in b[:4]))
             text = self._read_text(shown.crop(crop))
+            if wide and re.search(r"(.)\1", text):
+                bare = shown.crop(crop)
+                text = agreed(text, [self._read_text(bare.resize((max(1, bare.width // 2), bare.height))),
+                                     self._read_text(bare.convert("L").point(lambda v: 0 if v < 100 else 255))])
             # a drawn cross or sparkle reads as a bare symbol, a doubted drawing as one stray letter
             if any(c.isalpha() for c in text) and not weak_effect(text, sure[box]):
                 found.append((text, box, True))
+        return self._join_letters(image, found)
+
+    def _join_letters(self, image: Image.Image, found: list[tuple]) -> list[tuple]:
+        """Letters of one word drawn far apart come as separate effects ("ド" ... "ン"). Two of them are one
+        when reading their common area gives just those two letters."""
+        def letters(text: str) -> str:
+            return "".join(sorted(c for c in text if c.isalpha()))
+
+        i = 0
+        while i < len(found):
+            text, box, sfx = found[i]
+            for j in range(i + 1, len(found)):
+                other, there, too = found[j]
+                if not (sfx and too and len(letters(text)) == 1 and len(letters(other)) == 1 and next_to(box, there)):
+                    continue
+                both = (min(box[0], there[0]), min(box[1], there[1]), max(box[2], there[2]), max(box[3], there[3]))
+                word = self._read_text(image.crop(both))
+                if letters(word) == letters(text + other):
+                    found[i] = (word, both, True)
+                    del found[j]
+                    break
+            i += 1
         return found
 
     def read_page(self, path: Path) -> list[dict]:

@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from mofu.core.markup import strip_ruby
 RECENT_LIMIT = 12
 DEFAULTS = {"lang": "vi", "theme": "dark", "navw": 140, "right": 400, "nonav": False, "furigana_export": True,
             "furigana_read": True, "sound": True,
-            "sfx_read": True, "sfx_export": True, "sfx_open": True, "keys": {}, "detect": {}}
+            "sfx_read": True, "sfx_export": True, "sfx_open": True, "textsize": 21, "keys": {}, "detect": {}}
 
 
 def data_dir() -> Path:
@@ -35,9 +36,13 @@ def _read(path: Path, fallback):
 def write_atomic(path: Path, text: str) -> None:
     """Never leave half a file behind."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(text, encoding="utf-8")
-    os.replace(temporary, path)
+    with _WRITING:                      # the window asks from several threads, all through the same temporary file
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(text, encoding="utf-8")
+        os.replace(temporary, path)
+
+
+_WRITING = threading.Lock()
 
 
 def _write(path: Path, value) -> None:

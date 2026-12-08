@@ -1,21 +1,37 @@
 """Printed furigana: find the small strips beside the columns of a text block, read each with the same
 reader as the main text, and write it over the characters it stands beside, as ｜base《reading》.
 
-Only vertical text. A strip belongs to the column on its left; its height says which characters."""
+A strip beside a vertical column belongs to the column on its left; its height says which characters. A
+horizontal line, with its kana above, is the same thing turned a quarter to the right: it is looked for on the
+turned page, and what is read is cut from the page as printed."""
 
 from __future__ import annotations
 
+import difflib
 import re
 import unicodedata
 from typing import Any, Callable
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 KANJI = re.compile(r"[一-鿿㐀-䶿々]+")
 KANA = re.compile(r"^[ぁ-ゟ゠-ヿー・]+$")
 UNIT = re.compile(r"[.…・]{2,}|[!?！？]{2,}|.", re.S)   # pieces that each take about one character cell
+
+
+HAIRLINE = 0.0016  # of the page width: a stroke thinner than this on average is a speed line, not lettering
+
+
+FLAT_LINE = 2.5    # a box this many times wider than tall is one horizontal line
+
+
+WIDE_COLUMN = 1.3   # a column this much wider than usual has something stuck to it
+
+
+ALIKE = 0.5         # how alike a listed reading must be to what was seen at a place
+PIECES = 4          # most pieces of the list that may make up one word's reading
 
 
 def _runs(filled: np.ndarray, gap: int) -> list[tuple[int, int]]:
@@ -31,8 +47,21 @@ def _runs(filled: np.ndarray, gap: int) -> list[tuple[int, int]]:
 
 def strips(gray: np.ndarray, box: tuple) -> tuple[list[tuple], list[tuple]]:
     """(columns right to left, [(rect of small text, number of its column)]) of a block of vertical text."""
+    found = _strips(gray, box, drop_lines=False)
+    if not found[1]:
+        # Speed lines behind the lettering can join a column to the kana beside it: look again without them.
+        # Only then, so that a block whose furigana is found is never changed by this.
+        columns, small = _strips(gray, box, drop_lines=True)
+        # on such a busy ground a lone mark passes for one kana: ask for room for two
+        small = [(r, n) for r, n in small if r[3] - r[1] >= 1.4 * (r[2] - r[0])]
+        if small:
+            return columns, small
+    return found
+
+
+def _strips(gray: np.ndarray, box: tuple, drop_lines: bool) -> tuple[list[tuple], list[tuple]]:
     x1, y1, x2, y2 = (int(v) for v in box[:4])
-    if x2 - x1 > 2.5 * (y2 - y1) or gray[y1:y2, x1:x2].size == 0:
+    if x2 - x1 > FLAT_LINE * (y2 - y1) or gray[y1:y2, x1:x2].size == 0:
         return [], []                                            # a horizontal line
 
     def inked(extra: int):
@@ -41,6 +70,11 @@ def strips(gray: np.ndarray, box: tuple) -> tuple[list[tuple], list[tuple]]:
         if (gray[y1:y2, x1:x2] < 128).mean() > 0.55:
             ink = 1 - ink
         count, labels, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
+        if drop_lines:
+            thin = stats[:, 4] < HAIRLINE * gray.shape[1] * stats[:, 2:4].max(axis=1)
+            thin[0] = False
+            ink[thin[labels]] = 0
+            count, labels, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
         return ink, count, labels, stats, left, top
 
     # size of one character of the main text: the larger shapes inside the box
@@ -81,6 +115,21 @@ def strips(gray: np.ndarray, box: tuple) -> tuple[list[tuple], list[tuple]]:
     return boxes, [(rect, order.index(base)) for rect, base in small]
 
 
+def _stuck(gray: np.ndarray, column: tuple, usual: float) -> tuple[tuple, list[tuple]] | None:
+    """(the column without its side, the strips cut off it) for a column much wider than usual, cut where the
+    ink is thinnest; None otherwise."""
+    x1, y1, x2, y2 = column
+    lo, hi = int(x1 + 0.75 * usual), int(x2 - 0.2 * usual)
+    if x2 - x1 < WIDE_COLUMN * usual or hi <= lo:
+        return None
+    ink = gray[y1:y2, x1:x2] < 140
+    cut = lo + int(np.argmin(ink.sum(axis=0)[lo - x1:hi - x1]))
+    side = ink[:, cut - x1 + 1:cut - x1 + 1 + max(1, int(0.66 * usual))]     # kana are no wider than this
+    found = [(cut + 1, y1 + a, cut + 1 + side.shape[1], y1 + b) for a, b in _runs(side.any(axis=1), int(0.9 * side.shape[1]))
+             if b - a >= 0.7 * side.shape[1]]
+    return ((x1, y1, cut, y2), found) if found else None
+
+
 def units(text: str) -> list[tuple[int, int]]:
     return [m.span() for m in UNIT.finditer(text)]
 
@@ -117,7 +166,19 @@ def mark(text: str, found: list[tuple[tuple[int, int], int, str]]) -> str:
     span are joined top first, and a span overlapping one already written is left out."""
     joined: dict[tuple[int, int], str] = {}
     for span, _, reading in sorted(found, key=lambda f: f[1]):
+        if reading == "っ" and span not in joined:
+            continue                             # nothing begins with a small tsu: a speck above the word
         joined[span] = joined.get(span, "") + reading
+    # stray marks: no reading starts with a long-vowel bar, and a katakana on its own is a stroke of the
+    # drawing. Judged whole, since one reading often comes in several strips ("リ" and "リ").
+    joined = {span: r for span, r in joined.items() if r[0] != "ー" and not (len(r) == 1 and "゠" <= r <= "ヿ")}
+    for span, reading in list(joined.items()):
+        base = text[span[0]:span[1]]
+        # drawing read as kana: the same one over and over, or on plain kana a lone one or katakana. Such marks
+        # are left out; a reading is never rewritten here.
+        junk = re.search(r"(.)\1\1", reading)
+        if junk or not KANJI.search(base) and (len(reading) == 1 or any("゠" <= c <= "ヿ" for c in reading)):
+            del joined[span]
     limit = len(text)
     for (a, b), reading in sorted(joined.items(), reverse=True):
         if b <= limit:
@@ -126,29 +187,178 @@ def mark(text: str, found: list[tuple[tuple[int, int], int, str]]) -> str:
     return text
 
 
-def _enlarged(page: Image.Image, rect: tuple) -> Image.Image:
-    pad = max(3, (rect[2] - rect[0]) // 5)
-    crop = page.crop((rect[0] - 1, rect[1] - pad, rect[2] + 1, rect[3] + pad))
-    scale = max(1.0, 96 / max(1, crop.width))
+def _enlarged(page: Image.Image, rect: tuple, flat: bool = False, size: int = 96, sharp: bool = False) -> Image.Image:
+    pad = max(3, (rect[3] - rect[1] if flat else rect[2] - rect[0]) // 5)
+    around = (pad, 1) if flat else (1, pad)
+    crop = page.crop((rect[0] - around[0], rect[1] - around[1], rect[2] + around[0], rect[3] + around[1]))
+    scale = max(1.0, size / max(1, crop.height if flat else crop.width))
     crop = crop.resize((round(crop.width * scale), round(crop.height * scale)), Image.Resampling.LANCZOS)
+    if sharp:
+        crop = crop.filter(ImageFilter.UnsharpMask(radius=3, percent=200))
     canvas = Image.new("RGB", (crop.width + 32, crop.height + 32), "white")
     canvas.paste(crop, (16, 16))
     return canvas
 
 
+def _share(part: str, text: str) -> tuple[int, float]:
+    """(how many characters of part stand, in order, in text; their share of part)."""
+    held = sum(size for _, _, size in difflib.SequenceMatcher(None, part, text, autojunk=False).get_matching_blocks())
+    return held, held / max(1, len(part))
+
+
+def clean(reading: str, base: str = "") -> str:
+    """The kana of what the reader made of a strip, or "" when it is no reading. Specks around the kana come out
+    as punctuation, which is dropped; letters or kanji mean it was something else."""
+    reading = unicodedata.normalize("NFC", reading).replace("\u3099", "").replace("\u309a", "")
+    reading = "".join(c for c in reading if c not in "・…‥" and (c == "ー" or not unicodedata.category(c).startswith(("P", "S", "Z"))))
+    return reading if reading and KANA.match(reading) else ""
+
+
+def _regroup(columns: list, small: list, text: str, read_column: Callable) -> tuple[list, list, list]:
+    """Put right what the shapes alone got wrong, going by what is written there. Returns (columns right to left,
+    their text, [(strip, number of its column)])."""
+    widest = max((c[2] - c[0] for c in columns), default=0)
+    mains = [(c, read_column(c)) for c in columns]
+    strips_ = [r for r, _ in small]
+    for rect in list(strips_):                          # as wide as a column: a column, or a piece of drawing
+        if widest and rect[2] - rect[0] >= 0.8 * widest:
+            strips_.remove(rect)
+            part = read_column(rect)
+            held, share = _share(part, text)
+            if held >= 2 and share >= 0.6:
+                mains.append((rect, part))
+    mains.sort(key=lambda m: -m[0][0])
+    # a whole column of kana that is nowhere in the block's text is the furigana of the column left of it
+    for k in range(len(mains) - 2, -1, -1):
+        rect, part = mains[k]
+        if len(clean(part)) >= 2 and _share(clean(part), text)[1] < 0.6:      # one lone kana is drawing
+            strips_.append(rect)
+            del mains[k]
+    # a column wider than the narrowest may carry kana stuck to its side: cut if the rest still reads as text
+    if len(mains) > 1:
+        usual = min(c[2] - c[0] for c, _ in mains)
+        for k, (rect, part) in enumerate(mains):
+            cut = _stuck(read_column.gray, rect, usual)
+            if cut:
+                left = read_column(cut[0])
+                held, share = _share(left, text)
+                if share >= 0.8 and held >= _share(part, text)[0]:
+                    mains[k] = (cut[0], left)
+                    strips_ += cut[1]
+    placed = []
+    for rect in strips_:
+        beside = [(c[2], k) for k, (c, _) in enumerate(mains) if c[0] < rect[0]]
+        if beside:
+            placed.append((rect, max(beside)[1]))
+    return [c for c, _ in mains], [t for _, t in mains], placed
+
+
+def _doubtful(reading: str) -> bool:
+    """What the reader often gets wrong on tiny kana: ゜ for ゛ at the start, or a lone っ or katakana."""
+    return bool(reading) and (reading[0] in "ぱぴぷぺぽ" or len(reading) == 1 and (reading == "っ" or "゠" <= reading <= "ヿ"))
+
+
+def _second_looks(page: Image.Image, rect: tuple, flat: bool, first: str, read: Callable) -> str:
+    """Such a reading is taken four more ways and the majority stands (the first on a tie), so nothing changes
+    unless the reader itself mostly sees something else: a printed ぴ stays ぴ."""
+    looks = [first] + [clean(read(_enlarged(page, rect, flat, size, sharp)))
+                       for size, sharp in ((64, False), (160, False), (96, True), (160, True))]
+    return max(looks, key=looks.count)
+
+
+MARKED = re.compile(r"｜([^｜《》]+)《([^《》]*)》")
+LISTED = re.compile(r"^[ぁ-ヿー]+$")
+
+
+def _marks_in(marked: str) -> list[tuple[tuple[int, int], str]]:
+    """[((start, end) in the plain text, reading)] of the marks written in marked."""
+    out, removed = [], 0
+    for m in MARKED.finditer(marked):
+        start = m.start() - removed
+        out.append(((start, start + len(m.group(1))), m.group(2)))
+        removed += len(m.group(0)) - len(m.group(1))
+    return out
+
+
+def attach(text: str, listed: list[str], located: Callable[[], str]) -> str:
+    """Put the readings the furigana model listed over the words of text.
+
+    As many readings as there are runs of kanji go over them in turn. Otherwise located() gives text marked by
+    the first method (annotate): each place it found takes the listed reading most like what it saw there, and
+    keeps its own when none is alike."""
+    words = [w for line in listed for w in line.split() if LISTED.match(w)]
+    runs = [m.span() for m in KANJI.finditer(text)]
+    if words and len(words) == len(runs):
+        return mark(text, [(span, k, word) for k, (span, word) in enumerate(zip(runs, words))])
+
+    def like(a: str, b: str) -> float:
+        return difflib.SequenceMatcher(None, _loose(a), _loose(b), autojunk=False).ratio()
+
+    free, found = list(range(len(words))), []
+    for k, (span, seen) in enumerate(_marks_in(located())):
+        # the model sometimes lists one word's reading in pieces: neighbouring ones are tried together too
+        choices = [(like(seen, "".join(words[i:i + n])), list(range(i, i + n)))
+                   for n in range(1, PIECES + 1) for i in range(len(words) - n + 1)
+                   if all(j in free for j in range(i, i + n))]
+        score, used = max(choices, default=(0.0, []))
+        if score >= ALIKE:
+            found.append((span, k, "".join(words[i] for i in used)))
+            free = [i for i in free if i not in used]
+        else:
+            found.append((span, k, seen))
+    return mark(text, found)
+
+
+def _loose(reading: str) -> str:
+    """For comparing two readings: katakana as hiragana, small kana as large."""
+    plain = "".join(chr(ord(c) - 96) if "ァ" <= c <= "ヶ" else c for c in reading)
+    return plain.translate(str.maketrans("ぁぃぅぇぉっゃゅょゎ", "あいうえおつやゆよわ"))
+
+
 def annotate(page: Image.Image, gray: np.ndarray, box: tuple, text: str, read: Callable[[Any], str]) -> str:
     """text of the block at box, with the readings printed beside it."""
-    columns, small = strips(gray, box)
-    if not small or not units(text):
+    flat = box[2] - box[0] > FLAT_LINE * (box[3] - box[1])
+    height = gray.shape[0]
+    seen = np.rot90(gray, -1) if flat else gray                  # turned a quarter: above becomes right
+    columns, small = strips(seen, (height - box[3], box[0], height - box[1], box[2]) if flat else box)
+
+    def printed(r: tuple) -> tuple:
+        return (r[1], height - r[2], r[3], height - r[0]) if flat else r
+
+    if not columns or not units(text):
         return text
-    if len(columns) > 1:                                         # how the text splits over the columns
-        lengths = [max(1, len(units(read(page.crop((c[0] - 3, c[1] - 3, c[2] + 1, c[3] + 3)))))) for c in columns]
+
+    def read_column(c: tuple) -> str:
+        return read(page.crop(printed((c[0] - 3, c[1] - 3, c[2] + 1, c[3] + 3))))
+
+    read_column.gray = seen
+    if len(columns) > 1:
+        columns, parts, small = _regroup(columns, small, text, read_column)
     else:
-        lengths = [len(units(text))]
+        parts = [text]
+    if not small:
+        return text
+    # Each reading is placed within its own column's text, then carried over to the block's text: placed on the
+    # whole block, a run of kanji going on into the next column would take it.
+    matched = difflib.SequenceMatcher(None, "".join(parts), text, autojunk=False).get_matching_blocks()
+
+    def in_text(i: int) -> int | None:
+        return next((b + i - a for a, b, size in matched if a <= i < a + size), None)
+
     found = []
     for rect, number in small:
-        reading = unicodedata.normalize("NFC", read(_enlarged(page, rect))).replace("゙", "").replace("゚", "")
-        # not kana, or a piece of the main text itself taken for a strip
-        if KANA.match(reading) and not (len(reading) >= 3 and reading in text):
-            found.append((place(text, columns, lengths, rect, number), rect[1], reading))
+        reading = clean(read(_enlarged(page, printed(rect), flat)))
+        if _doubtful(reading):
+            reading = _second_looks(page, printed(rect), flat, reading, read)
+        part = parts[number]
+        # no reading, or a piece of the main text itself taken for a strip
+        if not reading or not units(part) or (len(reading) >= 3 and reading in text):
+            continue
+        a, b = place(part, [columns[number]], [len(units(part))], rect, 0)
+        if not any(c.isalpha() for c in part[a:b]):              # punctuation has no reading
+            continue
+        before = sum(len(p) for p in parts[:number])
+        first, last = in_text(before + a), in_text(before + b - 1)
+        if first is not None and last is not None and last >= first:
+            found.append(((first, last + 1), rect[1], reading))
     return mark(text, found)

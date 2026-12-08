@@ -8,14 +8,14 @@ const TEXT = {
     reset:'Trả trang về chữ máy đọc', settings:'Cài đặt', openImages:'Mở ảnh lẻ', saveAs:'Lưu thành…', pages:'Xem mọi trang',
     undo:'Hoàn tác', redo:'Làm lại', up:'Đưa câu lên', down:'Đưa câu xuống', remove:'Xoá câu', add:'Thêm câu',
     general:'Chung', detect:'Dò khung', shortcuts:'Phím tắt', language:'Ngôn ngữ', themeName:'Giao diện', dark:'Tối', light:'Sáng',
-    exportDefault:'Kiểu chữ khi lưu', furiRead:'Đọc furigana', furiNote:'Tắt đi thì đọc nhanh hơn khoảng 3 lần.',
+    exportDefault:'Kiểu chữ khi lưu', furiRead:'Đọc furigana', furiNote:'Tắt đi thì đọc nhanh hơn và đỡ tốn khoảng 2,5 GB bộ nhớ.',
     sound:'Âm báo khi đọc xong mà app không ở trước', detector:'Model dò khung', conf:'Ngưỡng tin cậy',
     conf2:'Ngưỡng của model bổ sung', sfx_conf:'Ngưỡng tin cậy của SFX', iou:'Ngưỡng chồng nhau (iou)', imgsz:'Cỡ ảnh đưa vào model', pad_cap:'Nới mảnh ảnh khi đọc',
     tighten:'Co khung sát chữ', recommended:'Giá trị đề xuất', seeAll:'Hiện mọi khung kèm độ tin cậy', seeBoxes:'Xem mọi khung kèm độ tin cậy', askAI:'Debug: AI online đọc lại khung đang chọn (gửi mảnh ảnh đi)', pickLine:'Chọn một khung trước',
     seeNote:'Xanh lá: app giữ. Cam: bị lọc vì lồng nhau. Xám: dưới ngưỡng. Xanh dương: SFX (nét đứt: dưới ngưỡng).', keyHelp:'Bấm vào một phím tắt rồi nhấn phím mới. Esc để huỷ.',
     search:'Tìm phím tắt…', resetAll:'Đặt lại tất cả', none:'chưa đặt', press:'Nhấn phím…', apply:'OK',
     gFile:'Tệp', gPage:'Trang', gView:'Xem', gRead:'Đọc chữ', gEdit:'Sửa câu', noOriginal:'Trang này chưa được máy đọc.',
-    sfxRead:'Đọc SFX (thử nghiệm)', sfxNote:'Tiếng động vẽ trên tranh, liệt kê riêng ở cuối.', sfxExport:'Ghi SFX vào file khi lưu',
+    textSize:'Cỡ chữ trong danh sách', textNote:'Hoặc giữ Ctrl rồi lăn chuột trên danh sách.', sfxRead:'Đọc SFX (thử nghiệm)', sfxNote:'Tiếng động vẽ trên tranh, liệt kê riêng ở cuối.', sfxExport:'Ghi SFX vào file khi lưu',
     boxes:'Ẩn / hiện khung chữ', furi:'Ẩn / hiện furigana', lang:'Switch to English', theme:'Đổi sáng / tối',
     split:'Kéo để đổi bề ngang, bấm đúp để về mặc định', row:'Kéo để đổi thứ tự, Del để xoá', home:'Về màn hình chính',
     pause:'Tạm dừng / chạy tiếp', stop:'Dừng',
@@ -36,14 +36,14 @@ const TEXT = {
     reset:'Put the page back as it was read', settings:'Settings', openImages:'Open images', saveAs:'Save as…', pages:'All pages',
     undo:'Undo', redo:'Redo', up:'Move line up', down:'Move line down', remove:'Delete line', add:'Add line',
     general:'General', detect:'Detection', shortcuts:'Keyboard shortcuts', language:'Language', themeName:'Appearance', dark:'Dark', light:'Light',
-    exportDefault:'Text style when saving', furiRead:'Read furigana', furiNote:'About 3 times faster when off.',
+    exportDefault:'Text style when saving', furiRead:'Read furigana', furiNote:'Off: faster, and about 2.5 GB less memory.',
     sound:'Sound when reading finishes in the background', detector:'Detection model', conf:'Confidence threshold',
     conf2:'Second model threshold', sfx_conf:'Sound effect threshold', iou:'Overlap threshold (iou)', imgsz:'Image size for the model', pad_cap:'Crop padding for reading',
     tighten:'Shrink boxes onto lettering', recommended:'Recommended values', seeAll:'Show every box with its confidence', seeBoxes:'Show every box with its confidence', askAI:'Debug: an online AI reads the selected box (sends that crop)', pickLine:'Select a box first',
     seeNote:'Green: kept. Orange: nested, filtered. Grey: below. Blue: sound effects (dashed: below).', keyHelp:'Click a shortcut, then press the new keys. Esc cancels.',
     search:'Search a shortcut…', resetAll:'Reset all', none:'not set', press:'Press keys…', apply:'OK',
     gFile:'File', gPage:'Pages', gView:'View', gRead:'Reading', gEdit:'Lines', noOriginal:'This page has not been read yet.',
-    sfxRead:'Read sound effects (experimental)', sfxNote:'Lettering drawn into the art, listed apart at the end.', sfxExport:'Write sound effects when saving',
+    textSize:'Text size in the list', textNote:'Or hold Ctrl and scroll over the list.', sfxRead:'Read sound effects (experimental)', sfxNote:'Lettering drawn into the art, listed apart at the end.', sfxExport:'Write sound effects when saving',
     boxes:'Show or hide text boxes', furi:'Show or hide furigana', lang:'Chuyển sang tiếng Việt', theme:'Light or dark',
     split:'Drag to resize, double-click to reset', row:'Drag to reorder, Del to delete', home:'Back to start',
     pause:'Pause or resume', stop:'Stop',
@@ -98,7 +98,7 @@ function words(){
 }
 function paintStatus(){
   const w = t(), m = $('#model');
-  m.textContent = model.state === 'ready' ? w.ready(model.detail) : model.state === 'loading' ? w.loading : model.state === 'error' ? w.failed : '';
+  m.textContent = model.state === 'loading' ? w.loading : model.state === 'error' ? w.failed : '';
   m.classList.toggle('error', model.state === 'error');
   const effects = lines.filter(l => l.sfx).length;
   $('#count').textContent = chapter ? w.count(lines.length - effects) + (effects ? ` · ${effects} SFX` : '') : '';
@@ -186,7 +186,10 @@ function paint(){
   list.innerHTML = html || (unread ? '' : `<li class="none">${esc(t().nothing)}</li>`);
   paintBoxes(); select(current); paintStatus(); paintNotes();
 }
-function openEffects(open){prefs.sfx_open = open; api.set_setting('sfx_open', open); paint()}
+function openEffects(open){
+  if (!open && lines[current]?.sfx) current = -1;           // a selected effect would open the list again
+  prefs.sfx_open = open; api.set_setting('sfx_open', open); paint();
+}
 function select(i, reveal){
   current = i >= 0 ? Math.min(lines.length - 1, +i) : -1;
   if (lines[current]?.sfx && !prefs.sfx_open) return openEffects(true);
@@ -546,12 +549,25 @@ addEventListener('keydown', e => {
   if (!(batch && !batch.paused && LOCKED.includes(action[1]))) action[3]();
 });
 
+// ------------------------------------------------------------ size of the text in the list
+const SIZES = [15, 17, 19, 21, 24, 27, 30, 34];
+function setTextSize(px){
+  prefs.textsize = SIZES.includes(+px) ? +px : 21;
+  body.style.setProperty('--textsize', prefs.textsize + 'px');
+}
+$('aside').addEventListener('wheel', e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();                                     // the browser would zoom the whole window
+  const at = SIZES.indexOf(prefs.textsize), next = SIZES[Math.max(0, Math.min(SIZES.length - 1, at + (e.deltaY < 0 ? 1 : -1)))];
+  if (next !== prefs.textsize){setTextSize(next); api.set_setting('textsize', next)}
+}, {passive: false});
+
 // ---------------------------------------------------------------- the settings window
 let draft = null, category = 'general', catching = null;
 async function openSettings(first){
   const found = await api.detect_settings();
   draft = {lang, theme: document.documentElement.dataset.theme, furigana_export: furiExport, furigana_read: prefs.furigana_read,
-           sound: prefs.sound, sfx_read: prefs.sfx_read, sfx_export: prefs.sfx_export, keys: {...keymap}, detect: found, seeAll: !!prefs.seeAll, touched: false};
+           sound: prefs.sound, sfx_read: prefs.sfx_read, sfx_export: prefs.sfx_export, keys: {...keymap}, detect: found, seeAll: !!prefs.seeAll, textsize: prefs.textsize, touched: false};
   category = first || 'general'; paintSettings(); $('#settings').showModal();
   $('#settings .cats [aria-selected=true]').focus();     // not the first button, which would look picked too
 }
@@ -568,6 +584,7 @@ function paintSettings(){
   if (category === 'general') pane.innerHTML =
     option(w.language, dropdown('lang', draft.lang, [['vi', 'Tiếng Việt'], ['en', 'English']])) +
     option(w.themeName, dropdown('theme', draft.theme, [['dark', w.dark], ['light', w.light]])) +
+    option(w.textSize, dropdown('textsize', draft.textsize, SIZES.map(s => [s, s + ' px'])), w.textNote) +
     option(w.exportDefault, dropdown('furigana_export', draft.furigana_export, [[true, w.withFuri], [false, w.plain]])) +
     option(w.furiRead, check('furigana_read', draft.furigana_read), w.furiNote) +
     option(w.sfxRead, check('sfx_read', draft.sfx_read), w.sfxNote) +
@@ -634,6 +651,7 @@ function applySettings(){
   keymap = draft.keys; api.set_setting('keys', keymap);
   prefs.furigana_read = draft.furigana_read; api.set_setting('furigana_read', draft.furigana_read);
   prefs.sound = draft.sound; api.set_setting('sound', draft.sound);
+  setTextSize(draft.textsize); api.set_setting('textsize', prefs.textsize);
   for (const name of ['sfx_read', 'sfx_export']){prefs[name] = draft[name]; api.set_setting(name, draft[name])}
   furiExport = draft.furigana_export; api.set_setting('furigana_export', furiExport);
   const d = draft.detect;
@@ -710,6 +728,7 @@ async function start(){
   body.style.setProperty('--navw', s.navw + 'px'); body.style.setProperty('--right', s.right + 'px');
   body.classList.toggle('nonav', s.nonav);
   keymap = s.keys || {}; prefs = {furigana_read: s.furigana_read, sound: s.sound, sfx_read: s.sfx_read, sfx_export: s.sfx_export, sfx_open: s.sfx_open, dev: !!boot.dev, seeAll: false};
+  setTextSize(s.textsize);
   $('[data-tip="seeBoxes"]').hidden = $('[data-tip="askAI"]').hidden = !prefs.dev;
   words();
   if (model.state !== 'ready') api.load_models();

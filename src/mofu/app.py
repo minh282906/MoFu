@@ -51,6 +51,8 @@ class Api:
     def _apply(self, settings: dict) -> None:
         """Hand the reading choices to the models."""
         self._engine.furigana = settings["furigana_read"]
+        if not settings["furigana_read"] and hasattr(self._engine, "release_furigana"):
+            self._engine.release_furigana()
         self._engine.sfx = settings["sfx_read"]
         self._engine.settings = DetectSettings.from_dict(settings["detect"])
 
@@ -158,8 +160,9 @@ class Api:
     def page(self, index: int) -> dict:
         chapter = self._chapter
         image = load_rgb_image(chapter.files[index])
-        chapter.page = index
-        chapter.save()
+        with self._lock:                       # the batch may be filling pages in at the same moment
+            chapter.page = index
+            chapter.save()
         return {"image": data_url(image, PAGE_HEIGHT, 90), "size": image.size, "lines": chapter.pages.get(index)}
 
     def original(self, index: int) -> list[dict] | None:

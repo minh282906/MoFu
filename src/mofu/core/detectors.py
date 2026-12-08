@@ -215,7 +215,7 @@ def dot_line(gray: Any, box: tuple) -> tuple[int, tuple] | None:
                     runs.append([])
                 runs[-1].append(after)
             for run in runs:
-                if sum(d[3] for d in run) > sum(d[3] for d in best):    # ink, so that fine screentone loses
+                if len(run) >= 3 and sum(d[3] for d in run) > sum(d[3] for d in best):    # ink, so that fine screentone loses
                     best = run
     if len(best) < 3:
         return None

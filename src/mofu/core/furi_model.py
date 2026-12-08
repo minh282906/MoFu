@@ -1,0 +1,140 @@
+"""The furigana reader: a manga fine-tune of PaddleOCR-VL, served by llama.cpp's llama-server on this computer.
+
+Asked "OCR2:" about a block of text, it lists everything printed small there, which is the furigana. It runs as a
+separate program that only this computer can reach, started when first needed and ended with the app."""
+
+from __future__ import annotations
+
+import atexit
+import base64
+import ctypes
+import io
+import json
+import secrets
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from PIL import Image
+
+FOLDER = "paddleocr-vl-manga"
+WEIGHTS = "PaddleOCR-VL-1.8-manga-ft-Q4_K_M.gguf"
+PROJECTOR = "PaddleOCR-VL-1.8-manga-ft-mmproj-Q8.gguf"
+SERVER = Path("llama") / ("llama-server.exe" if sys.platform == "win32" else "llama-server")
+COMMIT_NEEDED_GB = 3.0          # measured: the server takes about 2.4 GB
+START_SECONDS = 120
+ASK_SECONDS = 120
+HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def pick_device(listing: str, card: str) -> str:
+    """llama.cpp's name for the graphics card called card, from its --list-devices output; "" when it is not
+    there. The built-in graphics of the processor is listed too and must not be taken."""
+    for line in listing.splitlines():
+        name, _, rest = line.strip().partition(": ")
+        if card and card in rest:
+            return name
+    return ""
+
+
+def _end_with_this_program(process: subprocess.Popen) -> None:
+    """Have Windows end the server when this program ends, even if it is killed: it holds gigabytes."""
+    if sys.platform != "win32":
+        return
+
+    class Limits(ctypes.Structure):
+        _fields_ = [("a", ctypes.c_longlong), ("b", ctypes.c_longlong), ("flags", ctypes.c_uint32),
+                    ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("e", ctypes.c_uint32), ("f", ctypes.c_size_t),
+                    ("g", ctypes.c_uint32), ("h", ctypes.c_uint32), ("io", ctypes.c_ulonglong * 6),
+                    ("rest", ctypes.c_size_t * 4)]
+
+    kernel = ctypes.windll.kernel32
+    kernel.CreateJobObjectW.restype = ctypes.c_void_p
+    kernel.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    kernel.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    job = kernel.CreateJobObjectW(None, None)
+    limits = Limits(flags=0x2000)                                   # kill when the last handle closes
+    kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
+    kernel.AssignProcessToJobObject(job, int(process._handle))
+    process._job = job                                              # the handle lives as long as the process object
+
+
+class FuriganaModel:
+    def __init__(self, models: Path) -> None:
+        self.models = Path(models)
+        self._process: subprocess.Popen | None = None
+        self._address = ""
+        self._key = ""
+        self.device = ""
+        atexit.register(self.close)
+
+    @property
+    def running(self) -> bool:
+        return self._process is not None and self._process.poll() is None
+
+    def missing(self) -> Path | None:
+        for needed in (self.models / SERVER, self.models / FOLDER / WEIGHTS, self.models / FOLDER / PROJECTOR):
+            if not needed.is_file():
+                return needed
+        return None
+
+    def start(self, card: str) -> None:
+        """Start the server and wait until it has the model in. card is the graphics card to use, "" for none."""
+        if self.running:
+            return
+        server = self.models / SERVER
+        device = ""
+        if card:
+            listing = subprocess.run([str(server), "--list-devices"], capture_output=True, text=True,
+                                     errors="replace", timeout=60, creationflags=HIDDEN)
+            device = pick_device(listing.stdout + listing.stderr, card)
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        self._key = secrets.token_hex(16)                     # so that no web page in a browser can use it
+        # flash attention is off: with it this model reads nonsense on the graphics card
+        where = ["--device", device, "-ngl", "99"] if device else ["--device", "none"]
+        self._process = subprocess.Popen(
+            [str(server), "-m", str(self.models / FOLDER / WEIGHTS), "--mmproj", str(self.models / FOLDER / PROJECTOR),
+             "--jinja", "-c", "4096", "-np", "1", "--temp", "0", "-fa", "off", "--host", "127.0.0.1",
+             "--port", str(port), "--api-key", self._key, *where],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=HIDDEN)
+        _end_with_this_program(self._process)
+        self._address = f"http://127.0.0.1:{port}"
+        self.device = card if device else "CPU"
+        deadline = time.monotonic() + START_SECONDS
+        while time.monotonic() < deadline and self._process.poll() is None:
+            try:
+                urllib.request.urlopen(self._address + "/health", timeout=3).close()
+                return
+            except (urllib.error.URLError, OSError):
+                time.sleep(0.5)
+        self.close()
+        raise RuntimeError("Không khởi động được model furigana.")
+
+    def readings(self, crop: Image.Image) -> list[str]:
+        """The lines of small lettering the model sees in a crop holding one block of text."""
+        png = io.BytesIO()
+        crop.convert("RGB").save(png, "PNG")
+        url = "data:image/png;base64," + base64.b64encode(png.getvalue()).decode()
+        body = {"temperature": 0, "max_tokens": 200, "messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": "OCR2:"}]}]}
+        request = urllib.request.Request(
+            self._address + "/v1/chat/completions", json.dumps(body).encode(),
+            {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"})
+        with urllib.request.urlopen(request, timeout=ASK_SECONDS) as answer:
+            text = json.load(answer)["choices"][0]["message"]["content"]
+        return [line for line in text.splitlines() if line.strip()]
+
+    def close(self) -> None:
+        process, self._process = self._process, None
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
