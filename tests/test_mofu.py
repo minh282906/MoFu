@@ -1,8 +1,12 @@
 """MoFu: opening a chapter, keeping the text, exporting it, and placing furigana (no models, no window)."""
 
+import json
 import os
+import shutil
+import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -249,6 +253,13 @@ class TestListedFurigana(unittest.TestCase):
         self.assertEqual(ruby.attach("ここ最近恋愛にうつつを抜かし過ぎた", ["さいきん", "れんあい"], lambda: seen),
                          "ここ｜最近《さいきん》｜恋愛《れんあい》にうつつを抜かし｜過《す》ぎた")
 
+    def test_the_reading_left_over_replaces_the_one_that_was_misread_at_the_place_left_over(self) -> None:
+        seen = "｜全然《げっしょいし》｜進《すす》まなかった"
+        self.assertEqual(ruby.attach("全然進まなかった", ["ぜんぜん", "すす"], lambda: seen),
+                         "｜全然《ぜんぜん》｜進《すす》まなかった")
+        # two places and one word to spare: no telling which, so what was seen stays
+        self.assertEqual(ruby.attach("全て進む", ["きょう"], lambda: "｜全《ぜん》て｜進《すす》む"), "｜全《ぜん》て｜進《すす》む")
+
     def test_a_reading_listed_in_three_pieces_is_put_back_together(self) -> None:
         seen = "｜一般女子中学生《いつぱんじよしちゆうがくせい》として"
         self.assertEqual(ruby.attach("一般女子中学生として", ["いっぱんじょ し ちゅうがくせい"], lambda: seen),
@@ -257,6 +268,21 @@ class TestListedFurigana(unittest.TestCase):
     def test_nothing_listed_leaves_what_the_first_method_found(self) -> None:
         self.assertEqual(ruby.attach("寝る", [], lambda: "｜寝《ね》る"), "｜寝《ね》る")
         self.assertEqual(ruby.attach("うん", [], lambda: "うん"), "うん")
+
+    def test_as_many_readings_as_kanji_go_to_each_word_by_its_length(self) -> None:
+        never = lambda: self.fail("no need to look for positions")
+        self.assertEqual(ruby.attach("第10話成績ピンチ、恋のさが!", ["だい", "わ せい せき こい"], never),
+                         "｜第《だい》10｜話成績《わせいせき》ピンチ、｜恋《こい》のさが!")
+
+    def test_when_the_model_sees_nothing_it_is_shown_the_block_larger(self) -> None:
+        ocr = LocalOcr()
+        ocr.sfx = False
+        ocr._detect = lambda image: ([(50, 20, 90, 180, 0.9)], [], [])
+        ocr._read_text = lambda crop: "寝る"
+        asked = []
+        ocr._furi = mock.Mock(running=True, readings=lambda crop: asked.append(crop.size) or ([] if len(asked) < 2 else ["ね"]))
+        self.assertEqual(ocr._read_blocks(Image.new("RGB", (200, 200), "white"))[0][0], "｜寝《ね》る")
+        self.assertEqual(asked[1], (2 * asked[0][0], 2 * asked[0][1]))
 
     def test_the_app_asks_the_model_about_each_block(self) -> None:
         ocr = LocalOcr()
@@ -272,6 +298,33 @@ class TestListedFurigana(unittest.TestCase):
         listing = "Available devices:\n  Vulkan0: AMD Radeon(TM) Graphics (12240 MiB)\n  Vulkan1: NVIDIA GeForce RTX 3070 Laptop GPU (8020 MiB)\n"
         self.assertEqual(pick_device(listing, "NVIDIA GeForce RTX 3070 Laptop GPU"), "Vulkan1")
         self.assertEqual(pick_device(listing, ""), "")
+
+
+@unittest.skipUnless(shutil.which("node"), "node runs the page's script")
+class TestKanaOverTheirKanji(unittest.TestCase):
+    def test_a_reading_is_cut_only_where_the_kanji_can_be_read_that_way(self) -> None:
+        web = Path(__file__).resolve().parents[1] / "src" / "mofu" / "web"
+        cases = [("魔王", "まおう"), ("話成績", "わせいせき"), ("学校", "がっこう"), ("人々", "ひとびと"), ("勉強", "ベンキョウ"),
+                 ("今日", "きょう"), ("真面目", "まじめ"), ("女の人", "リリさん"), ("王", "おう")]
+        script = "".join((web / name).read_text(encoding="utf-8") for name in ("readings.js", "furigana.js"))
+        script += f"process.stdout.write(JSON.stringify({json.dumps(cases)}.map(c => FURIGANA.split(...c))))"
+        done = subprocess.run(["node"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(json.loads(done.stdout), [["ま", "おう"], ["わ", "せい", "せき"], ["がっ", "こう"], ["ひと", "びと"],
+                                                   ["ベン", "キョウ"], None, None, None, None], done.stderr)
+
+
+class TestIdleFurigana(unittest.TestCase):
+    def test_the_model_is_shut_down_after_a_quiet_spell_but_not_while_in_use(self) -> None:
+        ocr = LocalOcr()
+        ocr._furi = mock.Mock(running=True)
+        with mock.patch("mofu.core.local_ocr.FURIGANA_IDLE_SECONDS", 0.6):
+            ocr._furigana_used()
+            time.sleep(0.35)
+            ocr._furigana_used()                         # still being read from
+            time.sleep(0.35)
+            ocr._furi.close.assert_not_called()
+            time.sleep(0.9)
+        ocr._furi.close.assert_called_once_with()
 
 
 class TestMemory(unittest.TestCase):

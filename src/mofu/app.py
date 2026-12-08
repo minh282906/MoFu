@@ -38,6 +38,7 @@ class Api:
         self._library = library or Library()
         self._engine = engine or LocalOcr()
         self._window = None
+        self._full = self._maximised = False
         self._chapter: Chapter | None = None
         self._covers: dict[str, str] = {}
         self._written: set[Path] = set()                 # export files this run may overwrite without asking
@@ -86,6 +87,17 @@ class Api:
         return {"boxes": [{"box": [i["box"][1] * 1000 / height, i["box"][0] * 1000 / width,
                                    i["box"][3] * 1000 / height, i["box"][2] * 1000 / width],
                            "conf": i["conf"], "state": i["state"], "sfx": i.get("sfx", False)} for i in found]}
+
+    def full_screen(self) -> None:
+        """F11, both ways. Leaving it, the window library forgets that the window was maximised."""
+        if self._window is None:
+            return
+        if not self._full:
+            self._maximised = str(self._window.native.WindowState) in ("Maximized", "2")
+        self._window.toggle_fullscreen()
+        self._full = not self._full
+        if not self._full and self._maximised:
+            self._window.maximize()
 
     def beep(self) -> None:
         if self._library.settings()["sound"]:

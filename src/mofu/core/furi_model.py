@@ -25,7 +25,7 @@ FOLDER = "paddleocr-vl-manga"
 WEIGHTS = "PaddleOCR-VL-1.8-manga-ft-Q4_K_M.gguf"
 PROJECTOR = "PaddleOCR-VL-1.8-manga-ft-mmproj-Q8.gguf"
 SERVER = Path("llama") / ("llama-server.exe" if sys.platform == "win32" else "llama-server")
-COMMIT_NEEDED_GB = 3.0          # measured: the server takes about 2.4 GB
+COMMIT_NEEDED_GB = 3.3          # measured: the server takes about 3.1 GB
 START_SECONDS = 120
 ASK_SECONDS = 120
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -100,7 +100,7 @@ class FuriganaModel:
         where = ["--device", device, "-ngl", "99"] if device else ["--device", "none"]
         self._process = subprocess.Popen(
             [str(server), "-m", str(self.models / FOLDER / WEIGHTS), "--mmproj", str(self.models / FOLDER / PROJECTOR),
-             "--jinja", "-c", "4096", "-np", "1", "--temp", "0", "-fa", "off", "--host", "127.0.0.1",
+             "--jinja", "-c", "4096", "-np", "1", "--temp", "0", "-fa", "off", "--cache-ram", "0", "--host", "127.0.0.1",
              "--port", str(port), "--api-key", self._key, *where],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=HIDDEN)
         _end_with_this_program(self._process)

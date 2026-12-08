@@ -283,18 +283,23 @@ def _marks_in(marked: str) -> list[tuple[tuple[int, int], str]]:
 def attach(text: str, listed: list[str], located: Callable[[], str]) -> str:
     """Put the readings the furigana model listed over the words of text.
 
-    As many readings as there are runs of kanji go over them in turn. Otherwise located() gives text marked by
+    As many readings as there are runs of kanji go over them in turn; as many as there are kanji (printed
+    one by one, "せい せき") go to each run by its length, so that words stay whole. Otherwise located() gives text marked by
     the first method (annotate): each place it found takes the listed reading most like what it saw there, and
     keeps its own when none is alike."""
     words = [w for line in listed for w in line.split() if LISTED.match(w)]
     runs = [m.span() for m in KANJI.finditer(text)]
     if words and len(words) == len(runs):
         return mark(text, [(span, k, word) for k, (span, word) in enumerate(zip(runs, words))])
+    if words and len(words) == sum(b - a for a, b in runs):
+        taken = iter(words)
+        return mark(text, [(span, k, "".join(next(taken) for _ in range(span[1] - span[0])))
+                           for k, span in enumerate(runs)])
 
     def like(a: str, b: str) -> float:
         return difflib.SequenceMatcher(None, _loose(a), _loose(b), autojunk=False).ratio()
 
-    free, found = list(range(len(words))), []
+    free, found, unsure = list(range(len(words))), [], []
     for k, (span, seen) in enumerate(_marks_in(located())):
         # the model sometimes lists one word's reading in pieces: neighbouring ones are tried together too
         choices = [(like(seen, "".join(words[i:i + n])), list(range(i, i + n)))
@@ -305,7 +310,13 @@ def attach(text: str, listed: list[str], located: Callable[[], str]) -> str:
             found.append((span, k, "".join(words[i] for i in used)))
             free = [i for i in free if i not in used]
         else:
+            unsure.append((len(found), k))
             found.append((span, k, seen))
+    # As many listed readings are left as places found no match: the reading there was a misreading, and the
+    # furigana model's, in the same order, is the better one.
+    if unsure and len(unsure) == len(free):
+        for (at, k), i in zip(unsure, free):
+            found[at] = (found[at][0], k, words[i])
     return mark(text, found)
 
 

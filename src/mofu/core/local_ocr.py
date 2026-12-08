@@ -15,6 +15,7 @@ import queue
 import re
 import sys
 import threading
+import time
 import uuid
 from concurrent.futures import Future
 from dataclasses import replace
@@ -51,6 +52,7 @@ DETECTOR_FILE = "manga-text.onnx"   # exported from the detector's best.pt; acce
 STRIDE = 32                    # the detector wants both sides in steps of this
 OCR_FOLDER = "hayai-onnx"
 READER_PRECISION = "int8"      # what the model's author ships for processors
+FURIGANA_IDLE_SECONDS = 180    # without reading for this long, the furigana model gives its 2 GB back
 COMMIT_NEEDED_GB = 2.0         # measured: 1.1 GB while reading, a short rise to 1.8 while loading
 MAX_NEW_TOKENS = 128
 WORKER_STACK_BYTES = 32 * 1024 * 1024
@@ -386,6 +388,8 @@ class LocalOcr:
         self._reader: Any = None
         self._extra: dict[str, Any] = {}                  # other detectors, loaded when first chosen
         self._furi = FuriganaModel(self.folder)
+        self._furi_last = 0.0
+        self._furi_timer: threading.Timer | None = None
         self.settings: DetectSettings = recommended(DetectSettings.detector)
         self._thread = _ModelThread()
 
@@ -405,7 +409,27 @@ class LocalOcr:
 
     def release_furigana(self) -> None:
         """Give the memory back when furigana reading is turned off."""
+        if self._furi_timer:
+            self._furi_timer.cancel()
         self._furi.close()
+
+    def _furigana_used(self) -> None:
+        """Count the quiet time from now. It is started again by the next block that needs it."""
+        self._furi_last = time.monotonic()
+        if self._furi_timer:
+            self._furi_timer.cancel()
+        wait = FURIGANA_IDLE_SECONDS
+
+        def idle() -> None:                    # on the model thread, so never in the middle of a page
+            def close() -> None:
+                if time.monotonic() - self._furi_last >= 0.9 * wait:
+                    self._furi.close()
+
+            self._thread.run(close)
+
+        self._furi_timer = threading.Timer(wait, idle)
+        self._furi_timer.daemon = True
+        self._furi_timer.start()
 
     def _start_furigana(self) -> None:
         if self._furi.running:
@@ -419,6 +443,7 @@ class LocalOcr:
                 f"Máy chỉ còn {int(free * 10) / 10:.1f} GB bộ nhớ ảo, model furigana cần khoảng "
                 f"{FURIGANA_NEEDS_GB:.1f} GB. Hãy đóng bớt chương trình, hoặc tắt đọc furigana trong Cài đặt.")
         self._furi.start(main_graphics_card()[1])
+        self._furigana_used()
 
     def _furigana(self, image: Image.Image, gray: np.ndarray, box: tuple, text: str) -> str:
         """text with the furigana printed beside the block."""
@@ -427,11 +452,21 @@ class LocalOcr:
         self._start_furigana()
         x1, y1, x2, y2 = (int(v) for v in box[:4])
         pad = max(6, min(x2 - x1, y2 - y1) // 12)
-        above = int(0.6 * (y2 - y1)) if x2 - x1 > ruby.FLAT_LINE * (y2 - y1) else pad   # a line has it on top
-        crop = image.crop((max(0, x1 - pad), max(0, y1 - above), min(image.width, x2 + 2 * pad + 8),
-                           min(image.height, y2 + pad)))
-        return ruby.attach(text, self._furi.readings(crop),
-                           lambda: ruby.annotate(image, gray, box, text, self._read_text))
+
+        def shown(above: int) -> Image.Image:
+            return image.crop((max(0, x1 - pad), max(0, y1 - above), min(image.width, x2 + 2 * pad + 8),
+                               min(image.height, y2 + pad)))
+
+        listed = self._furi.readings(shown(pad))
+        if not listed and ruby.KANJI.search(text):
+            # Small pieces are sometimes passed over: show it twice the size. A horizontal line may have its
+            # kana just above the box.
+            crop = shown(pad)
+            listed = self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
+            if not listed and x2 - x1 > ruby.FLAT_LINE * (y2 - y1):
+                listed = self._furi.readings(shown(int(0.6 * (y2 - y1))))
+        self._furigana_used()
+        return ruby.attach(text, listed, lambda: ruby.annotate(image, gray, box, text, self._read_text))
 
     def _load_now(self) -> str:
         if self.ready:
