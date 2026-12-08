@@ -1,0 +1,327 @@
+"""The window: a web page in WebView2, talking to the Api below. Every Api method is called from the page on
+its own thread, so slow work (reading a page) can simply block."""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import sys
+import threading
+from pathlib import Path
+
+import webview
+from webview.dom import DOMEventHandler
+
+from mofu.core.detectors import DetectSettings
+from mofu.core.images import EXTENSIONS, data_url, find_pages, load_rgb_image
+from mofu.core.library import Chapter, Library, write_atomic
+from mofu.core.local_ocr import LocalOcr
+
+WEB = Path(__file__).resolve().parent / "web"
+ICON = WEB / "mofu.ico"
+PAGE_HEIGHT = 2200      # enough to zoom in on; boxes are relative, so the size does not matter to them
+THUMB_HEIGHT = 340
+
+
+def _line(text: str, box, sfx) -> dict:
+    """A line as it is kept; only sound effects carry the mark."""
+    return {"s": text, "box": box, "sfx": True} if sfx else {"s": text, "box": box}
+
+
+def _lines(items: list[dict]) -> list[dict]:
+    return [_line(i["text"], i["box_2d"], i.get("sfx")) for i in items]
+
+
+class Api:
+    def __init__(self, library: Library | None = None, engine: LocalOcr | None = None) -> None:
+        self._library = library or Library()
+        self._engine = engine or LocalOcr()
+        self._window = None
+        self._chapter: Chapter | None = None
+        self._covers: dict[str, str] = {}
+        self._written: set[Path] = set()                 # export files this run may overwrite without asking
+        self._lock = threading.Lock()
+        self._model = {"state": "idle", "detail": ""}
+        self._batch: threading.Thread | None = None
+        self._go = threading.Event()
+        self._stop = threading.Event()
+        self._apply(self._library.settings())
+
+    def _apply(self, settings: dict) -> None:
+        """Hand the reading choices to the models."""
+        self._engine.furigana = settings["furigana_read"]
+        self._engine.sfx = settings["sfx_read"]
+        self._engine.settings = DetectSettings.from_dict(settings["detect"])
+
+    def _send(self, event: str, payload) -> None:
+        if self._window is not None:
+            self._window.evaluate_js(f"app.on({json.dumps(event)}, {json.dumps(payload)})")
+
+    # ---------------------------------------------------------------- start, settings, models
+    def boot(self) -> dict:
+        # detection tuning is for whoever works on the app, not for its users
+        return {"settings": self._library.settings(), "recent": self.recent(), "model": self._model,
+                "dev": bool(os.environ.get("MOFU_DEV"))}
+
+    def set_setting(self, name: str, value) -> None:
+        self._library.set(name, value)
+        if name in ("furigana_read", "sfx_read", "detect"):
+            self._apply(self._library.settings())
+
+    def detect_settings(self, detector: str = "") -> dict:
+        """The values in use, or the recommended ones of another detector."""
+        return (DetectSettings.from_dict({"detector": detector}) if detector else self._engine.settings).as_dict()
+
+    def inspect(self, index: int) -> dict:
+        """Every candidate box with its confidence, for tuning."""
+        try:
+            path = self._chapter.files[index]
+            width, height = load_rgb_image(path).size
+            found = self._engine.inspect(path)
+        except Exception as exc:
+            return {"error": str(exc)}
+        return {"boxes": [{"box": [i["box"][1] * 1000 / height, i["box"][0] * 1000 / width,
+                                   i["box"][3] * 1000 / height, i["box"][2] * 1000 / width],
+                           "conf": i["conf"], "state": i["state"], "sfx": i.get("sfx", False)} for i in found]}
+
+    def beep(self) -> None:
+        if self._library.settings()["sound"]:
+            try:
+                import winsound
+
+                winsound.MessageBeep()
+            except (ImportError, RuntimeError):
+                pass
+
+    def load_models(self) -> dict:
+        """Load the models, telling the page how it goes."""
+        self._model = {"state": "loading", "detail": ""}
+        self._send("model", self._model)
+        try:
+            self._model = {"state": "ready", "detail": self._engine.load()}
+        except Exception as exc:
+            self._model = {"state": "error", "detail": str(exc)}
+        self._send("model", self._model)
+        return self._model
+
+    # ---------------------------------------------------------------- opening
+    def recent(self) -> list[dict]:
+        entries = []
+        for item in self._library.recent():
+            cover = self._covers.get(item["key"])
+            if cover is None:
+                try:
+                    cover = self._covers[item["key"]] = data_url(load_rgb_image(item["files"][0]), 416, 78)
+                except OSError:
+                    continue
+            entries.append({"key": item["key"], "name": item["name"], "cover": cover,
+                            "read": item["read"], "total": len(item["files"]), "when": item["when"]})
+        return entries
+
+    def open_folder(self) -> dict | None:
+        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER)
+        return self.open_paths(list(chosen)) if chosen else None
+
+    def open_images(self) -> dict | None:
+        pattern = ";".join(f"*{e}" for e in sorted(EXTENSIONS))
+        chosen = self._window.create_file_dialog(
+            webview.FileDialog.OPEN, allow_multiple=True, file_types=(f"Images ({pattern})",))
+        return self.open_paths(list(chosen)) if chosen else None
+
+    def open_paths(self, paths: list[str]) -> dict | None:
+        files = find_pages(paths)
+        if not files:
+            return None
+        folder = Path(paths[0]).resolve() if len(paths) == 1 and Path(paths[0]).is_dir() else None
+        return self._use(self._library.chapter(files, folder))
+
+    def open_recent(self, key: str) -> dict | None:
+        for item in self._library.recent():
+            if item["key"] == key:
+                files = [Path(f) for f in item["files"] if Path(f).is_file()]
+                folder = Path(item["folder"]) if item["folder"] else None
+                return self._use(self._library.chapter(files, folder)) if files else None
+        return None
+
+    def _use(self, chapter: Chapter) -> dict:
+        self.stop_batch()
+        self._chapter = chapter
+        self._library.remember(chapter)
+        return {"name": chapter.name, "labels": chapter.labels(), "page": min(chapter.page, len(chapter.files) - 1),
+                "counts": [len(chapter.pages[i]) if i in chapter.pages else None for i in range(len(chapter.files))]}
+
+    # ---------------------------------------------------------------- pages
+    def thumb(self, index: int) -> str:
+        return data_url(load_rgb_image(self._chapter.files[index]), THUMB_HEIGHT, 76)
+
+    def page(self, index: int) -> dict:
+        chapter = self._chapter
+        image = load_rgb_image(chapter.files[index])
+        chapter.page = index
+        chapter.save()
+        return {"image": data_url(image, PAGE_HEIGHT, 90), "size": image.size, "lines": chapter.pages.get(index)}
+
+    def original(self, index: int) -> list[dict] | None:
+        return self._chapter.original.get(index)
+
+    def set_lines(self, index: int, lines: list[dict]) -> None:
+        """What the user typed, reordered or deleted."""
+        with self._lock:
+            self._chapter.pages[index] = [_line(str(x["s"]), x["box"], x.get("sfx")) for x in lines]
+            self._chapter.save()
+
+    def _keep(self, chapter: Chapter, index: int, lines: list[dict]) -> None:
+        with self._lock:
+            chapter.pages[index] = lines
+            chapter.original[index] = lines
+            chapter.save()
+            self._library.remember(chapter)
+
+    def read_page(self, index: int) -> dict:
+        chapter = self._chapter
+        try:
+            items = self._engine.read_page(chapter.files[index])
+        except Exception as exc:
+            return {"error": str(exc)}
+        lines = _lines(items)
+        self._keep(chapter, index, lines)
+        return {"lines": lines}
+
+    def read_region(self, index: int, region: list[float]) -> dict:
+        """Read a hand-drawn area (x1, y1, x2, y2 as shares of the page) and return its lines."""
+        chapter = self._chapter
+        try:
+            width, height = load_rgb_image(chapter.files[index]).size
+            pixels = (int(region[0] * width), int(region[1] * height),
+                      int(region[2] * width), int(region[3] * height))
+            items = self._engine.read_region(chapter.files[index], pixels)
+        except Exception as exc:
+            return {"error": str(exc)}
+        return {"lines": _lines(items)}
+
+    def ask_ai(self, index: int, box: list[float]) -> dict:
+        """Debugging only: an online model reads one box (ymin, xmin, ymax, xmax on 0..1000)."""
+        if not os.environ.get("MOFU_DEV"):
+            return {"error": "Developer mode only."}
+        from mofu.core import ask_ai
+
+        try:
+            image = load_rgb_image(self._chapter.files[index])
+            width, height = image.size
+            pad = 0.01 * width                       # a little air around the lettering
+            crop = image.crop((max(0, int(box[1] * width / 1000 - pad)), max(0, int(box[0] * height / 1000 - pad)),
+                               min(width, int(box[3] * width / 1000 + pad)), min(height, int(box[2] * height / 1000 + pad))))
+            return {"text": ask_ai.read_crop(crop)}
+        except Exception as exc:
+            return {"error": str(exc)}
+
+    # ---------------------------------------------------------------- the whole chapter
+    def start_batch(self, redo: bool = False) -> int:
+        """Read every page not read yet (every page with redo) in the background. Returns how many."""
+        if self._batch is not None and self._batch.is_alive():
+            return 0
+        chapter = self._chapter
+        todo = [i for i in range(len(chapter.files)) if redo or i not in chapter.pages]
+        if not todo:
+            return 0
+        self._stop.clear()
+        self._go.set()
+        self._batch = threading.Thread(target=self._run, args=(chapter, todo), daemon=True)
+        self._batch.start()
+        return len(todo)
+
+    def _run(self, chapter: Chapter, todo: list[int]) -> None:
+        failed = []
+        for done, index in enumerate(todo):
+            self._go.wait()
+            if self._stop.is_set():
+                break
+            self._send("progress", {"index": index, "done": done, "total": len(todo)})
+            try:
+                items = self._engine.read_page(chapter.files[index])
+            except Exception as exc:
+                failed.append(index)
+                self._send("failed", {"index": index, "error": str(exc)})
+                if len(failed) >= 3 and len(failed) == done + 1:      # nothing works: stop trying
+                    break
+                continue
+            lines = _lines(items)
+            if self._stop.is_set() or chapter is not self._chapter:
+                break
+            self._keep(chapter, index, lines)
+            self._send("page", {"index": index, "lines": lines})
+        self._send("finished", {"failed": failed, "stopped": self._stop.is_set()})
+
+    def pause_batch(self, paused: bool) -> None:
+        self._go.clear() if paused else self._go.set()
+
+    def stop_batch(self) -> None:
+        self._stop.set()
+        self._go.set()
+
+    # ---------------------------------------------------------------- export
+    def save_text(self, furigana: bool, overwrite: bool = False, save_as: bool = False) -> dict:
+        chapter = self._chapter
+        self._library.set("furigana_export", bool(furigana))
+        target = None if save_as else chapter.default_export()
+        if target is None:
+            chosen = self._window.create_file_dialog(
+                webview.FileDialog.SAVE, save_filename=f"{chapter.name}.txt", file_types=("Text (*.txt)",))
+            if not chosen:
+                return {"cancelled": True}
+            target = Path(chosen if isinstance(chosen, str) else chosen[0])
+        elif target.exists() and target not in self._written and not overwrite:
+            return {"exists": target.name}
+        try:
+            write_atomic(target, chapter.export_text(furigana, self._library.settings()["sfx_export"]))
+        except OSError as exc:
+            return {"error": str(exc)}
+        self._written.add(target)
+        return {"saved": str(target)}
+
+
+def _accept_drops(window, api: Api) -> None:
+    """Folders and images dropped anywhere on the window open as a chapter."""
+
+    def dropped(event) -> None:
+        paths = [f.get("pywebviewFullPath") for f in event["dataTransfer"]["files"]]
+        paths = [p for p in paths if p]
+        if paths:
+            chapter = api.open_paths(paths)
+            if chapter:
+                api._send("opened", chapter)
+
+    window.dom.document.events.drop += DOMEventHandler(dropped, True, False)
+
+
+def _set_icon(window) -> None:
+    """The window would otherwise wear Python's icon; pywebview has no option for it on Windows."""
+    try:
+        from System.Drawing import Icon
+
+        window.native.Icon = Icon(str(ICON))
+    except Exception:                      # an icon is never worth failing to start over
+        pass
+
+
+def create(api: Api, **options):
+    window = webview.create_window("MoFu", str(WEB / "index.html"), js_api=api, width=1100, height=700,
+                                   min_size=(900, 560), maximized=True, background_color="#1e1c22", **options)
+    api._window = window
+    window.events.loaded += lambda: _accept_drops(window, api)
+    window.events.closing += api.stop_batch
+    window.events.before_show += lambda: _set_icon(window)
+    return window
+
+
+def main() -> None:
+    if sys.platform == "win32":            # its own taskbar button, not grouped under Python
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MoFu.App")
+    api = Api()
+    create(api)
+    webview.start()
+
+
+if __name__ == "__main__":
+    main()

@@ -16,6 +16,7 @@ dependencies = [
     "tkinterdnd2>=0.4.2",
     "onnxruntime-directml>=1.20",
     "tokenizers>=0.20",
+    "pywebview>=5.3",
 ]
 
 [project.optional-dependencies]
@@ -25,6 +26,10 @@ build = [
 
 [project.scripts]
 ObyG = "ObyG.app:main"
+mofu = "mofu.app:main"
+
+[tool.setuptools.package-data]
+mofu = ["web/*"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

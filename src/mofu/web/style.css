@@ -1,0 +1,180 @@
+:root{color-scheme:dark;--chrome:#26232b;--panel:#1e1c22;--field:#18161b;--stage:#121115;--line:#0e0d11;--soft:#322e39;--hover:#34303c;
+  --ink:#e6e2ea;--dim:#9a93a3;--accent:#ff7d9c;--sel:#55303f;--sel-ink:#fff}
+:root[data-theme=light]{color-scheme:light;--chrome:#f1eff2;--panel:#fafafb;--field:#fff;--stage:#cfccd3;--line:#c6c2cb;--soft:#e2dfe6;--hover:#e2dee6;
+  --ink:#1c1a1f;--dim:#5d5764;--accent:#b8214a;--sel:#f7ccd7;--sel-ink:#1c1a1f}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{--navw:140px;--nav:var(--navw);--gap:5px;--right:400px;display:grid;grid-template:56px 1fr 23px/var(--nav) var(--gap) 1fr 5px var(--right);overflow:hidden;background:var(--panel);color:var(--ink);
+  font:12px/1.4 "Segoe UI",sans-serif;user-select:none;cursor:default}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.15s;animation-timing-function:linear}
+::selection{background:var(--accent);color:var(--field)}
+::-webkit-scrollbar{width:12px}::-webkit-scrollbar-thumb{background:var(--soft);border:3px solid transparent;background-clip:content-box}
+button,select{font:inherit;color:inherit}
+:focus-visible{outline:1px solid var(--accent)}
+.i{font:normal 18px/20px "Segoe Fluent Icons","Segoe MDL2 Assets"}
+rt{font-size:.5em;user-select:none}.nofuri rt{visibility:hidden}
+
+header{grid-column:1/-1;display:flex;align-items:center;gap:1px;padding:0 8px;background:var(--chrome);border-bottom:1px solid var(--line);white-space:nowrap}
+header button{width:40px;height:40px;padding:0;border:0;border-radius:3px;background:none;display:flex;align-items:center;justify-content:center}
+header button:hover{background:var(--hover)}
+header button[aria-pressed=true]{background:var(--field);box-shadow:inset 0 0 0 1px var(--line)}
+header hr{width:1px;height:36px;border:0;background:var(--soft);margin:0 7px}
+.grow{flex:1}
+.pager{display:flex;align-items:center}.pager button{width:32px}
+.pager span{min-width:64px;text-align:center;font-variant-numeric:tabular-nums}
+
+/* the strip keeps its own width and is uncovered or covered, so its pictures never reflow */
+body.sliding{transition:grid-template-columns .2s cubic-bezier(.2,.7,.2,1)}
+body.nonav{--nav:0px;--gap:0px}
+nav{background:var(--panel);overflow:hidden;min-height:0;min-width:0;visibility:visible}
+body.nonav nav{visibility:hidden;transition:visibility 0s .2s}
+#pages{width:var(--navw);height:100%;overflow-y:auto;padding:8px 0}
+@media(prefers-reduced-motion:reduce){body.sliding{transition:none}}
+#pages figure{margin:0 12px 8px;padding:5px 5px 2px;text-align:center;color:var(--dim)}
+#pages img{display:block;width:100%;aspect-ratio:1445/2048;object-fit:contain;background:#fff}
+#pages figure:hover{background:var(--hover)}
+#pages figure[aria-current]{background:var(--sel);color:var(--sel-ink)}
+
+main{background:var(--stage);overflow:auto;min-height:0;min-width:0;display:flex}
+#sheet{position:relative;margin:auto;flex:none;background:#fff;box-shadow:0 1px 5px #0009}
+#sheet img{display:block;width:100%;height:100%;-webkit-user-drag:none}
+.box{position:absolute;border:1.5px solid #e03e6e}
+.box b{position:absolute;right:-1.5px;top:-11px;font:600 8.5px/10px "Segoe UI",sans-serif;background:#e03e6e;color:#fff;padding:0 2.5px}
+.box.on{border-width:2.5px;background:#e03e6e2b}
+.noboxes .box{display:none}
+
+#split,#navsplit{cursor:col-resize;background:var(--chrome);border-inline:1px solid var(--line);touch-action:none;min-width:0}
+#split:hover,#split.held,#navsplit:hover,#navsplit.held{background:var(--accent)}
+body.nonav #navsplit{visibility:hidden}
+aside{display:flex;flex-direction:column;min-height:0;min-width:0}
+#list{flex:1;overflow-y:auto;background:var(--field);list-style:none;min-height:0}
+#list li{display:grid;grid-template-columns:34px 1fr;border-bottom:1px solid var(--soft)}
+.n{display:flex;align-items:flex-end;justify-content:flex-end;padding:0 8px 16px 0;color:var(--dim);font-variant-numeric:tabular-nums;border-right:1px solid var(--soft);cursor:grab}
+.t{padding:7px 12px 8px;font:17px/2.1 "Yu Gothic UI","Yu Gothic",sans-serif;min-width:0;overflow-wrap:anywhere;user-select:text;cursor:text;outline:none}
+#list li:hover{background:var(--hover)}
+#list li.on{background:var(--sel);color:var(--sel-ink)}#list li.on .n{color:inherit}
+/* the row being typed in shows the markup, in a field like any text box */
+.t:focus{background:var(--panel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
+#list li.over{box-shadow:inset 0 2px 0 var(--accent)}
+
+footer{grid-column:1/-1;display:flex;align-items:center;gap:20px;padding:0 10px;background:var(--chrome);border-top:1px solid var(--line);color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:1180px){body{--right:320px}header button{width:34px}}
+#tip{position:fixed;z-index:9;pointer-events:none;padding:4px 9px;background:var(--chrome);color:var(--ink);border:1px solid var(--line);
+  box-shadow:0 2px 8px #0006;white-space:nowrap;opacity:0;transition:opacity .1s}
+#tip.on{opacity:1}
+#home{display:none;grid-column:1/-1;grid-row:2/-1;min-height:0;grid-template-columns:230px 1fr}
+body.home #home{display:grid}
+body.home nav,body.home #navsplit,body.home main,body.home #split,body.home aside,body.home footer,
+body.home header>:not(.grow):not(#lang):not(#theme){display:none}
+#home .side{background:var(--panel);border-right:1px solid var(--line);padding:20px 16px;display:flex;flex-direction:column;gap:6px}
+#home button{border:0;border-radius:3px;background:none;text-align:left;height:32px;padding:0 12px}
+#home button:hover{background:var(--hover)}
+#home .main{background:var(--accent);color:var(--field);font-weight:600}
+#home .main:hover{filter:brightness(1.08)}
+#home hr{height:1px;border:0;background:var(--soft);margin:10px 0}
+/* a large faint logo behind the start screen; it stays put while the chapters scroll over it */
+#home{grid-template-rows:minmax(0,1fr);background:var(--field)}
+#home .side{grid-area:1/1}
+#mark{grid-area:1/2;place-self:center;width:min(520px,62vh,60%);aspect-ratio:1;opacity:.07;pointer-events:none}
+#mark svg{width:100%;height:100%}
+:root[data-theme=light] #mark{opacity:.1}
+#home .body{grid-area:1/2;z-index:1;overflow:auto;padding:26px 36px}
+#drop{border:1px dashed var(--soft);padding:26px;text-align:center;color:var(--dim);margin-bottom:30px}
+#home h2{font:600 15px "Segoe UI",sans-serif;margin-bottom:14px}
+#recent{display:flex;flex-wrap:wrap;gap:22px}
+#home #recent button{height:auto;width:184px;padding:0;text-align:left;display:flex;flex-direction:column}
+#home #recent button:hover{background:none}
+#recent .cover{height:232px;background:var(--panel);display:flex;align-items:center;justify-content:center;border:1px solid var(--soft)}
+#recent button:hover .cover{border-color:var(--accent)}
+#recent img{max-width:160px;max-height:208px;background:#fff}
+#recent b{font-weight:400;margin-top:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#recent small{color:var(--dim);font-size:11px}
+
+/* ---- not in the mock ---- */
+[hidden]{display:none!important}
+footer .bar{width:150px;height:8px;background:var(--field);border:1px solid var(--line)}
+footer .bar i{display:block;height:100%;background:var(--accent)}
+footer button{border:0;background:none;border-radius:2px;width:22px;height:19px;color:inherit}
+footer button:hover{background:var(--hover)}
+footer .i{font-size:12px;line-height:14px}
+#progress{display:flex;align-items:center;gap:8px;color:var(--ink)}
+#model.error{color:var(--accent)}
+main{position:relative}
+#empty,#busy{position:absolute;left:50%;transform:translateX(-50%);bottom:18px;background:var(--chrome);border:1px solid var(--line);
+  padding:7px 14px;white-space:nowrap;box-shadow:0 2px 10px #0006}
+body.marking #sheet{cursor:crosshair}
+body.marking .box{pointer-events:none}
+#marquee{position:absolute;border:1.5px dashed #e03e6e;background:#e03e6e1f;pointer-events:none}
+#list li.none{display:block;border:0;padding:18px;color:var(--dim)}
+#list li.none:hover{background:none}
+dialog{margin:auto;border:1px solid var(--line);border-radius:4px;background:var(--chrome);color:var(--ink);padding:18px 20px;
+  min-width:340px;max-width:520px;box-shadow:0 10px 40px #0009}
+dialog::backdrop{background:#0006}
+dialog h3{font:600 14px "Segoe UI",sans-serif;margin-bottom:8px}
+dialog p{margin-bottom:6px;white-space:pre-line;overflow-wrap:anywhere}
+dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+dialog button{border:1px solid var(--line);border-radius:3px;background:var(--panel);height:28px;padding:0 14px}
+dialog button:hover{background:var(--hover)}
+dialog button.main{background:var(--accent);color:var(--field);border-color:var(--accent);font-weight:600}
+#toast{position:fixed;right:12px;bottom:32px;max-width:60vw;background:var(--chrome);border:1px solid var(--line);padding:8px 14px;
+  box-shadow:0 4px 16px #0007;overflow-wrap:anywhere;z-index:8}
+#drop{cursor:default}
+
+/* ---- viewing ---- */
+main{cursor:grab}
+main.panning,main.panning .box{cursor:grabbing}
+body.marking main{cursor:crosshair}
+.box{cursor:pointer}
+.box.seen{border-style:solid;border-width:1px;background:none;pointer-events:none}
+.box.seen b{font-size:11px}
+.box.keep{border-color:#139628}.box.keep b{background:#139628}
+.box.filtered{border-color:#e67e00}.box.filtered b{background:#e67e00}
+.box.below{border-color:#7a7a7a}.box.below b{background:#7a7a7a}
+#zoom{cursor:pointer}
+#pager{cursor:pointer}
+/* ---- page grid ---- */
+#grid{max-width:min(1100px,92vw);width:92vw;max-height:86vh}
+#grid>div{display:flex;flex-wrap:wrap;gap:14px;justify-content:center}
+#grid button{height:auto;padding:6px;display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border-color:transparent}
+#grid button[aria-current]{background:var(--sel);color:var(--sel-ink)}
+#grid img{width:110px;aspect-ratio:1445/2048;object-fit:contain;background:#fff}
+/* ---- settings ---- */
+#settings{width:min(860px,94vw);height:min(600px,88vh);max-width:none;padding:0}
+#settings[open]{display:grid;grid-template:1fr auto/200px 1fr}
+#settings .cats{grid-row:1/-1;background:var(--panel);border-right:1px solid var(--line);padding:14px 8px;display:flex;flex-direction:column;gap:2px}
+#settings .cats h3{padding:0 8px 6px}
+#settings .cats button{text-align:left;border:0;background:none;height:30px}
+#settings .cats button[aria-selected=true]{background:var(--sel);color:var(--sel-ink)}
+#settings .pane{overflow-y:auto;padding:16px 22px;min-height:0}
+#settings .actions{margin:0;padding:10px 16px;border-top:1px solid var(--line)}
+#settings h4{font:600 11px "Segoe UI",sans-serif;color:var(--dim);margin:14px 0 4px}
+.opt{display:grid;grid-template-columns:1fr 220px 24px;gap:10px;align-items:center;min-height:34px;padding:3px 0;border-bottom:1px solid var(--soft)}
+.opt select,.opt input[type=number],.opt input[type=text],#keysearch{height:26px;background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:3px;padding:0 8px;font:inherit}
+.opt input[type=checkbox]{width:15px;height:15px;accent-color:var(--accent);justify-self:start}
+.opt small{display:block;color:var(--dim);line-height:1.35}
+.keybar{display:flex;gap:8px;margin-bottom:6px}#keysearch{flex:1}
+.opt .key{width:100%;background:var(--field)}
+.opt .key.catching{border-color:var(--accent);color:var(--accent)}
+.opt .clear{border:0;background:none;padding:0;height:24px}
+
+/* ---- while reading the chapter ---- */
+header button:disabled{opacity:.3;pointer-events:none}
+#pager.off{opacity:.3;pointer-events:none}
+body.locked #pages{opacity:.55}
+body.locked #pages figure{cursor:default}
+/* ---- sound effects: their own colour, listed after the dialogue ---- */
+.box{z-index:1}
+.box.sfx{border-color:#2f86d6;z-index:0}          /* a big effect must not cover the speech inside it */
+.box.sfx b{background:#2f86d6}
+.box.sfx.on{background:#2f86d62b}
+#list li.sfx .n{color:#5aa7ee}
+#list li.sfxhead{display:block;background:var(--chrome);border-bottom:1px solid var(--soft)}
+#list li.sfxhead button{display:flex;align-items:center;gap:8px;width:100%;height:30px;border:0;background:none;padding:0 11px;font-weight:600;color:#5aa7ee}
+#list li.sfxhead button:hover{background:var(--hover)}
+#list li.sfxhead .i{font-size:10px;line-height:12px;color:var(--dim)}
+#list li.sfxhead small{color:var(--dim);font-weight:400}
+
+/* ---- developer view ---- */
+.box.seen b{font-size:10px;line-height:12px;top:-12px}
+.box.seen.sfx{border-color:#2f86d6}.box.seen.sfx b{background:#2f86d6}
+.box.seen.sfx.below{border-style:dashed}

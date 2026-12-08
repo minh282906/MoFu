@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>MoFu</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="home">
+<header>
+  <button id="gohome" data-tip="home"><span class="i">&#xE80F;</span></button>
+  <button id="navbtn" data-tip="nav" aria-expanded="true"><span class="i">&#xE700;</span></button>
+  <button data-tip="open"><span class="i">&#xE838;</span></button>
+  <button data-tip="save"><span class="i">&#xE74E;</span></button>
+  <hr>
+  <button data-tip="ocr"><span class="i">&#xE768;</span></button>
+  <button data-tip="reread"><span class="i">&#xE72C;</span></button>
+  <button data-tip="reset"><span class="i">&#xE81C;</span></button>
+  <button data-tip="region" aria-pressed="false"><span class="i">&#xE7A8;</span></button>
+  <hr>
+  <div class="pager"><button data-tip="prev"><span class="i">&#xE76B;</span></button><span id="pager"></span><button data-tip="next"><span class="i">&#xE76C;</span></button></div>
+  <hr>
+  <button id="minus" data-tip="zoomout"><span class="i">&#xE71F;</span></button>
+  <button id="fit" data-tip="fit"><span class="i">&#xE9A6;</span></button>
+  <button id="plus" data-tip="zoomin"><span class="i">&#xE8A3;</span></button>
+  <span class="grow"></span>
+  <button id="boxes" aria-pressed="true" data-tip="boxes"><span class="i">&#xE739;</span></button>
+  <button id="furi" aria-pressed="true" data-tip="furi"><span style="font:15px/20px 'Yu Gothic UI'">ふり</span></button>
+  <button data-tip="askAI" hidden><span style="font:600 12px 'Segoe UI'">AI</span></button>
+  <button data-tip="seeBoxes" aria-pressed="false" hidden><span class="i">&#xE9D9;</span></button>
+  <button data-tip="settings"><span class="i">&#xE713;</span></button>
+  <button id="lang" data-tip="lang" style="font:600 12px 'Segoe UI'">VI</button>
+  <button id="theme" data-tip="theme"><span class="i">&#xE793;</span></button>
+</header>
+<nav><div id="pages"></div></nav>
+<div id="navsplit" tabindex="0" role="separator" data-tip="split"></div>
+<main><div id="sheet"><img id="page" alt=""></div><div id="empty" hidden></div><div id="busy" hidden></div></main>
+<div id="split" tabindex="0" role="separator" data-tip="split"></div>
+<aside><ol id="list"></ol></aside>
+<section id="home">
+  <div class="side">
+    <button class="main" id="openFolder" data-t="openFolder"></button>
+    <button id="openImages" data-t="openImages"></button>
+    <hr>
+    <button id="keys" data-t="settings"></button>
+    <button id="guide" data-t="guide"></button>
+  </div>
+  <div id="mark" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><circle cx="128" cy="128" r="122" fill="#18161b" stroke="#ff7d9c" stroke-width="11"/><g transform="translate(32 106) scale(0.9)" fill="none" stroke="#f7f3f9" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12 L20 21"/><path d="M5 38 L16 47"/><path d="M6 91 L21 64"/><path d="M44 7 H84 V33 H44 Z"/><path d="M44 20 H84"/><path d="M35 43 H93 V60 H35 Z"/><path d="M54 43 V60"/><path d="M74 43 V60"/><path d="M40 70 H79 C72 82 55 92 33 96"/><path d="M47 75 C58 86 74 93 96 95"/></g><g transform="translate(132 106) scale(0.9)" fill="none" stroke="#f7f3f9" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 28 H34"/><path d="M21 7 V86 C21 93 17 95 10 91"/><path d="M4 67 L34 53"/><path d="M45 11 H93"/><path d="M49 11 V46 C49 70 45 84 36 95"/><path d="M61 31 H87"/><path d="M52 48 H96"/><path d="M64 48 V93 L77 84"/><path d="M91 58 L78 69"/><path d="M70 62 C76 77 84 88 94 93"/></g><g transform="translate(55 56) scale(1.05)" fill="none" stroke="#ff7d9c" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4 C15 18 12 30 20 36 C28 42 37 34 32 24"/><path d="M8 13 H29"/><path d="M8 24 H28"/></g><g transform="translate(157 56) scale(1.05)" fill="none" stroke="#ff7d9c" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3 C20 4 23 6 24 9"/><path d="M21 13 C14 18 17 21 23 25 C29 30 28 37 19 37 C17 37 15 36 14 34"/><path d="M10 24 C9 29 6 33 3 36"/><path d="M30 23 C34 26 36 30 38 34"/></g></svg></div>
+  <div class="body">
+    <div id="drop" data-t="drop"></div>
+    <h2 id="recentTitle" data-t="recent"></h2>
+    <div id="recent"></div>
+  </div>
+</section>
+<footer>
+  <span id="zoom"></span><span id="dims"></span><span id="count"></span>
+  <span id="progress" hidden><span id="ptext"></span><span class="bar"><i id="pfill"></i></span>
+    <button id="pause" data-tip="pause"><span class="i">&#xE769;</span></button>
+    <button id="stop" data-tip="stop"><span class="i">&#xE71A;</span></button></span>
+  <span class="grow"></span><span id="model"></span>
+</footer>
+<dialog id="ask"><h3></h3><p></p><div class="actions"></div></dialog>
+<div id="toast" hidden></div>
+<div id="tip" role="tooltip"></div>
+<dialog id="grid"><div></div></dialog>
+<dialog id="settings">
+  <div class="cats"></div>
+  <div class="pane"></div>
+  <div class="actions"><button data-act="cancel"></button><button class="main" data-act="ok"></button></div>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>
