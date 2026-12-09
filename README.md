@@ -22,9 +22,6 @@ Người dịch, biên tập và học tiếng Nhật qua manga: cần chữ g�
 | Ổ đĩa | 2 GB trống | |
 | Bộ nhớ (RAM + bộ nhớ ảo trống) | khoảng 2,5 GB khi chỉ đọc chữ, **khoảng 5,5 GB khi đọc cả furigana** | 8 GB trống trở lên |
 | Card đồ hoạ | không bắt buộc | NVIDIA hoặc AMD rời, từ 4 GB VRAM |
-| WebView2 | cần | Windows 10/11 thường **đã có sẵn** (xem mục dưới) |
-
-**Vì sao cần WebView2?** Giao diện MoFu là một trang web, nên chương trình phải có sẵn một bộ máy trình duyệt bên trong để hiện nó. WebView2 là bộ máy đó của Microsoft (cùng lõi Chromium với Chrome), có sẵn trong Windows 10/11 mới. Nếu máy bạn thiếu, tải "Evergreen Runtime" tại <https://developer.microsoft.com/microsoft-edge/webview2/>.
 
 ## Tốc độ thực tế
 
@@ -96,7 +93,7 @@ Mọi thứ chạy trên máy bạn. Chương trình không gửi ảnh, văn b�
 | *Thiếu file model* | Thư mục `models` phải nằm **cạnh** `MoFu.exe`. Giải nén lại nguyên cả thư mục. |
 | *Máy chỉ còn ... GB bộ nhớ ảo* | Đóng bớt chương trình (trình duyệt nhiều tab ngốn nhiều nhất), hoặc tăng bộ nhớ ảo của Windows, hoặc tắt đọc furigana trong Cài đặt. |
 | Không mở được, hiện hộp thoại báo DLL | Dùng đúng bản tải về (không chép lẻ file), rồi thử lại. Nếu vẫn lỗi, gửi ảnh chụp hộp thoại. |
-| Cửa sổ trắng | Máy thiếu WebView2: cài theo mục *Yêu cầu máy*. |
+| Cửa sổ trắng | Máy thiếu WebView2 (hiếm, Windows 10/11 thường có sẵn): cài "Evergreen Runtime" tại <https://developer.microsoft.com/microsoft-edge/webview2/>. |
 
 ## Chạy từ mã nguồn
 
