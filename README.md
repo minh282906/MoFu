@@ -4,9 +4,9 @@
 
 Read the text and the **furigana** of Japanese manga entirely on your own computer: no account, no API key, nothing is sent anywhere. Open a chapter folder, press read, and get every line of dialogue in reading order with its furigana attached to the right characters (`漢字《かんじ》`), sound effects in their own section, then fix mistakes by hand in the list and export to `.txt`.
 
-![MoFu reading a chapter](docs/media/MoFu-demo.gif)
+![MoFu reading a chapter](docs/media/MoFu-demo-en.gif)
 
-Longer video: [docs/media/MoFu-demo.mp4](docs/media/MoFu-demo.mp4)
+Longer video: [docs/media/MoFu-demo-en.mp4](docs/media/MoFu-demo-en.mp4)
 
 > **Status:** experimental release `0.1.0`, built in a few days and tested on a single machine (RTX 3070 Laptop). Not yet tried on other computers. See [Known limitations](#known-limitations) for what is still weak.
 
@@ -300,12 +300,11 @@ src/mofu/            MoFu
     ruby.py            global furigana alignment
     panels.py, markup.py, images.py, library.py
   web/                 index.html, style.css, app.js, furigana.js, readings.js
-src/ObyG/            the original Gemini-API app (kept as is)
 installer/           spec, packaging scripts, installer
 tools/               export_detector.py (YOLO .pt -> ONNX)
 benchmarks/rotation/ synthetic rotated/perspective text benchmark
 tests/
-docs/                the original ObyG README, demo video
+docs/                demo videos
 ```
 
 ## License and credits
@@ -316,6 +315,6 @@ The source code is under the license in `LICENSE`. **The models have their own l
 - `hayai-ocr`, `ogkalu/comic-text-and-bubble-detector` and the PaddleOCR-VL manga fine-tune by `sorryhyun`: Apache-2.0. llama.cpp: MIT.
 - The kanji reading table comes from KANJIDIC2 (CC BY-SA 4.0).
 
-Thanks to the authors of those models and of ObyG: MoFu only combines them and adds the furigana alignment, the layout logic and the interface. The original ObyG README is at `docs/ObyG-README.md`.
+Thanks to the authors of those models and of ObyG: MoFu only combines them and adds the furigana alignment, the layout logic and the interface.
 
 The demo video contains frames from a commercially published manga, shown only to demonstrate the software; the rights belong to their owners.

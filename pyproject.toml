@@ -3,29 +3,26 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ObyG"
-version = "0.4.0"
-description = "Desktop GUI workspace for batch Manga OCR with on-device models"
+name = "MoFu"
+version = "0.1.0"
+description = "Read the text and furigana of Japanese manga on your own computer"
 requires-python = ">=3.11"
 dependencies = [
-    "customtkinter>=5.2.2",
-    "google-genai>=1.0.0",
     "numpy>=1.26",
     "opencv-python-headless>=4.8",
     "pillow>=10.0.0",
-    "tkinterdnd2>=0.4.2",
     "onnxruntime-directml>=1.20",
     "tokenizers>=0.20",
     "pywebview>=5.3",
 ]
 
 [project.optional-dependencies]
+dev = ["google-genai>=1.0.0"]     # only for the MOFU_DEV=1 "ask AI" debugging button (needs GEMINI_API_KEY)
 build = [
     "pyinstaller>=6.0.0",
 ]
 
 [project.scripts]
-ObyG = "ObyG.app:main"
 mofu = "mofu.app:main"
 
 [tool.setuptools.package-data]

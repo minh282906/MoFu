@@ -4,8 +4,8 @@ import unittest
 
 import numpy as np
 
-from ObyG.core.detectors import DETECTOR_LABELS, DetectSettings, split_dot_columns, tighten_to_ink
-from ObyG.core.local_ocr import contact_padded, drop_nested, label_candidates, letterbox
+from mofu.core.detectors import DETECTOR_LABELS, DetectSettings, split_dot_columns, tighten_to_ink
+from mofu.core.local_ocr import contact_padded, drop_nested, label_candidates, letterbox
 
 HUGE = (1016, 13, 1445, 1297)
 TIGHT = (1106, 657, 1196, 837)
@@ -28,8 +28,9 @@ class TestNestedBoxes(unittest.TestCase):
 class TestWhyEachBoxIsUsedOrNot(unittest.TestCase):
     def test_every_candidate_is_labelled(self) -> None:
         found = [(*TIGHT, 0.88, 0), (*HUGE, 0.30, 0), (0, 0, 40, 40, 0.02, 0), (100, 0, 140, 40, 0.30, 1)]
-        states = [item["state"] for item in label_candidates(found, 0.25)]
-        self.assertEqual(states, ["keep", "filtered", "below", "sfx"])
+        labelled = label_candidates(found, 0.25)
+        self.assertEqual([item["state"] for item in labelled], ["keep", "filtered", "below", "keep"])
+        self.assertTrue(labelled[3]["sfx"])                        # a sound effect is kept, and flagged as one
 
 
 class TestContactPadding(unittest.TestCase):

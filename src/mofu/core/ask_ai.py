@@ -5,9 +5,7 @@ when the button is pressed, with the developer's own key."""
 from __future__ import annotations
 
 import io
-import json
 import os
-from pathlib import Path
 
 from PIL import Image
 
@@ -18,15 +16,8 @@ PROMPT = ("Transcribe the lettering in this crop of a manga page, in reading ord
 
 
 def api_key() -> str:
-    """GEMINI_API_KEY, or the key already saved by ObyG next to this project."""
-    key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if key:
-        return key
-    try:
-        saved = Path(__file__).resolve().parents[3] / "ObyG_Data" / "config.json"
-        return str(json.loads(saved.read_text(encoding="utf-8")).get("api_key", "")).strip()
-    except (OSError, ValueError, AttributeError):
-        return ""
+    """The GEMINI_API_KEY environment variable ("" when it is not set)."""
+    return os.environ.get("GEMINI_API_KEY", "").strip()
 
 
 def read_crop(image: Image.Image) -> str:

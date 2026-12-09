@@ -4,9 +4,9 @@
 
 Đọc chữ và **furigana** của manga tiếng Nhật ngay trên máy: không tài khoản, không API key, không gửi ảnh đi đâu. Mở một thư mục chương, bấm đọc, nhận từng câu thoại theo đúng thứ tự kèm furigana đúng chỗ (`漢字《かんじ》`), SFX ở mục riêng, rồi chỉnh tay ngay trên danh sách và xuất ra `.txt`.
 
-![MoFu đọc một chương](docs/media/MoFu-demo.gif)
+![MoFu đọc một chương](docs/media/MoFu-demo-vi.gif)
 
-Video đầy đủ hơn: [docs/media/MoFu-demo.mp4](docs/media/MoFu-demo.mp4)
+Video đầy đủ hơn: [docs/media/MoFu-demo-vi.mp4](docs/media/MoFu-demo-vi.mp4)
 
 > **Trạng thái:** bản thử nghiệm `0.1.0`, làm trong vài ngày, đã chạy tốt trên một máy (RTX 3070 Laptop). Chưa thử trên máy khác. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
 
@@ -302,12 +302,11 @@ src/mofu/            MoFu
     ruby.py            ghép furigana toàn cục
     panels.py, markup.py, images.py, library.py
   web/                 index.html, style.css, app.js, furigana.js, readings.js
-src/ObyG/            bản gốc dùng Gemini API (giữ nguyên)
 installer/           spec, script đóng gói, trình cài đặt
 tools/               export_detector.py (YOLO .pt -> ONNX)
 benchmarks/rotation/ bộ đo chữ xoay/phối cảnh tổng hợp
 tests/
-docs/                README gốc của ObyG, video demo
+docs/                video demo
 ```
 
 ## Giấy phép và ghi công
@@ -318,4 +317,4 @@ Mã nguồn theo giấy phép trong `LICENSE`. **Model có giấy phép riêng**
 - `hayai-ocr`, `ogkalu/comic-text-and-bubble-detector`, PaddleOCR-VL manga fine-tune của `sorryhyun`: Apache-2.0. llama.cpp: MIT.
 - Bảng cách đọc chữ Hán lấy từ KANJIDIC2 (CC BY-SA 4.0).
 
-Cảm ơn các tác giả những model trên và tác giả ObyG: MoFu chỉ ghép chúng lại và thêm phần gắn furigana, bố cục và giao diện. README cũ của ObyG ở `docs/ObyG-README.md`.
+Cảm ơn các tác giả những model trên và tác giả ObyG: MoFu chỉ ghép chúng lại và thêm phần gắn furigana, bố cục và giao diện.
