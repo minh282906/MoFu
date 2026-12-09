@@ -466,7 +466,13 @@ class LocalOcr:
             if not listed and x2 - x1 > ruby.FLAT_LINE * (y2 - y1):
                 listed = self._furi.readings(shown(int(0.6 * (y2 - y1))))
         self._furigana_used()
-        return ruby.attach(text, listed, lambda: ruby.annotate(image, gray, box, text, self._read_text))
+
+        def closer() -> list[str]:
+            crop = shown(pad)
+            return self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
+
+        return ruby.attach(text, listed, lambda: ruby.annotate(image, gray, box, text, self._read_text), closer,
+                           lambda: ruby.spots(image, gray, box, text, self._read_text))
 
     def _load_now(self) -> str:
         if self.ready:

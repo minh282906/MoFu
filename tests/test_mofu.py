@@ -267,6 +267,48 @@ class TestListedFurigana(unittest.TestCase):
         # a reading the dictionary knows for none of the words is left out, not forced somewhere
         self.assertEqual(ruby.attach("利息と二人", ["ぞう"], lambda: "利息と二人"), "利息と二人")
 
+    def test_a_first_kana_printed_apart_is_joined_to_the_rest_of_its_word(self) -> None:
+        text = "例の武闘大会優勝しないと"
+        self.assertEqual(ruby.attach(text, ["れい ぶ とうたいかい", "ゆうしょう"],
+                                     lambda: "｜例《れい》の｜武闘大会《とうたいかい》｜優勝《ゆうしょう》しないと"),
+                         "｜例《れい》の｜武闘大会《ぶとうたいかい》｜優勝《ゆうしょう》しないと")
+
+    def test_a_reading_no_one_can_see_or_look_up_is_not_shown(self) -> None:
+        text = "アンゼルから預かりました"
+        self.assertEqual(ruby.attach(text, ["いど"], lambda: text), text)
+        # printed kana the first method can see are shown even when the dictionary has never heard of them
+        self.assertEqual(ruby.attach("強敵だ", ["とも"], lambda: "｜強敵《とも》だ"), "｜強敵《とも》だ")
+        # and a reading the dictionary knows needs no second look
+        self.assertEqual(ruby.attach(text, ["あず"], lambda: self.fail("looked again")),
+                         "アンゼルから｜預《あず》かりました")
+
+    def test_an_authors_own_reading_is_kept_when_a_closer_look_reads_the_same(self) -> None:
+        text = "それが理由だ"
+        self.assertEqual(ruby.attach(text, ["わけ"], lambda: text, lambda: ["わけ"]), "それが｜理由《わけ》だ")
+        # an invented one changes when the model looks again
+        self.assertEqual(ruby.attach("預かりました", ["いど"], lambda: "預かりました", lambda: ["けど"]),
+                         "預かりました")
+
+    def test_where_the_small_print_stands_places_an_authors_own_reading(self) -> None:
+        def attach(text, listed, spots, located=None):
+            return ruby.attach(text, listed, lambda: located or text, lambda: listed, lambda: spots)
+
+        # two runs of kanji and one reading: only its place on the page can say which
+        self.assertEqual(attach("親友の仇だ", ["ダチ"], [(0, 2)]), "｜親友《ダチ》の仇だ")
+        # printed over part of a run, not all of it
+        self.assertEqual(attach("固有能力発動", ["ギフト"], [(0, 4)]), "｜固有能力《ギフト》発動")
+        # listed kana by kana though it stands over one word
+        self.assertEqual(attach("俺の強敵だ", ["と も"], [(2, 4)]), "俺の｜強敵《とも》だ")
+        # what the dictionary already placed stays where it is
+        self.assertEqual(attach("俺の宿敵だ", ["おれ", "ライバル"], [(0, 1), (2, 4)]),
+                         "｜俺《おれ》の｜宿敵《ライバル》だ")
+        # pieces already used for one long word are not handed out again
+        self.assertEqual(attach("一般女子を全う", ["いっぱん", "じょし", "まつと"], [(0, 4), (5, 6)],
+                                "｜一般女子《いっぱんじょし》を｜全《まつと》う"), "｜一般女子《いっぱんじょし》を｜全《まつと》う")
+        # an ordinary reading never costs a second look at the page
+        self.assertEqual(ruby.attach("勉強だ", ["べんきょう"], lambda: "勉強だ", None, lambda: self.fail("looked")),
+                         "｜勉強《べんきょう》だ")
+
     def test_a_reading_listed_in_three_pieces_is_put_back_together(self) -> None:
         seen = "｜一般女子中学生《いつぱんじよしちゆうがくせい》として"
         self.assertEqual(ruby.attach("一般女子中学生として", ["いっぱんじょ し ちゅうがくせい"], lambda: seen),
