@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import Future
 from dataclasses import replace
 from pathlib import Path
@@ -66,6 +67,32 @@ class MissingModelError(RuntimeError):
 
 class NotEnoughMemoryError(RuntimeError):
     """Loading now would leave Windows unable to give memory to anything else."""
+
+
+LOOP_SINGLE = 16      # one character this many times in a row: a laugh or a rumble stops well short of it
+LOOP_UNIT = 7         # a unit of two to four different characters this many times in a row
+_NOT_A_LOOP = set(".…‥・ー-~〜!?！？。、 ")
+
+
+def looped(text: str) -> bool:
+    """Whether a reading is the decoder stuck in a loop (版版版…, グイグイグイ…, 後の後の後の…), which writing
+    never does: laughs and rumbles of eight or ten letters are real, these run to dozens or hundreds."""
+    compact = text.replace(" ", "")
+    for size, times in ((1, LOOP_SINGLE), (2, LOOP_UNIT), (3, LOOP_UNIT), (4, LOOP_UNIT)):
+        for match in re.finditer(r"(.{%d})\1{%d,}" % (size, times - 1), compact, re.S):
+            unit = match.group(1)
+            if not set(unit) <= _NOT_A_LOOP and (size == 1 or len(set(unit)) > 1):    # ゴゴ x6 is the single-character case
+                return True
+    return False
+
+
+def gibberish(text: str) -> bool:
+    """A long run of Latin letters with hardly a space in it: what the reader invents when it cannot read small
+    print (real English has gaps between its words)."""
+    if len(text) < 30:
+        return False
+    latin = sum(c.isascii() and c.isalpha() for c in text)
+    return latin >= 0.75 * len(text) and text.count(" ") < 0.08 * len(text)
 
 
 def free_commit_gb() -> float | None:
@@ -394,6 +421,8 @@ class LocalOcr:
         self._furi = FuriganaModel(self.folder)
         self._furi_last = 0.0
         self._furi_timer: threading.Timer | None = None
+        self._read_lock = threading.RLock()
+        self._pool: ThreadPoolExecutor | None = None
         self.settings: DetectSettings = recommended(DetectSettings.detector)
         self._thread = _ModelThread()
 
@@ -549,7 +578,27 @@ class LocalOcr:
         return options
 
     def _read_text(self, image: Image.Image) -> str:
-        return str(self._reader.read(image.convert("RGB"), MAX_NEW_TOKENS)).strip()
+        with self._read_lock:                  # the furigana worker reads strips too: one reading at a time
+            return str(self._reader.read(image.convert("RGB"), MAX_NEW_TOKENS)).strip()
+
+    def _furi_worker(self) -> ThreadPoolExecutor:
+        """One thread that asks the furigana model for blocks while the main thread reads the next ones."""
+        if self._pool is None:
+            self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mofu-furigana")
+        return self._pool
+
+    def _read_checked(self, image: Image.Image) -> str:
+        """_read_text, except that a reading stuck in a loop is tried again at other sizes, and given up if it
+        loops still: nothing in it can be trusted."""
+        text = self._read_text(image)
+        if not looped(text) and not gibberish(text):
+            return text
+        for factor in (0.7, 1.4):
+            again = self._read_text(image.resize((max(8, int(image.width * factor)), max(8, int(image.height * factor))),
+                                                 Image.Resampling.LANCZOS))
+            if again and not looped(again) and not gibberish(again):
+                return again
+        return ""
 
     def _detect(self, image: Image.Image) -> tuple[list[tuple], list[tuple], list[tuple]]:
         """([(x1, y1, x2, y2, confidence)] of the text the app reads, every box that limits a crop, the sound
@@ -641,9 +690,11 @@ class LocalOcr:
             boxes = [part for box in boxes for part in split_dot_columns(gray, tighten_to_ink(gray, box)[:4])]
             blockers += boxes                      # so that a split column's crop stops short of the next
         panels = layout.panels_in_reading_order(gray)
+        pool = self._furi_worker() if self.furigana else None
+        pending: list = []
         found = []
         for box in reading_order(boxes, panels):
-            text = self._read_text(image.crop(contact_padded(box, blockers, *image.size, used.pad_cap)))
+            text = self._read_checked(image.crop(contact_padded(box, blockers, *image.size, used.pad_cap)))
             if text and set(text) <= set(".…‥・ "):
                 dots = dot_line(gray, box)
                 if dots:
@@ -655,9 +706,9 @@ class LocalOcr:
                 if dots and dots[0] >= 5 and 3 * round(dots[0] / 3) > len(runs[0].group()):
                     text = text[:runs[0].start()] + "..." * round(dots[0] / 3) + text[runs[0].end():]
             if text:
-                if self.furigana:
-                    text = self._furigana(image, gray, box, text)
-                found.append((text, box, False))
+                found.append([text, box, False])
+                if pool:                       # the model answers while the next block is read
+                    pending.append((len(found) - 1, pool.submit(self._furigana, image, gray, box, text)))
         # An effect already read as text is not listed twice: one that speech covers half of. A word drawn
         # large may well have a speech block inside its box and is still an effect.
         effects = [tuple(int(v) for v in e) for e in effects
@@ -677,7 +728,7 @@ class LocalOcr:
                 shown = image.copy()
                 for b in inside:
                     shown.paste((255, 255, 255), tuple(int(v) for v in b[:4]))
-            text = self._read_text(shown.crop(crop))
+            text = self._read_checked(shown.crop(crop))
             if wide and re.search(r"(.)\1", text):
                 bare = shown.crop(crop)
                 text = agreed(text, [self._read_text(bare.resize((max(1, bare.width // 2), bare.height))),
@@ -685,7 +736,9 @@ class LocalOcr:
             # a drawn cross or sparkle reads as a bare symbol, a doubted drawing as one stray letter
             if any(c.isalpha() for c in text) and not weak_effect(text, sure[box]):
                 found.append((text, box, True))
-        return self._join_letters(image, found)
+        for index, future in pending:           # the furigana of each block, in the order they were asked for
+            found[index][0] = future.result()
+        return self._join_letters(image, [tuple(entry) for entry in found])
 
     def _join_letters(self, image: Image.Image, found: list[tuple]) -> list[tuple]:
         """Letters of one word drawn far apart come as separate effects ("ド" ... "ン"). Two of them are one

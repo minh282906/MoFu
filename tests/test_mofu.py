@@ -111,6 +111,24 @@ class TestChapter(_Case):
         self.assertIsNone(chapter.default_export())
 
 
+class TestLoops(unittest.TestCase):
+    def test_a_decoder_stuck_in_a_loop_is_told_from_a_real_laugh_or_rumble(self) -> None:
+        from mofu.core.local_ocr import looped
+        for real in ("うおおおおおおおおッ!!", "アッハハハハハハ!!", "ドキドキドキドキ", "ゴゴゴゴゴゴゴゴゴゴゴゴ", "......", "……………………………", "ーーーーーーーーーーーーーーーーーー"):
+            self.assertFalse(looped(real), real)
+        for junk in ("電子書籍版" + "版" * 18, "主人公の幼馴染が" + "グイ" * 20, "お" + "後の" * 12, "ド" * 200, "ルレアス" + "スル" * 7):
+            self.assertTrue(looped(junk), junk)
+
+
+    def test_long_latin_with_no_gaps_is_gibberish_but_real_english_is_not(self) -> None:
+        from mofu.core.local_ocr import gibberish
+        self.assertTrue(gibberish("Innalegrichlinson entraneuftenezeptements-Twittenefteneftenalthoughoutefitteneaturalegrane"))
+        self.assertTrue(gibberish('"Sekks"(SBC Champions Companyi Mittario"Mixtskaws","Hark"(Seath)"Southerns"Sourian"'))
+        for real in ("Geopolitics boys A company which CountRies work as businessmen.", "GANGAN COMICS UP!", "アメリカtheUnitedStatesofAmerica",
+                     "She is the neighbor angel, I am spoilt by her."):
+            self.assertFalse(gibberish(real), real)
+
+
 class TestAskingOnline(_Case):
     def test_it_exists_only_for_the_developer_and_sends_only_the_box(self) -> None:
         self.api.open_paths([str(self.chapter)])
