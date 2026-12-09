@@ -35,8 +35,12 @@ WIDE_COLUMN = 1.3   # a column this much wider than usual has something stuck to
 
 VOICED = dict(zip("かきくけこさしすせそたちつてとはひふへほ",
                   ["が", "ぎ", "ぐ", "げ", "ご", "ざ", "じ", "ず", "ぜ", "ぞ", "だ", "じぢ", "ずづ", "で", "ど", "ばぱ", "びぴ", "ぶぷ", "べぺ", "ぼぽ"]))
+LATIN = re.compile(r"[A-Za-zＡ-Ｚａ-ｚ]+")
+BASE = re.compile(r"[0-9０-９]*(?:[一-鿿㐀-䶿々][0-9０-９]*)+|[A-Za-zＡ-Ｚａ-ｚ]+")   # what furigana usually stands over
+KATAKANA = re.compile(r"^[ァ-ヿー]+$")
+SLICE = 6           # most listed pieces that make up one reading
+WIDE = 8            # most characters one reading stands over
 ALIKE = 0.5         # how alike a listed reading must be to what was seen at a place
-PIECES = 4          # most pieces of the list that may make up one word's reading
 
 
 def _runs(filled: np.ndarray, gap: int) -> list[tuple[int, int]]:
@@ -182,7 +186,7 @@ def mark(text: str, found: list[tuple[tuple[int, int], int, str]]) -> str:
         # drawing read as kana: the same one over and over, or on plain kana a lone one or katakana. Such marks
         # are left out; a reading is never rewritten here.
         junk = re.search(r"(.)\1\1", reading)
-        if junk or not KANJI.search(base) and (len(reading) == 1 or any("゠" <= c <= "ヿ" for c in reading)):
+        if junk or not KANJI.search(base) and not LATIN.fullmatch(base) and (len(reading) == 1 or any("゠" <= c <= "ヿ" for c in reading)):
             del joined[span]
     limit = len(text)
     for (a, b), reading in sorted(joined.items(), reverse=True):
@@ -285,63 +289,132 @@ def _marks_in(marked: str) -> list[tuple[tuple[int, int], str]]:
     return out
 
 
+def _atoms(text: str, marked: list) -> list[tuple[int, int, int]]:
+    """[(start, end, run)]: each kanji, each Latin word, and any other stretch the page has small print beside."""
+    atoms = []
+    for run, m in enumerate(BASE.finditer(text)):
+        if LATIN.fullmatch(m.group()):
+            atoms.append((m.start(), m.end(), run))
+        else:
+            atoms.extend((i, i + 1, run) for i in range(m.start(), m.end()))
+    for n, ((a, b), _) in enumerate(marked):                    # furigana printed over kana
+        if not any(x < b and a < y for x, y, _ in atoms):
+            atoms.append((a, b, -1 - n))
+    return sorted(atoms)
+
+
 def attach(text: str, listed: list[str], located: Callable[[], str],
            again: Callable[[], list[str]] | None = None,
            places: Callable[[], list[tuple[int, int]]] | None = None) -> str:
     """Put the readings the furigana model listed over the words of text.
 
-    As many readings as there are runs of kanji go over them in turn; as many as there are kanji (printed
-    one by one, "せい せき") go to each run by its length, so that words stay whole. Otherwise located() gives text marked by
-    the first method (annotate): each place it found takes the listed reading most like what it saw there, and
-    keeps its own when none is alike.
-
-    A reading the dictionary does not know for the word it landed on (an author's own: 親友《ダチ》), or one with
-    no word at all, goes where places() sees small print beside the text."""
+    The readings come in reading order with no positions. All the ways of laying them over the text, in that
+    order and without overlap, are weighed at once, and the best one taken. A reading counts over characters
+    when the dictionary can read them so, when the first method (located: text with what it saw in each strip)
+    saw something like it there, or when small print stands there (places), which is all that can place an
+    author's own reading. Characters may stay bare and a listed piece may be left out."""
     words = [w for line in listed for w in line.split() if LISTED.match(w)]
     runs = [m.span() for m in KANJI.finditer(text)]
-    located = lru_cache(maxsize=1)(located)          # it costs a reading of its own: at most once
-    if words and len(words) == len(runs):
-        return _settled(text, words, [(span, k, word) for k, (span, word) in enumerate(zip(runs, words))],
-                        located, again, places)
-    if words and len(words) == sum(b - a for a, b in runs):
-        taken = iter(words)
-        return _settled(text, words, [(span, k, "".join(next(taken) for _ in range(span[1] - span[0])))
-                                      for k, span in enumerate(runs)], located, again, places)
+    located = lru_cache(maxsize=1)(located)          # looking at the page costs readings of its own
+    # When the dictionary alone accounts for every listed piece, the page need not be looked at again.
+    marked, spots, atoms = [], set(), _atoms(text, [])
 
-    def like(a: str, b: str) -> float:
+    def like(a, b):
         return difflib.SequenceMatcher(None, _loose(a), _loose(b), autojunk=False).ratio()
 
-    free, found, unsure = list(range(len(words))), [], []
-    for k, (span, seen) in enumerate(_marks_in(located())):
-        # the model sometimes lists one word's reading in pieces: neighbouring ones are tried together too
-        choices = [(like(seen, "".join(words[i:i + n])), list(range(i, i + n)))
-                   for n in range(1, PIECES + 1) for i in range(len(words) - n + 1)
-                   if all(j in free for j in range(i, i + n))]
-        score, used = max(choices, default=(0.0, []))
-        if score >= ALIKE:
-            used = _whole_word(text[span[0]:span[1]], words, used, free)
-            found.append((span, k, "".join(words[i] for i in used)))
-            free = [i for i in free if i not in used]
+    def worth(i, j, a, b):
+        """What it is worth to read words[i:j] over atoms[a..b], or None when nothing speaks for it."""
+        span = atoms[a][0], atoms[b][1]
+        base, reading = text[span[0]:span[1]], "".join(words[i:j])
+        sound = _loose(reading)
+        n = len(sound)
+        if LATIN.fullmatch(base):
+            return 1 + 0.8 * n if KATAKANA.match(reading) else None
+        if atoms[a][2] < 0:
+            seen = marked[-1 - atoms[a][2]][1]
+            return like(sound, seen) * n if like(sound, seen) >= ALIKE else None
+        if n > 4 * len(base) + 2:
+            return None
+        # Katakana over kanji is nearly always the author's own gloss (超能力《チカラ》): that the dictionary can
+        # read one of the kanji so says little, and where the small print stands says most.
+        gloss = KATAKANA.match(reading) is not None
+        known = _can_read(base, sound)
+        if known and not gloss:
+            return 3 + n
+        best = 1 + 0.3 * n if known else None
+        for (x, y), seen in marked:
+            if x < span[1] and span[0] < y:
+                alike = like(sound, seen)
+                if alike >= ALIKE:
+                    best = max(best or 0, alike * n + (1 if (x, y) == span else 0))
+                elif (x, y) == span and len(words) >= len(marked):
+                    best = max(best or 0, 0.3 * n + 0.4)          # the strip was misread
+        if span in spots:
+            best = max(best or 0, n + 2 if gloss else 0.6 * n + 1)
+        if not spots and j - i == 1 and len(words) == len(runs) and runs[i] == span:
+            best = max(best or 0, 0.3 * n + 0.5)                  # as many readings as words, taken in turn
+        return best
+
+    def search() -> tuple[list, int]:
+        # best[i][a]: the most that words[i:] over atoms[a:] can be worth, and the step taken
+        best = [[(0.0, None)] * (len(atoms) + 1) for _ in range(len(words) + 1)]
+        for i in range(len(words), -1, -1):
+            for a in range(len(atoms), -1, -1):
+                value, step = 0.0, None
+                if i < len(words) and best[i + 1][a][0] > value:
+                    value, step = best[i + 1][a][0], ("word",)
+                if a < len(atoms) and best[i][a + 1][0] > value:
+                    value, step = best[i][a + 1][0], ("atom",)
+                for j in range(i + 1, min(len(words), i + SLICE) + 1):
+                    for b in range(a, min(len(atoms), a + WIDE)):
+                        if atoms[b][2] != atoms[a][2]:
+                            break
+                        got = worth(i, j, a, b)
+                        if got is not None and got + best[j][b + 1][0] > value:
+                            value, step = got + best[j][b + 1][0], ("take", j, b)
+                best[i][a] = value, step
+
+        chosen, i, a, used = [], 0, 0, 0
+        while best[i][a][1]:
+            step = best[i][a][1]
+            if step[0] == "word":
+                i += 1
+            elif step[0] == "atom":
+                a += 1
+            else:
+                _, j, b = step
+                chosen.append([atoms[a][0], atoms[b][1], "".join(words[i:j])])
+                used, i, a = used + j - i, j, b + 1
+        return chosen, used
+
+    chosen, used = search()
+    if (not words or used < len(words) or any(KATAKANA.match(r) for _, _, r in chosen) or not all(_can_read(text[s:e], _loose(r)) for s, e, r in chosen)
+            or not all(any(s < b and a < e for s, e, _ in chosen) for a, b in runs)):      # a word left bare
+        marked = _marks_in(located())
+        spots = set(places()) if places else set()
+        atoms = _atoms(text, marked)
+        chosen, used = search()
+    # kanji read one by one stay a word
+    joined = []
+    for start, end, reading in chosen:
+        if joined and end - start == 1 and joined[-1][1] == start and joined[-1][3] and KANJI.fullmatch(text[joined[-1][0]:end]):
+            joined[-1][1], joined[-1][2] = end, joined[-1][2] + reading
         else:
-            unsure.append((len(found), k))
-            found.append((span, k, seen))
-    # As many listed readings are left as places found no match: the reading there was a misreading, and the
-    # furigana model's, in the same order, is the better one.
-    if unsure and len(unsure) == len(free):
-        for (at, k), i in zip(unsure, free):
-            found[at] = (found[at][0], k, words[i])
-        free = []
-    # Readings still without a place (the first method saw nothing where the print is faint) go where the
-    # dictionary says a kanji can be read that way, keeping their order. What it does not know is left out.
-    taken = [span for span, _, _ in found]
-    at = 0
-    for i in free:
-        place_ = _place_by_dictionary(text, words[i], at, taken)
-        if place_:
-            found.append((place_, len(found), words[i]))
-            taken.append(place_)
-            at = place_[1]
-    return _settled(text, words, found, located, again, places)
+            joined.append([start, end, reading, end - start == 1])
+    whole = []
+    for start, end, reading, _ in joined:
+        before = whole[-1] if whole else None
+        if (before and before[1] == start and KANJI.fullmatch(text[before[0]:end])
+                and (len(reading) == 1 or before[3])):
+            before[1], before[2], before[3] = end, before[2] + reading, len(reading) == 1
+        else:
+            whole.append([start, end, reading, len(reading) == 1])
+    found = [((s, e), k, r) for k, (s, e, r, _) in enumerate(whole)]
+    # what the strips saw where nothing listed went
+    for (x, y), seen in marked:
+        if KANJI.search(text[x:y]) and not any(s < y and x < e for (s, e), _, _ in found):
+            found.append(((x, y), len(found), seen))
+    return mark(text, _believable(text, found, located, again))
 
 
 @lru_cache(maxsize=1)
@@ -373,59 +446,10 @@ def _can_read(word: str, reading: str) -> bool:
     return fits(0, 0)
 
 
-def _place_by_dictionary(text: str, reading: str, start: int, taken: list) -> tuple[int, int] | None:
-    """The first free stretch of kanji from start on that can be read as reading, the longest one there."""
-    sound = _loose(reading)
-    for run in KANJI.finditer(text):
-        for a in range(max(run.start(), start), run.end()):
-            for b in range(run.end(), a, -1):
-                if all(b <= x or a >= y for x, y in taken) and _can_read(text[a:b], sound):
-                    return a, b
-    return None
-
-
-def _whole_word(base: str, words: list[str], used: list[int], free: list[int]) -> list[int]:
-    """The pieces in used, with a neighbour added when only then can base be read so: the first kana of a long
-    word is often printed apart from the rest (ぶ　とうたいかい)."""
-    if _can_read(base, _loose("".join(words[i] for i in used))):
-        return used
-    for wider in ([used[0] - 1, *used], [*used, used[-1] + 1]):
-        if all(i in free for i in wider) and _can_read(base, _loose("".join(words[i] for i in wider))):
-            return wider
-    return used
-
-
 def _unusual(text: str, span: tuple[int, int], reading: str) -> bool:
     """Whether the dictionary knows every kanji there and none of them can be read this way."""
     base = text[span[0]:span[1]]
     return all(c == "々" or c in _dictionary() for c in base) and not _can_read(base, _loose(reading))
-
-
-def _settled(text: str, words: list[str], found: list, located: Callable[[], str],
-             again: Callable[[], list[str]] | None, places: Callable[[], list[tuple[int, int]]] | None) -> str:
-    """The last word on found: unusual and homeless readings are moved to where small print stands, then those
-    with nothing behind them are dropped."""
-    moved = []
-    used = "".join(reading for _, _, reading in found)
-    homeless = [w for w in words if w not in used]
-    if places and words and (homeless or any(_unusual(text, span, r) for span, _, r in found)):
-        spots = places()
-        # what the dictionary placed is settled; the rest are matched to the other spots, in reading order
-        sure = [(span, k, r) for span, k, r in found if not _unusual(text, span, r)]
-        free = [s for s in spots if all(s[1] <= a or s[0] >= b for (a, b), _, _ in sure)]
-        left = list(words)
-        for _, _, reading in sure:                        # a reading may have taken several listed pieces
-            for w in list(left):
-                if w in reading:
-                    left.remove(w)
-                    reading = reading.replace(w, "", 1)
-        if free and len(free) == len(left):
-            moved = [(spot, k, word) for k, (spot, word) in enumerate(zip(free, left))]
-        elif len(free) == 1 and left and len("".join(left)) <= 3 * (free[0][1] - free[0][0]) + 1:     # one word in pieces
-            moved = [(free[0], 0, "".join(left))]
-        if moved:
-            found = sure + moved
-    return mark(text, _believable(text, found, located, again))
 
 
 def _believable(text: str, found: list, located: Callable[[], str],

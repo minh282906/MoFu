@@ -304,10 +304,19 @@ class TestListedFurigana(unittest.TestCase):
                          "｜俺《おれ》の｜宿敵《ライバル》だ")
         # pieces already used for one long word are not handed out again
         self.assertEqual(attach("一般女子を全う", ["いっぱん", "じょし", "まつと"], [(0, 4), (5, 6)],
-                                "｜一般女子《いっぱんじょし》を｜全《まつと》う"), "｜一般女子《いっぱんじょし》を｜全《まつと》う")
+                                "｜一般女子《いっぱんじょし》を｜全《まつと》う"), "｜一般《いっぱん》｜女子《じょし》を｜全《まつと》う")
         # an ordinary reading never costs a second look at the page
         self.assertEqual(ruby.attach("勉強だ", ["べんきょう"], lambda: "勉強だ", None, lambda: self.fail("looked")),
                          "｜勉強《べんきょう》だ")
+
+    def test_katakana_can_stand_over_a_latin_word(self) -> None:
+        self.assertEqual(ruby.attach("英VS仏", ["バーサス"], lambda: "英VS仏"), "英｜VS《バーサス》仏")
+
+    def test_all_the_readings_are_weighed_together(self) -> None:
+        # one run of kanji, the second of which has no furigana: no chain of rules gets this right
+        text = "第一次世界大戦後"
+        self.assertEqual(ruby.attach(text, ["だい じ せかい たいせん ご"], lambda: text),
+                         "｜第《だい》一｜次世界《じせかい》｜大戦後《たいせんご》")
 
     def test_a_reading_listed_in_three_pieces_is_put_back_together(self) -> None:
         seen = "｜一般女子中学生《いつぱんじよしちゆうがくせい》として"
