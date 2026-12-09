@@ -129,6 +129,27 @@ class TestLoops(unittest.TestCase):
             self.assertFalse(gibberish(real), real)
 
 
+class TestSecondOpinion(unittest.TestCase):
+    def test_the_vlm_is_taken_only_where_the_reader_is_plainly_weak(self) -> None:
+        from mofu.core.local_ocr import effect_choice
+        # from 137 real effects: weak readings that the VLM fixes
+        for mine, theirs, kept in (("ッ", "ハハハ", "ハハハ"), ("あ", "からめ", "からめ"), ("ビク", "ビクッ", "ビクッ"), ("ど", "どー", "どー"),
+                                   ("RAPH", "緊急", "緊急"), ("HAM!!", "共コンロール", "共コンロール"), ("ッ", "", ""), ("", "ざわ", "ざわ")):
+            self.assertEqual(effect_choice(mine, theirs), kept, (mine, theirs))
+        # and large bold effects the VLM reads wrongly, which stay as the reader had them
+        for mine, theirs in (("ドドン", "ド34"), ("ドーン", "ドスン"), ("ギュンッ", "♡ギュ♡"), ("ドタベース", "ズンズンズン"),
+                             ("色のつけ方", "ヒのつけ方"), ("ごちゃ", "づちゃ"), ("ひ〜っ", "ひ˜っ")):
+            self.assertEqual(effect_choice(mine, theirs), mine, (mine, theirs))
+        self.assertEqual(effect_choice("ぼー...", "ぼー..."), "ぼー...")
+        self.assertEqual(effect_choice("ドドン", "ド" * 100), "ドドン")             # a looping VLM is ignored too
+        self.assertEqual(effect_choice("BANG", "BANG"), "BANG")                   # real Latin effects stay
+
+    def test_without_the_furigana_model_the_reader_works_alone(self) -> None:
+        ocr = LocalOcr()
+        ocr.furigana = False
+        self.assertEqual(ocr._vlm_text(Image.new("RGB", (10, 10), "white")), "")
+
+
 class TestAskingOnline(_Case):
     def test_it_exists_only_for_the_developer_and_sends_only_the_box(self) -> None:
         self.api.open_paths([str(self.chapter)])
@@ -195,6 +216,7 @@ class TestSoundEffects(_Case):
 
     def test_a_wide_effect_is_read_from_its_own_box_without_the_art_around_it(self) -> None:
         ocr = LocalOcr()
+        ocr.furigana = False
         ocr._detect = lambda image: ([], [], [(20, 40, 180, 90, 0.8), (20, 100, 60, 190, 0.8)])
         sizes = []
         ocr._read_text = lambda crop: sizes.append(crop.size) or "ドン"
@@ -205,6 +227,7 @@ class TestSoundEffects(_Case):
 
     def test_two_letters_apart_become_one_effect_only_if_reading_them_together_agrees(self) -> None:
         ocr = LocalOcr()
+        ocr.furigana = False
         ocr._detect = lambda image: ([], [], [(10, 20, 60, 70, 0.8), (100, 20, 150, 70, 0.8)])
         page = Image.new("RGB", (200, 100), "white")
         for together, expected in (("ドン", [("ドン", (10, 20, 150, 70))]),

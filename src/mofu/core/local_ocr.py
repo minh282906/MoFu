@@ -86,6 +86,30 @@ def looped(text: str) -> bool:
     return False
 
 
+_MARKS = re.compile(r"[\s.…‥・]")
+
+
+def effect_choice(mine: str, theirs: str) -> str:
+    """Which of two readings of one sound effect to keep. mine is the reader's, theirs the manga VLM's. On 137
+    effects the two agreed on 61% and differed on the rest: the VLM was right on large, bold, stylised effects less
+    often than the reader (it takes the art behind them for letters: ド34, ドスン) and more often on small or odd
+    ones. So the reader stays unless it is plainly weak: nothing or one stray mark, Latin letters only where the VLM
+    sees Japanese, or the same letters with one or two cut off at the end."""
+    m, t = _MARKS.sub("", mine), _MARKS.sub("", theirs)
+    if not t or looped(theirs) or gibberish(theirs):
+        return "" if not t and len(m) <= 1 else mine              # the VLM sees no text and the reader a lone mark
+    if not m:
+        return theirs
+    if m == t:
+        return mine
+    japanese = re.compile(r"[぀-ヿ一-鿿]")
+    if len(m) <= 1 or (m.isascii() and not japanese.search(m) and japanese.search(t)):
+        return theirs
+    if t.startswith(m) and len(t) - len(m) <= 2:
+        return theirs
+    return mine
+
+
 def gibberish(text: str) -> bool:
     """A long run of Latin letters with hardly a space in it: what the reader invents when it cannot read small
     print (real English has gaps between its words)."""
@@ -465,6 +489,10 @@ class LocalOcr:
         self._furi_timer.start()
 
     def _start_furigana(self) -> None:
+        with self._read_lock:                  # the worker and the reader may both ask for it at the same moment
+            self._start_furigana_now()
+
+    def _start_furigana_now(self) -> None:
         if self._furi.running:
             return
         missing = self._furi.missing()
@@ -587,12 +615,28 @@ class LocalOcr:
             self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mofu-furigana")
         return self._pool
 
+    def _vlm_text(self, image: Image.Image) -> str:
+        """The manga VLM's reading of a crop, or "" when it is not running or fails: it is only ever a second opinion.
+        It writes … where the reader writes three dots."""
+        if not self.furigana:
+            return ""
+        try:
+            self._start_furigana()
+            text = self._furi.text(image)
+            self._furigana_used()
+        except Exception:
+            return ""
+        return text.replace("…", "...")
+
     def _read_checked(self, image: Image.Image) -> str:
-        """_read_text, except that a reading stuck in a loop is tried again at other sizes, and given up if it
-        loops still: nothing in it can be trusted."""
+        """_read_text, except that a reading stuck in a loop is tried again, by the VLM and then at other sizes, and
+        given up if it loops still: nothing in it can be trusted."""
         text = self._read_text(image)
         if not looped(text) and not gibberish(text):
             return text
+        other = self._vlm_text(image)
+        if other and not looped(other) and not gibberish(other):
+            return other
         for factor in (0.7, 1.4):
             again = self._read_text(image.resize((max(8, int(image.width * factor)), max(8, int(image.height * factor))),
                                                  Image.Resampling.LANCZOS))
@@ -728,7 +772,12 @@ class LocalOcr:
                 shown = image.copy()
                 for b in inside:
                     shown.paste((255, 255, 255), tuple(int(v) for v in b[:4]))
-            text = self._read_checked(shown.crop(crop))
+            picture = shown.crop(crop)
+            # the VLM is asked at once, on the furigana thread, while the reader reads this very crop
+            opinion = pool.submit(self._vlm_text, picture) if pool else None
+            text = self._read_checked(picture)
+            if opinion:
+                text = effect_choice(text, opinion.result())
             if wide and re.search(r"(.)\1", text):
                 bare = shown.crop(crop)
                 text = agreed(text, [self._read_text(bare.resize((max(1, bare.width // 2), bare.height))),

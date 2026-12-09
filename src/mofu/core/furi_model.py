@@ -116,19 +116,26 @@ class FuriganaModel:
         self.close()
         raise RuntimeError("Không khởi động được model furigana.")
 
-    def readings(self, crop: Image.Image) -> list[str]:
-        """The lines of small lettering the model sees in a crop holding one block of text."""
+    def ask(self, crop: Image.Image, prompt: str, max_tokens: int) -> str:
+        """The model's answer to a prompt about a picture: "OCR:" reads the main text, "OCR2:" the small print."""
         png = io.BytesIO()
         crop.convert("RGB").save(png, "PNG")
         url = "data:image/png;base64," + base64.b64encode(png.getvalue()).decode()
-        body = {"temperature": 0, "max_tokens": 200, "messages": [{"role": "user", "content": [
-            {"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": "OCR2:"}]}]}
+        body = {"temperature": 0, "max_tokens": max_tokens, "messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": prompt}]}]}
         request = urllib.request.Request(
             self._address + "/v1/chat/completions", json.dumps(body).encode(),
             {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"})
         with urllib.request.urlopen(request, timeout=ASK_SECONDS) as answer:
-            text = json.load(answer)["choices"][0]["message"]["content"]
-        return [line for line in text.splitlines() if line.strip()]
+            return json.load(answer)["choices"][0]["message"]["content"]
+
+    def readings(self, crop: Image.Image) -> list[str]:
+        """The lines of small lettering the model sees in a crop holding one block of text."""
+        return [line for line in self.ask(crop, "OCR2:", 200).splitlines() if line.strip()]
+
+    def text(self, crop: Image.Image) -> str:
+        """What the model reads as the main text of a crop, on one line."""
+        return "".join(self.ask(crop, "OCR:", 80).split("\n")).strip()
 
     def close(self) -> None:
         process, self._process = self._process, None
