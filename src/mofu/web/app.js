@@ -614,7 +614,7 @@ let draft = null, category = 'general', catching = null;
 // ---- the how-to dialog: the same frame as Settings, with the keys the user really has
 const kbd = name => pretty(keyOf(name)).split(/\s*\+\s*/).filter(Boolean).map(k => `<kbd>${esc(k)}</kbd>`).join('+') || '–';
 const caps = (...k) => k.map(x => `<kbd>${esc(x)}</kbd>`).join('+');
-const howStep = (n, title, ...paras) => `<div class="step"><span class="n">${n}</span><div><h5>${title}</h5>${paras.map(p => `<p>${p}</p>`).join('')}</div></div>`;
+const howStep = (n, title, ...paras) => `<div class="step"><span class="num">${n}</span><div><h5>${title}</h5>${paras.map(p => `<p>${p}</p>`).join('')}</div></div>`;
 const GUIDE = {
   vi: {
     start: () => `<h2>Bắt đầu nhanh</h2><p class="lead">Đọc một chương manga tiếng Nhật, kèm furigana, ngay trên máy bạn.</p>` +

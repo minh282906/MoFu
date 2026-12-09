@@ -173,7 +173,7 @@ body.marking main{cursor:crosshair}
 #howto h2{font:600 18px "Segoe UI",sans-serif;margin-bottom:4px}
 .step{display:grid;grid-template-columns:30px 1fr;gap:14px;padding:13px 0;border-bottom:1px solid var(--soft)}
 .step:last-child{border-bottom:0}
-.step .n{width:28px;height:28px;border-radius:50%;background:var(--sel);color:var(--sel-ink);display:grid;place-items:center;font:600 13px "Segoe UI",sans-serif}
+.step .num{width:28px;height:28px;border-radius:50%;background:var(--sel);color:var(--sel-ink);display:grid;place-items:center;font:600 13px/1 "Segoe UI",sans-serif;cursor:default;border:0;padding:0}
 .step h5{font:600 13px "Segoe UI",sans-serif;margin-bottom:3px}
 .step p{margin:0;color:var(--dim);line-height:1.6;white-space:normal}
 .step p + p{margin-top:2px}
