@@ -12,6 +12,7 @@ import io
 import json
 import secrets
 import socket
+import os
 import subprocess
 import sys
 import time
@@ -97,7 +98,8 @@ class FuriganaModel:
             port = probe.getsockname()[1]
         self._key = secrets.token_hex(16)                     # so that no web page in a browser can use it
         # flash attention is off: with it this model reads nonsense on the graphics card
-        where = ["--device", device, "-ngl", "99"] if device else ["--device", "none"]
+        # on the processor it would otherwise take every core, and a computer held at its limit for minutes may not cope
+        where = ["--device", device, "-ngl", "99"] if device else ["--device", "none", "-t", str(max(2, (os.cpu_count() or 4) // 2))]
         self._process = subprocess.Popen(
             [str(server), "-m", str(self.models / FOLDER / WEIGHTS), "--mmproj", str(self.models / FOLDER / PROJECTOR),
              "--jinja", "-c", "4096", "-np", "1", "--temp", "0", "-fa", "off", "--cache-ram", "0", "--host", "127.0.0.1",
