@@ -6,7 +6,7 @@ Read the text and the **furigana** of Japanese manga entirely on your own comput
 
 ![MoFu reading a chapter](docs/media/MoFu-demo-en.gif)
 
-Longer video: [docs/media/MoFu-demo-en.mp4](docs/media/MoFu-demo-en.mp4)
+Longer video: https://github.com/user-attachments/assets/7edc3c29-53a1-4877-9ca5-a0109be22022
 
 > **Status:** experimental release `0.1.0`, built in a few days and tested on a single machine (RTX 3070 Laptop). Not yet tried on other computers. See [Known limitations](#known-limitations) for what is still weak.
 
