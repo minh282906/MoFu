@@ -19,6 +19,8 @@ const TEXT = {
     boxes:'Ẩn / hiện khung chữ', furi:'Ẩn / hiện furigana', lang:'Switch to English', theme:'Đổi sáng / tối', full:'Toàn màn hình',
     split:'Kéo để đổi bề ngang, bấm đúp để về mặc định', row:'Kéo để đổi thứ tự, Del để xoá', home:'Về màn hình chính',
     pause:'Tạm dừng / chạy tiếp', stop:'Dừng',
+    elapsed:'Đã chạy', remaining:'Còn lại (ước tính)', speed:'Tốc độ', perMin: n => `${n} trang/phút`, failedPages:'Trang lỗi',
+    etaLine: m => `còn khoảng ${m < 60 ? m + ' phút' : Math.floor(m / 60) + ' giờ ' + (m % 60) + ' phút'}`, pauseBtn:'Tạm dừng', resumeBtn:'Tiếp tục', stopBtn:'Dừng',
     howto:'Hướng dẫn', howClose:'Đóng', howStart:'Bắt đầu nhanh', howEdit:'Chỉnh sửa', howKeys:'Phím tắt hay dùng',
     openFolder:'Mở thư mục chương', openImages:'Mở ảnh lẻ', keys:'Phím tắt', guide:'Hướng dẫn', recent:'Gần đây',
     drop:'Kéo thư mục chương hoặc ảnh vào đây', count: n => n + ' câu',
@@ -48,6 +50,8 @@ const TEXT = {
     boxes:'Show or hide text boxes', furi:'Show or hide furigana', lang:'Chuyển sang tiếng Việt', theme:'Light or dark', full:'Full screen',
     split:'Drag to resize, double-click to reset', row:'Drag to reorder, Del to delete', home:'Back to start',
     pause:'Pause or resume', stop:'Stop',
+    elapsed:'Elapsed', remaining:'Remaining (estimate)', speed:'Speed', perMin: n => `${n} pages/min`, failedPages:'Failed pages',
+    etaLine: m => `about ${m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min'} left`, pauseBtn:'Pause', resumeBtn:'Resume', stopBtn:'Stop',
     howto:'How to use', howClose:'Close', howStart:'Quick start', howEdit:'Editing', howKeys:'Everyday keys',
     openFolder:'Open chapter folder', openImages:'Open images', keys:'Keyboard shortcuts', guide:'How to use', recent:'Recent',
     drop:'Drop a chapter folder or images here', count: n => n + (n === 1 ? ' line' : ' lines'),
@@ -97,7 +101,7 @@ function words(){
   $$('button[data-tip], #split, #navsplit').forEach(b => b.setAttribute('aria-label', helpFor(b.dataset.tip)));
   $$('[data-t]').forEach(e => e.textContent = w[e.dataset.t]);
   $('#lang').textContent = lang.toUpperCase();
-  paintRecent(); paintStatus(); paintNotes();
+  paintRecent(); paintStatus(); paintNotes(); buildRun();
 }
 function paintStatus(){
   const w = t(), m = $('#model');
@@ -153,8 +157,8 @@ async function showPage(i, byBatch){
   $('#page').src = data.image;
   $('#pager').textContent = `${i+1} / ${chapter.labels.length}`;
   $$('#pages figure').forEach(f => f.toggleAttribute('aria-current', +f.dataset.i === i));
-  $(`#pages figure[data-i="${i}"]`)?.scrollIntoView({block:'nearest'});
-  view.scrollTo(0, 0); draw(); paint();
+  paintDone(); $(`#pages figure[data-i="${i}"]`)?.scrollIntoView({block:'nearest'});
+  view.scrollTo(0, 0); draw(); paint(); if (byBatch) restartScan();
   if (prefs.seeAll) lookAtAll();
 }
 async function lookAtAll(){
@@ -166,7 +170,7 @@ async function lookAtAll(){
 
 // ------------------------------------------------------------ lines and boxes
 function paintBoxes(){
-  sheet.replaceChildren($('#page'));
+  sheet.replaceChildren($('#page'), $('#scan'));
   const put = (box, cls, label, i) => {
     const [y1, x1, y2, x2] = box, b = document.createElement('div');
     b.className = 'box ' + cls; if (i !== undefined) b.dataset.i = i; b.innerHTML = `<b>${label}</b>`;
@@ -181,8 +185,8 @@ function paintBoxes(){
 const label = i => lines[i].sfx ? 'S' + (i - lines.findIndex(l => l.sfx) + 1) : i + 1;
 const rowOf = i => list.querySelector(`li[data-i="${i}"]`);
 function paint(){
-  const row = (line, i) => `<li data-i="${i}" class="${line.sfx ? 'sfx' : ''}"><span class="n" draggable="true" tabindex="0" data-tip="row">${label(i)}</span>
-    <div class="t" lang="ja" contenteditable="plaintext-only" spellcheck="false">${ruby(line.s)}</div></li>`;
+  const row = (line, i) => `<li data-i="${i}" class="${line.sfx ? 'sfx' : ''}"><span class="n" draggable="${!quiet()}" tabindex="0" data-tip="row">${label(i)}</span>
+    <div class="t" lang="ja" contenteditable="${quiet() ? 'false' : 'plaintext-only'}" spellcheck="false">${ruby(line.s)}</div></li>`;
   const first = lines.findIndex(l => l.sfx), talk = first < 0 ? lines.length : first;
   let html = lines.slice(0, talk).map(row).join('');
   if (first >= 0) html += `<li class="sfxhead"><button aria-expanded="${!!prefs.sfx_open}"><span class="i">${prefs.sfx_open ? '\uE70D' : '\uE76C'}</span>SFX <small>${lines.length - first}</small></button></li>`
@@ -263,6 +267,7 @@ list.addEventListener('paste', e => {                     // whatever is pasted 
   e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain').replace(/\s*[\r\n]+\s*/g, ''));
 });
 list.addEventListener('keydown', e => {
+  if (quiet()) return;
   const li = e.target.closest('li[data-i]'); if (!li || e.ctrlKey || e.altKey || e.isComposing) return;
   const i = +li.dataset.i;
   if (!e.target.matches('.t')){if (e.key === 'Delete'){e.preventDefault(); removeLine(i); rowOf(current)?.querySelector('.n')?.focus()} return}
@@ -449,14 +454,13 @@ async function resetPage(){
 async function readChapter(){
   if (!chapter || batch) return;
   await flush();
-  batch = {paused:false, from:index};
+  batch = newBatch(index);
   let total = await api.start_batch(false);
   if (!total){
     if (await ask(t().allReadTitle, t().allRead, [[t().cancel, false], [t().again, true]])) total = await api.start_batch(true);
   }
   if (!total){batch = null; return}
-  lock();
-  $('#progress').hidden = false; $('#pfill').style.width = '0';
+  $('#pfill').style.width = '0'; batch.total = total; startTimer(); lock();
   $('#pause .i').textContent = '';
 }
 
@@ -477,26 +481,82 @@ async function save(saveAs){
   if (result.saved) toast(t().saved(result.saved));
 }
 
+// ------------------------------------------------------------ reading a whole chapter: the page is scanned, the mark is the progress
+const quiet = () => !!batch && !batch.paused;
+const newBatch = from => ({paused:false, from, total:0, finished:0, sec:0, failed:[], latest:null, timer:0});
+const clock = s => {s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60, two = n => String(n).padStart(2, '0');
+  return h ? `${h}:${two(m)}:${two(r)}` : `${m}:${two(r)}`};
+function startTimer(){if (batch && !batch.timer) batch.timer = setInterval(() => {if (!batch) return; if (!batch.paused) batch.sec++; paintRun()}, 1000)}
+const RING = 2 * Math.PI * 122;
+// the Home screen's mark, copied: with an arc on top of its ring when it shows progress
+function markSvg(progress){
+  const svg = $('#mark svg').cloneNode(true); svg.setAttribute('class', 'mk' + (progress ? ' ring' : ''));
+  if (progress){
+    const arc = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    arc.setAttribute('class', 'arc'); arc.setAttribute('cx', 128); arc.setAttribute('cy', 128); arc.setAttribute('r', 122);
+    arc.style.strokeDasharray = `0 ${RING}`; svg.insertBefore(arc, svg.children[1]);
+  }
+  return svg.outerHTML;
+}
+function buildRun(){
+  const w = t();
+  $('#runcard').innerHTML = `
+    <div class="count"><b id="rNow">0</b> / <span id="rTotal">0</span></div><div class="eta" id="rEta"></div>
+    <dl><div><dt>${w.elapsed}</dt><dd id="rElapsed">0:00</dd></div><div><dt>${w.remaining}</dt><dd id="rRemain">–</dd></div><div><dt>${w.speed}</dt><dd id="rSpeed">–</dd></div></dl>
+    <p id="rFailed" hidden></p>
+    <div class="runbtns"><button data-run="pause"><span class="i">&#xE769;</span>${w.pauseBtn}</button><button data-run="stop"><span class="i">&#xE71A;</span>${w.stopBtn}</button></div>`;
+  $('#sleeper').innerHTML = markSvg(true);
+  paintRun();
+}
+function paintRun(){
+  const b = batch, w = t(); if (!b || !$('#rNow')) return;
+  const frac = b.total ? Math.min(1, b.finished / b.total) : 0, per = b.finished && b.sec ? b.sec / b.finished : 0;
+  $('#sleeper .arc').style.strokeDasharray = `${RING * frac} ${RING}`;
+  $('#rNow').textContent = b.total ? Math.min(b.finished + 1, b.total) : 0; $('#rTotal').textContent = b.total;
+  $('#rEta').textContent = per ? w.etaLine(Math.max(1, Math.round((b.total - b.finished) * per / 60))) : '';
+  $('#rElapsed').textContent = clock(b.sec);
+  $('#rRemain').textContent = per ? '≈ ' + clock((b.total - b.finished) * per) : '–';
+  $('#rSpeed').textContent = per ? w.perMin(String(Math.round(600 / per) / 10).replace('.', lang === 'vi' ? ',' : '.')) : '–';
+  const f = $('#rFailed'); f.hidden = !b.failed.length; f.textContent = b.failed.length ? `${w.failedPages}: ${b.failed.map(i => i + 1).join(', ')}` : '';
+}
+const paintDone = () => $$('#pages figure').forEach(f => f.classList.toggle('read', chapter?.counts[+f.dataset.i] != null));
+// a new page: the scan starts again from its top
+function restartScan(){const s = $('#scan'); s.style.animation = 'none'; void s.offsetWidth; s.style.animation = ''}
+function togglePause(){
+  if (!batch) return;
+  batch.paused = !batch.paused;
+  api.pause_batch(batch.paused); lock();
+  $('#pause .i').textContent = batch.paused ? '' : '';
+  if (batch.paused) $('#ptext').textContent = t().paused;
+  else if (batch.latest !== null) showPage(batch.latest, true);
+}
+$('#runcard').addEventListener('click', e => {const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.run === 'pause') togglePause(); else if (b.dataset.run === 'stop') api.stop_batch()});
+
 // ------------------------------------------------------------ messages from Python
 const app = {on(event, data){
   if (event === 'model'){model = data; paintStatus()}
   else if (event === 'opened') openChapter(data);
   else if (event === 'progress'){
-    $('#progress').hidden = false; batch = batch || {paused:false}; lock();
+    $('#progress').hidden = false; batch = batch || newBatch(undefined); startTimer(); batch.total = data.total; lock();
     $('#ptext').textContent = t().progress(data.index + 1, data.done + 1, data.total);
     $('#pfill').style.width = (data.done / data.total * 100) + '%';
-    if (!data.done && !list.contains(document.activeElement)) showPage(data.index, true);
+    if (data.index !== index || !list.contains(document.activeElement)) showPage(data.index, true);      // the page being read is the one on screen
   } else if (event === 'page'){
     if (!chapter) return;
     chapter.counts[data.index] = data.lines.length;
+    if (batch){batch.finished++; batch.latest = data.index; paintRun(); paintDone()}
     // the view stays on the page just read until the next one is ready; never pull text from under typing
     if (list.contains(document.activeElement)) return;
     if (data.index === index){lines = data.lines; unread = false; current = -1; paint()}
-    else if (batch && !batch.paused) showPage(data.index, true);
-  } else if (event === 'failed') toast(t().pageFailed(data.index + 1) + ' ' + data.error);
+    else if (quiet()) showPage(data.index, true);
+  } else if (event === 'failed'){
+    if (batch){batch.finished++; batch.failed.push(data.index); paintRun()}
+    toast(t().pageFailed(data.index + 1) + ' ' + data.error);
+  }
   else if (event === 'finished'){
     const from = batch?.from;
-    batch = null; $('#progress').hidden = true; lock();
+    clearInterval(batch?.timer); batch = null; $('#progress').hidden = true; lock();
     if (!data.stopped && from !== undefined) showPage(from);
     if (!document.hasFocus()) api.beep();
     toast(data.stopped ? t().stopped : data.failed.length ? data.failed.map(i => t().pageFailed(i + 1)).join(' ') : t().done);
@@ -510,13 +570,16 @@ const turnNav = () => {body.classList.add('sliding'); const hidden = body.classL
 body.addEventListener('transitionend', e => {if (e.target === body) body.classList.remove('sliding')});
 const press = (selector, fn) => $(selector).onclick = fn;
 // while pages are being read the view follows them: nothing that moves or reads may be used
-const LOCKED = ['open', 'openImages', 'prev', 'next', 'pages', 'ocr', 'reread', 'reset', 'region', 'askAI'];
+const LOCKED = ['open', 'openImages', 'prev', 'next', 'pages', 'ocr', 'reread', 'reset', 'region', 'askAI', 'undo', 'redo', 'up', 'down', 'remove', 'add'];
 function lock(){
-  const on = !!batch && !batch.paused;
-  body.classList.toggle('locked', on);
+  const on = quiet();
+  body.classList.toggle('locked', on); body.classList.toggle('reading', on);
   LOCKED.forEach(name => $$(`header [data-tip="${name}"]`).forEach(b => b.disabled = on));
   $('#pager').classList.toggle('off', on);
   if (on) marking(false);
+  $('#progress').hidden = !batch || on;
+  paintRun(); paintDone();
+  if (!on){const arc = $('#sleeper .arc'); if (arc) arc.style.strokeDasharray = `0 ${RING}`}
 }
 const opener = method => async () => {const opened = await api[method](); if (opened) openChapter(opened)};
 const flip = (button, fn) => {const on = button.getAttribute('aria-pressed') !== 'true'; button.setAttribute('aria-pressed', on); fn(on)};
@@ -781,8 +844,7 @@ press('#boxes', () => ACTIONS.find(a => a[1] === 'boxes')[3]());
 press('#furi', () => ACTIONS.find(a => a[1] === 'furi')[3]());
 press('#theme', () => ACTIONS.find(a => a[1] === 'theme')[3]());
 press('#lang', () => fade(() => setLang(lang === 'vi' ? 'en' : 'vi')));
-press('#pause', () => {batch.paused = !batch.paused; api.pause_batch(batch.paused); lock();
-  $('#pause .i').textContent = batch.paused ? '\uE768' : '\uE769'; if (batch.paused) $('#ptext').textContent = t().paused});
+press('#pause', togglePause);
 press('#stop', () => api.stop_batch());
 press('#keys', () => openSettings());
 press('#guide', openGuide);

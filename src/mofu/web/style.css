@@ -188,8 +188,46 @@ kbd{display:inline-block;min-width:22px;padding:0 6px;margin:0 1px;border:1px so
 /* ---- while reading the chapter ---- */
 header button:disabled{opacity:.3;pointer-events:none}
 #pager.off{opacity:.3;pointer-events:none}
-body.locked #pages{opacity:.55}
 body.locked #pages figure{cursor:default}
+body.locked #pages figure:not(.read){opacity:.45}
+body.locked #pages figure.read figcaption::after{content:' \2713';color:var(--accent)}
+/* ---- reading a whole chapter: the page in the middle is scanned, the logo ring on the right is the progress ---- */
+aside{position:relative;background:var(--field)}
+#runcard{display:none;flex-direction:column;align-items:center;padding:calc(34px + min(210px, 62%) + 10px) 24px 0;overflow-y:auto;min-height:0;flex:1;position:relative;z-index:1}
+body.reading #runcard{display:flex}
+body.reading #list,body.reading .box{display:none}
+#list{position:relative;z-index:1;background:none;animation:rise .35s ease-out}
+@keyframes rise{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){#list{animation:none}}
+/* the mark, from the Home screen: base ring, an arc that is the progress, 漫振 with もふ above */
+.mk circle:first-child{fill:var(--field);stroke:var(--accent);transition:stroke .7s ease}
+.mk g[stroke="#f7f3f9"]{stroke:var(--ink)}.mk g[stroke="#ff7d9c"]{stroke:var(--accent)}
+body.reading .ring circle:first-child{stroke:var(--soft)}
+.ring .arc{fill:none;stroke:var(--accent);stroke-width:11;stroke-linecap:round;transform:rotate(-90deg);transform-origin:128px 128px;transition:stroke-dasharray .6s ease}
+@media(prefers-reduced-motion:reduce){.ring .arc{transition:none}}
+#runcard .count{margin-top:12px;font-size:28px;line-height:1.4;font-variant-numeric:tabular-nums;color:var(--dim)}
+#runcard .count b{color:var(--ink);font-weight:600}
+#runcard .eta{color:var(--dim);margin-top:2px}
+#runcard dl{align-self:stretch;margin-top:22px}
+#runcard dl div{display:flex;justify-content:space-between;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--soft)}
+#runcard dt{color:var(--dim)}#runcard dd{font-weight:600;font-variant-numeric:tabular-nums}
+#runcard #rFailed{align-self:stretch;margin-top:12px;color:var(--accent);font-weight:600}
+#runcard .runbtns{align-self:stretch;display:flex;gap:6px;margin-top:auto;padding:14px 0 18px;border-top:1px solid var(--soft)}
+#runcard .runbtns button{height:30px;padding:0 12px;border:1px solid var(--soft);border-radius:3px;background:none;display:inline-flex;align-items:center;gap:7px}
+#runcard .runbtns button:hover{background:var(--hover)}#runcard .runbtns .i{font-size:13px}
+/* one mark, always in the same place: asleep (faint, a plain ring) behind the results, awake (a progress ring) while a chapter is read */
+#sleeper{position:absolute;top:34px;left:50%;width:min(210px,62%);aspect-ratio:1;transform:translateX(-50%);pointer-events:none;z-index:0;opacity:.1;transition:opacity .7s ease}
+body.reading #sleeper{opacity:1}
+#sleeper .mk{width:100%;height:100%;display:block}
+@media(prefers-reduced-motion:reduce){#sleeper,.mk circle:first-child{transition:none}}
+/* the scan line: runs down the page being read, and scales with the zoom because it lives in the sheet */
+#sheet{overflow:hidden}
+#scan{display:none;position:absolute;left:0;right:0;top:0;height:8%;pointer-events:none;z-index:3;
+  background:linear-gradient(transparent,#ff7d9c40 65%,#ff7d9ca8);border-bottom:2px solid var(--accent);animation:scan 3.4s cubic-bezier(.4,0,.2,1) infinite}
+body.reading #scan{display:block}
+@keyframes scan{0%{transform:translateY(-100%)}100%{transform:translateY(1250%)}}
+@media(prefers-reduced-motion:reduce){#scan{animation:none;top:0;opacity:.7}}
+
 /* ---- sound effects: their own colour, listed after the dialogue ---- */
 .box{z-index:1}
 .box.sfx{border-color:#2f86d6;z-index:0}          /* a big effect must not cover the speech inside it */
