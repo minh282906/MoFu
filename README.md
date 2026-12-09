@@ -1,255 +1,281 @@
 # MoFu (漫振)
 
-Đọc chữ và **furigana** của manga tiếng Nhật ngay trên máy: không tài khoản, không API key, không gửi ảnh đi đâu. Mở một thư mục chương, bấm đọc, nhận từng câu thoại theo đúng thứ tự kèm furigana đúng chỗ (`漢字《かんじ》`), SFX ở mục riêng, rồi chỉnh tay ngay trên danh sách và xuất ra `.txt`.
+**English** · [Tiếng Việt](README.vi.md)
 
-![MoFu đọc một chương](docs/media/MoFu-demo.gif)
+Read the text and the **furigana** of Japanese manga entirely on your own computer: no account, no API key, nothing is sent anywhere. Open a chapter folder, press read, and get every line of dialogue in reading order with its furigana attached to the right characters (`漢字《かんじ》`), sound effects in their own section, then fix mistakes by hand in the list and export to `.txt`.
 
-Video đầy đủ hơn: [docs/media/MoFu-demo.mp4](docs/media/MoFu-demo.mp4)
+![MoFu reading a chapter](docs/media/MoFu-demo.gif)
 
-> **Trạng thái:** bản thử nghiệm `0.1.0`, làm trong vài ngày, đã chạy tốt trên một máy (RTX 3070 Laptop). Chưa thử trên máy khác. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
+Longer video: [docs/media/MoFu-demo.mp4](docs/media/MoFu-demo.mp4)
 
-## Mục lục
+> **Status:** experimental release `0.1.0`, built in a few days and tested on a single machine (RTX 3070 Laptop). Not yet tried on other computers. See [Known limitations](#known-limitations) for what is still weak.
 
-- [Vì sao có dự án này](#vì-sao-có-dự-án-này)
-- [Tính năng](#tính-năng)
-- [Cài đặt](#cài-đặt)
-- [Cách dùng](#cách-dùng)
-- [Tốc độ](#tốc-độ) · [Độ chính xác](#độ-chính-xác) · [Hạn chế](#hạn-chế-đã-biết)
-- [Công nghệ](#công-nghệ) · [Cách hoạt động](#cách-hoạt-động)
-- [Các thử nghiệm](#các-thử-nghiệm-và-vì-sao-chọn-như-hiện-tại)
-- [Chạy từ mã nguồn](#chạy-từ-mã-nguồn) · [Cấu trúc thư mục](#cấu-trúc-thư-mục)
-- [Giấy phép](#giấy-phép-và-ghi-công)
+## Contents
 
-## Vì sao có dự án này
+- [Why this exists](#why-this-exists)
+- [Features](#features)
+- [Install](#install) · [Usage](#usage)
+- [Speed](#speed) · [Accuracy](#accuracy) · [Known limitations](#known-limitations)
+- [Technology](#technology) · [How it works](#how-it-works)
+- [Experiments](#experiments-and-why-things-are-the-way-they-are) · [Existing models, their limits, and an invitation](#existing-models-their-limits-and-an-invitation)
+- [Run from source](#run-from-source) · [Project layout](#project-layout) · [License](#license-and-credits)
 
-Dự án bắt đầu từ [ObyG](https://github.com/HunderBlade/ObyG), một app OCR manga hàng loạt dùng Gemini API. Bản đó đọc tốt nhưng cần API key, có giới hạn lượt gọi (gói miễn phí 15 lượt/phút, 500 lượt/ngày), hay gặp lỗi 429/503 khi chạy nhiều luồng, và gửi ảnh cho Google.
+## Why this exists
 
-MoFu thử một hướng khác: **model chuyên biệt chạy trên máy** cho 90% công việc (dò khung chữ, đọc chữ, đọc furigana), không cần mạng. Mục tiêu theo thứ tự ưu tiên:
+MoFu started from [ObyG](https://github.com/HunderBlade/ObyG), a batch manga OCR app built on the Gemini API. It reads well, but it needs an API key, is bound by rate limits (the free tier allows 15 requests/minute and 500/day), often hits 429/503 errors when run with several threads, and sends your images to Google.
 
-1. **Khung chữ đúng:** một khung bao một khối chữ, không bao cả bóng thoại hay nét trang trí; thoại tách nhóm thì thành mục riêng.
-2. **Furigana đúng chỗ:** chỉ lấy furigana **thực sự được in**, gắn đúng vào chữ gốc.
-3. **Đủ nhanh và đủ nhẹ** để chạy trên máy cá nhân.
+MoFu tries another way: **specialised models running locally** for most of the work (find text, read text, read furigana), no network needed. Goals, in priority order:
 
-## Tính năng
+1. **Correct text boxes:** one box per block of text, not per balloon or decoration; dialogue split into groups becomes separate entries.
+2. **Correct furigana:** only the furigana that is *actually printed*, attached to the right characters.
+3. **Fast and light enough** for an ordinary computer.
 
-- Dò khung chữ tự động, đọc chữ chính tiếng Nhật (dọc là chính, có hỗ trợ ngang), **thứ tự đọc** theo bố cục khung tranh.
-- **Furigana** gắn vào từng chữ (hoặc cụm chữ) ngay trong dòng; hiển thị ruby trên giao diện; xuất kèm hoặc không kèm furigana.
-- **SFX** (tiếng động) tách riêng, khung màu xanh lá, bật/tắt khi xuất.
-- **Chỉnh tay như bảng tính:** một dòng ứng với một khung, sửa ngay tại dòng; tách câu, gộp câu, kéo đổi thứ tự, hoàn tác.
-- **Đọc thêm vùng bị sót:** giữ `Shift` và kéo chuột quanh vùng, app đọc và thêm vào cuối danh sách (không đụng các dòng cũ).
-- Đọc **cả chương** theo lô, có tạm dừng/dừng, báo bằng âm thanh khi xong.
-- Zoom đến 500%, ảnh thu nhỏ, lưới trang, giao diện sáng/tối, **tiếng Việt và tiếng Anh**, phím tắt đổi được.
-- **Hoàn toàn offline.** Dữ liệu (cài đặt, chương gần đây) ở `%LOCALAPPDATA%\MoFu`.
+## Features
 
-## Cài đặt
+- Automatic text-box detection, reading of the main Japanese text (vertical first, horizontal supported) and **reading order** that follows the panel layout.
+- **Furigana** attached to each character or word right in the line, shown as ruby in the UI, exported with or without furigana.
+- **Sound effects (SFX)** separated into their own section (green boxes), switchable on export.
+- **Spreadsheet-style editing:** one row per box, edited in place; split, merge, drag to reorder, undo.
+- **Read a missed region:** hold `Shift` and drag around it; MoFu reads it and appends the result without touching existing rows.
+- Read a **whole chapter** in one go, with pause/stop and a sound when it finishes.
+- Zoom up to 500%, thumbnails, page grid, light/dark theme, **English and Vietnamese UI**, remappable shortcuts.
+- **Fully offline.** Settings and recent chapters live in `%LOCALAPPDATA%\MoFu`.
 
-| | Tối thiểu | Khuyên dùng |
+## Install
+
+| | Minimum | Recommended |
 |---|---|---|
-| Hệ điều hành | Windows 10 hoặc 11, 64-bit | Windows 11 |
-| Ổ đĩa | 2 GB trống | |
-| Bộ nhớ (RAM + bộ nhớ ảo trống) | khoảng 2,5 GB khi chỉ đọc chữ; **khoảng 5,5 GB khi đọc cả furigana** | 8 GB trống trở lên |
-| Card đồ hoạ | không bắt buộc | NVIDIA/AMD rời, từ 4 GB VRAM |
+| OS | Windows 10 or 11, 64-bit | Windows 11 |
+| Disk | 2 GB free | |
+| Memory (RAM + free virtual memory) | about 2.5 GB for text only; **about 5.5 GB with furigana** | 8 GB free or more |
+| Graphics card | optional | NVIDIA/AMD discrete, 4 GB VRAM or more |
 
-**Cách 1 - file nén (không cần cài):** giải nén `MoFu-0.1.0-win64.zip` vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
+**Option 1, zip (no install):** extract `MoFu-0.1.0-win64.zip` somewhere (keep the `models` folder next to `MoFu.exe`) and run `MoFu.exe`.
 
-**Cách 2 - trình cài đặt:** chạy `MoFu-Setup-0.1.0.exe`. Không cần quyền quản trị.
+**Option 2, installer:** run `MoFu-Setup-0.1.0.exe`. No administrator rights needed.
 
-Hai file nằm ở mục **Releases** của repo (quá nặng để để trong git: khoảng 1,4 GB mỗi file, vì kèm model).
+Both files are on the repository's **Releases** page (they are far too big for git: about 1.4 GB each, because they include the models).
 
-Lần đầu mở, Windows có thể báo *"Windows protected your PC"* vì chương trình chưa được ký số: bấm **More info** rồi **Run anyway**. Mở xong đợi vài giây để nạp model; lần đọc furigana đầu tiên mất thêm khoảng 4 giây để nạp model furigana, model tự tắt sau 3 phút không dùng để trả lại bộ nhớ.
+On first launch Windows may say *"Windows protected your PC"* because the program is not code-signed: click **More info**, then **Run anyway**. Give it a few seconds to load the models. The first furigana read takes about 4 extra seconds to load the furigana model, which unloads itself after 3 idle minutes to give the memory back.
 
-| Gặp | Cách xử lý |
+| If you see | What to do |
 |---|---|
-| *Thiếu file model* | Thư mục `models` phải nằm **cạnh** `MoFu.exe`. Giải nén lại nguyên cả thư mục. |
-| *Máy chỉ còn ... GB bộ nhớ ảo* | Đóng bớt chương trình (trình duyệt nhiều tab ngốn nhiều nhất), tăng bộ nhớ ảo của Windows, hoặc tắt đọc furigana trong Cài đặt. |
-| Hiện hộp thoại báo lỗi DLL | Dùng đúng bản tải về (không chép lẻ file) rồi thử lại; nếu vẫn lỗi, mở một issue kèm ảnh chụp. |
-| Cửa sổ trắng | Hiếm: máy thiếu WebView2. Cài "Evergreen Runtime" tại <https://developer.microsoft.com/microsoft-edge/webview2/>. |
+| *Missing model file* | The `models` folder must sit **next to** `MoFu.exe`. Extract the whole folder again. |
+| *Only ... GB of virtual memory left* | Close other programs (browsers with many tabs use the most), increase Windows virtual memory, or turn furigana off in Settings. |
+| A DLL error dialog | Use the downloaded build as a whole (do not copy single files) and retry; if it persists, open an issue with a screenshot. |
+| A blank window | Rare: WebView2 is missing. Install the "Evergreen Runtime" from <https://developer.microsoft.com/microsoft-edge/webview2/>. |
 
-## Cách dùng
+## Usage
 
-1. **Mở chương:** `Ctrl+O` hoặc kéo thả thư mục/ảnh vào cửa sổ (`Ctrl+Shift+O` để mở ảnh lẻ).
-2. **Đọc:** `F5` đọc cả chương, `F6` đọc lại trang đang xem. Khi đang đọc cả chương, các nút chuyển trang bị khoá để tránh lẫn.
-3. **Đọc thêm một vùng:** `Shift` + kéo chuột quanh chữ bị sót, rồi `Enter` (hoặc nút *Đọc các khung đã chọn*). `Esc` bỏ các khung chờ.
-4. **Chỉnh tay:** bấm khung hoặc bấm dòng để sửa ngay tại chỗ (dòng đang sửa hiện cả `《》`). `Enter` tách câu; `Backspace` ở đầu dòng gộp với dòng trên; kéo cột số để đổi thứ tự; `Ctrl+Delete` xoá dòng; `Ctrl+Z` / `Ctrl+Y` hoàn tác / làm lại.
-5. **Furigana:** nút **ふり** (phím `R`) bật/tắt hiển thị.
-6. **Lưu:** `Ctrl+S` ghi `<tên thư mục>.txt` vào thư mục chương (app hỏi chữ thuần hay kèm furigana). Mở ảnh lẻ từ nhiều thư mục thì hỏi nơi lưu.
+1. **Open a chapter:** `Ctrl+O`, or drag a folder/images onto the window (`Ctrl+Shift+O` for loose images).
+2. **Read:** `F5` reads the whole chapter, `F6` re-reads the current page. While a chapter is being read, page navigation is locked.
+3. **Read an extra region:** `Shift` + drag around the missed text, then `Enter` (or the *Read selected boxes* button). `Esc` clears the pending boxes.
+4. **Edit:** click a box or a row to edit in place (the row being edited also shows the `《》` marks). `Enter` splits, `Backspace` at the start of a row merges with the row above, drag the number column to reorder, `Ctrl+Delete` removes a row, `Ctrl+Z` / `Ctrl+Y` undo/redo.
+5. **Furigana:** the **ふり** button (key `R`) toggles the display.
+6. **Save:** `Ctrl+S` writes `<folder name>.txt` into the chapter folder (it asks plain text or with furigana). Loose images from several folders ask where to save.
 
-Khác: `Ctrl+G` lưới trang, `Ctrl+←/→` chuyển trang, `Ctrl+lăn chuột` đổi cỡ chữ danh sách, `Ctrl+D` hiện/ẩn khung, `Ctrl+T` đổi sáng/tối, `F11` toàn màn hình, `Ctrl+,` Cài đặt.
+Also: `Ctrl+G` page grid, `Ctrl+←/→` change page, `Ctrl+wheel` list text size, `Ctrl+D` show/hide boxes, `Ctrl+T` light/dark, `F11` full screen, `Ctrl+,` Settings.
 
-Định dạng furigana trong file: `漢字《かんじ》`; khi cách đọc ứng với nhiều chữ liền nhau dùng `｜` đánh dấu đầu chữ gốc, ví dụ `｜今世《こんせ》のわたし`.
+Furigana format in the file: `漢字《かんじ》`; when one reading belongs to several consecutive characters, `｜` marks where the base text begins, e.g. `｜今世《こんせ》のわたし`.
 
-## Tốc độ
+## Speed
 
-Đo trên RTX 3070 Laptop (8 GB), model đã nạp sẵn:
+Measured on an RTX 3070 Laptop (8 GB), models already loaded:
 
-| Trường hợp | Tốc độ |
+| Case | Speed |
 |---|---|
-| Chương thử 18 trang, thoại bình thường | khoảng **3 giây/trang** |
-| Cả tập 200 trang, furigana dày (18 cặp/trang) | trung bình **6,3 giây/trang** (trung vị 5,1; trang nặng nhất 30,5), tổng **20,8 phút**, 0 lỗi |
-| Trang ít khối (≤ 6) / nhiều khối (≥ 15) | 2,7 giây / 10,2 giây |
-| **Không có card đồ hoạ** (chỉ CPU, đo 8 trang) | trung bình khoảng **34 giây/trang** |
+| 18-page test chapter, ordinary dialogue | about **3 s/page** |
+| A whole 200-page volume with heavy furigana (18 pairs/page) | **6.3 s/page** on average (median 5.1, worst page 30.5), **20.8 min** in total, 0 errors |
+| Pages with ≤ 6 / ≥ 15 text blocks | 2.7 s / 10.2 s |
+| **No graphics card** (CPU only, 8 pages) | about **34 s/page** on average |
 
-Gánh nặng chính là **đọc furigana**: trên trang đông chữ, phần ghép furigana chiếm tới 25 giây vì phải đọc hàng trăm dải chữ nhỏ (xem [thử nghiệm](#các-thử-nghiệm-và-vì-sao-chọn-như-hiện-tại)). Tắt furigana trong Cài đặt thì nhanh hơn nhiều (ước tính khoảng 4 giây/trang trên máy không card; số này suy từ lần đo trước, chưa đo riêng).
+The main cost is **reading furigana**: on text-heavy pages, the furigana matching step alone takes up to 25 s because it reads hundreds of tiny strips (see [experiments](#experiments-and-why-things-are-the-way-they-are)). With furigana turned off it is much faster (an estimated 4 s/page without a graphics card; that figure is inferred from an earlier measurement, not measured on its own).
 
-So với bản Gemini của ObyG v0.4.0 trên cùng chương (model `gemini-3.5-flash-lite`, mức suy nghĩ high): một luồng khoảng 400 giây cho 18 trang (nhiều lỗi 503); 4 luồng khoảng 194 giây và vẫn có 32 lỗi 429/503. MoFu khoảng 55 giây, không lỗi, nhưng cần máy đủ mạnh.
+For comparison, ObyG v0.4.0 on the same chapter (`gemini-3.5-flash-lite`, thinking level high): about 400 s for 18 pages on one thread (many 503 errors), about 194 s on 4 threads with 32 429/503 errors. MoFu takes about 55 s with no errors, but needs a capable machine.
 
-## Độ chính xác
+## Accuracy
 
-- **Khung chữ và chữ chính tiếng Nhật** (kể cả chữ viết tay) khá tốt trên nhiều bộ truyện; bóng thoại gần như không sót.
-- **Furigana:** trên chương thử 18 trang, đúng **129/134** cách đọc in sẵn (gắn sai 3). Trên 16 trang khác có furigana khó (cách đọc không theo chữ, chơi chữ): đúng 312/327, gắn sai 6.
+- **Text boxes and main Japanese text** (including handwriting) are good across many different series; speech balloons are almost never missed.
+- **Furigana:** on the 18-page test chapter, **129/134** printed readings are correct (3 wrongly attached). On 16 other pages with hard furigana (readings that differ from the characters, wordplay): 312/327 correct, 6 wrongly attached.
 
-  **Lưu ý trung thực:** hai bộ trên là bộ dùng để *chỉnh code*, nên không phải con số cho truyện hoàn toàn mới. Một bài thi mù trên 8 truyện lạ (71 furigana, người chấm độc lập) cho 65/71 (92%) ở thời điểm đó, về sau code được chỉnh thêm nên các bài đó cũng không còn "lạ" nữa. Với truyện mới nên coi là khoảng 9 phần 10.
-- Chỉ đọc cách đọc **thực sự được in**. App không đoán cách đọc cho chữ không có furigana.
+  **Honest caveat:** both sets were used to *tune the code*, so they are not figures for a brand-new series. A blind test on 8 unseen series (71 furigana, scored by an independent grader) gave 65/71 (92%) at that point; the code was tuned further afterwards, so those pages are no longer "unseen" either. For new series, expect roughly 9 in 10.
+- MoFu only reads furigana that is **actually printed**. It never guesses a reading for text that has none.
 
-## Hạn chế đã biết
+## Known limitations
 
-- **Chữ tiêu đề cỡ rất lớn, chữ cách điệu, chữ vỡ kính** (bìa, tựa chương): hay bị bỏ sót, vỡ thành mảnh hoặc đọc sai; thường không có furigana. Detector *có thấy* chữ lớn nhưng chấm độ tin cậy thấp nên bị loại.
-- **SFX cỡ lớn** đôi khi bị tách từng chữ; một số SFX nhỏ bị nhầm với nét vẽ (tim, mắt, số trang).
-- **Chữ nghiêng quá khoảng 30 độ** hoặc xoay hẳn: bộ đọc đọc sai (xem [thử nghiệm xoay](#chữ-nghiêng-và-xoay)).
-- **Ảnh scan nhỏ** (dưới khoảng 900 px ngang): furigana đọc kém; từ 1400 px trở lên tốt hơn rõ.
-- Chữ mờ dày trên màn hình/diễn đàn, nhiều bình luận chồng nhau: có thể gộp hoặc sai thứ tự.
-- Chỉ tiếng Nhật. Tiếng Anh/Việt không được tối ưu (đọc ra rác ở vài thử nghiệm).
-- Chưa thử trên máy khác, chưa thử trên máy yếu, chưa ký số.
+- **Very large, stylised or decorative titles and shattered-glass lettering** (covers, chapter title pages): often missed, broken into fragments or misread, and usually without furigana. The detectors *do* see big text, but score it with low confidence so it gets dropped.
+- **Large SFX** are sometimes split letter by letter; a few small SFX are mistaken for drawing (hearts, eyes, page numbers).
+- **Text tilted more than about 30 degrees** or rotated: the reader gets it wrong (see [rotation experiment](#rotated-and-tilted-text)).
+- **Small scans** (under roughly 900 px wide): furigana reads poorly; from 1400 px up it is clearly better.
+- Dense faint text on screens/forums and many overlapping comments can merge or come out in the wrong order.
+- Japanese only. English/Vietnamese text is not optimised (it came out as garbage in some tests).
+- Not tested on other machines, not tested on weak machines, not code-signed.
 
-## Công nghệ
+## Technology
 
-| Phần | Dùng gì |
+| Part | What |
 |---|---|
-| Giao diện | HTML/CSS/JS thuần trong cửa sổ [pywebview](https://pywebview.flowrl.com/) (dùng Microsoft WebView2 có sẵn trong Windows) |
-| Lõi | Python 3.11; `numpy`, `Pillow`, `OpenCV` (headless) cho xử lý ảnh |
-| Chạy model | `onnxruntime` (DirectML để chạy trên card đồ hoạ, CPU khi thiếu bộ nhớ) và `tokenizers` |
-| Dò khung chữ | YOLO manga-text-detector (xuất sang ONNX) + `ogkalu/comic-text-and-bubble-detector` (RT-DETR) |
-| Đọc chữ | `hayai-ocr` v2.7 bản ONNX int8 (chạy CPU) |
-| Furigana | PaddleOCR-VL 1.8 tinh chỉnh cho manga (`sorryhyun`), lượng tử hoá GGUF Q4_K_M, chạy bằng `llama-server` của llama.cpp trên Vulkan |
-| Bảng cách đọc chữ Hán | KANJIDIC2 (đã rút gọn thành `readings.js`, 126 KB) |
-| Đóng gói | PyInstaller (thư mục), Inno Setup (trình cài đặt) |
+| UI | Plain HTML/CSS/JS inside a [pywebview](https://pywebview.flowrl.com/) window (it uses the Microsoft WebView2 that Windows already ships) |
+| Core | Python 3.11; `numpy`, `Pillow`, `OpenCV` (headless) for image work |
+| Model runtime | `onnxruntime` (DirectML to run on a graphics card, CPU when memory is short) and `tokenizers` |
+| Text detection | YOLO manga-text-detector (exported to ONNX) + `ogkalu/comic-text-and-bubble-detector` (RT-DETR) |
+| Text reading | `hayai-ocr` v2.7, ONNX int8 export (runs on CPU) |
+| Furigana | PaddleOCR-VL 1.8 fine-tuned for manga (`sorryhyun`), GGUF Q4_K_M quantisation, served by llama.cpp's `llama-server` on Vulkan |
+| Kanji reading table | KANJIDIC2 (condensed into `readings.js`, 126 KB) |
+| Packaging | PyInstaller (folder build), Inno Setup (installer) |
 
-Tổng model cần cho app khoảng **1,47 GB**: detector 36 MB, ogkalu 168 MB, hayai int8 267 MB, model furigana 286 MB + projector 570 MB, llama.cpp khoảng 100 MB.
+Models needed in total: about **1.47 GB**: detector 36 MB, ogkalu 168 MB, hayai int8 267 MB, furigana model 286 MB + projector 570 MB, llama.cpp about 100 MB.
 
-## Cách hoạt động
+## How it works
 
 ```
-ảnh trang
+page image
   │
-  ├─ [1] DÒ KHUNG   YOLO (thoại + SFX) ∪ ogkalu (chữ ngoài bóng) ──► khung ứng viên
-  │        co khung sát mực · tách khối toàn chấm · gộp SFX chồng · lọc nét vẽ yếu
+  ├─ [1] DETECT    YOLO (dialogue + SFX) ∪ ogkalu (text outside balloons) ──► candidate boxes
+  │        shrink boxes to the ink · split dot-only blocks · merge overlapping SFX · drop weak drawing
   │
-  ├─ [2] BỐ CỤC     sắp thứ tự đọc (XY-cut theo khe giữa khung tranh)
+  ├─ [2] LAYOUT    reading order (XY-cut along the gutters between panels)
   │
-  ├─ [3] ĐỌC CHỮ    hayai-ocr đọc từng khối ─► chống vòng lặp/rác ─► (SFX: hỏi thêm model furigana)
+  ├─ [3] READ      hayai-ocr reads each block ─► loop/garbage guard ─► (SFX: ask the furigana model too)
   │
-  └─ [4] FURIGANA   model furigana liệt kê các cách đọc của khối (OCR2:)
-           ghép toàn cục các cách đọc lên chữ gốc (quy hoạch động + từ điển + vị trí chữ nhỏ)
+  └─ [4] FURIGANA  the furigana model lists a block's readings (OCR2:)
+           global alignment of the readings onto the base text (dynamic programming + dictionary + where tiny print stands)
 ```
 
-**Dò khung.** Hai detector chạy song song và được hợp lại: YOLO cho thoại và SFX, ogkalu bổ sung chữ ngoài bóng thoại (tiêu đề, tên tác giả, biển hiệu). Sau đó:
-- *Co khung sát mực* và nới lại theo vùng tiếp xúc, nhưng không cắt mất chữ thò ra hoặc furigana.
-- Tách khối chỉ gồm nhiều cột chấm (……) thành từng cột; gộp khung SFX chồng nhau; bỏ khung YOLO yếu trùm lên nhiều khung ogkalu rời; bỏ SFX chỉ đọc ra một chữ mà độ tin cậy thấp (thường là nét vẽ).
-- Khung SFX to bao một câu thoại thì giữ lại, che thoại trước khi đọc SFX.
+**Detection.** Two detectors run and their boxes are united: YOLO for dialogue and SFX, ogkalu to add text outside balloons (titles, author names, signs). Then:
+- *Shrink to the ink* and grow back by contact area, without cutting off overhanging characters or furigana.
+- Split blocks made only of several dot columns (……) into columns; merge overlapping SFX boxes; drop weak YOLO boxes that cover several separate ogkalu boxes; drop low-confidence SFX that read as a single letter (usually drawing).
+- A large SFX box that contains a line of dialogue is kept; the dialogue is blanked out before the SFX is read.
 
-**Furigana** là phần mất nhiều công nhất:
-1. Model furigana đọc cả khối và liệt kê các cách đọc nhỏ, nhưng **không nói chúng ứng với chữ nào**.
-2. Một lần **khớp toàn cục bằng quy hoạch động** đặt từng cách đọc lên các "nguyên tử" của chữ gốc (từng chữ Hán, từng từ Latin, chỗ furigana in lên kana). Điểm dựa vào từ điển KANJIDIC2 (cách đọc có hợp chữ không), vị trí chữ nhỏ trên trang, và katakana gloss (như `発掘《マイニング》`).
-3. Khi còn cách đọc chưa có chỗ, mới tìm các dải chữ nhỏ cạnh cột và **đọc từng dải bằng hayai** để xác định vị trí. Cách đọc nào không có bằng chứng (từ điển không biết **và** trang không có chữ nhỏ ở đó) bị bỏ vì thường là model bịa.
-4. Furigana hiển thị theo từng chữ Hán khi tách được bằng bảng KANJIDIC2; chỉ đổi cách hiển thị, văn bản lưu vẫn theo từ.
+**Furigana** took the most work:
+1. The furigana model reads the whole block and lists its small readings, but **does not say which characters they belong to**.
+2. One **global dynamic-programming alignment** places each reading on the "atoms" of the base text (each kanji, each Latin word, and spans where furigana sits over kana). It scores by the KANJIDIC2 dictionary (can this kanji be read that way), by where tiny print stands on the page, and by katakana glosses such as `発掘《マイニング》`.
+3. Only when a reading still has no place does it look for the small strips next to the column and **read each strip with hayai** to find the position. A reading with no evidence (unknown to the dictionary *and* no small print on the page there) is dropped, since it is usually the model making things up.
+4. In the UI furigana is shown per kanji where KANJIDIC2 allows splitting; this only changes the display, the saved text stays per word.
 
-**Bộ nhớ và phần cứng.** App tự chọn card đồ hoạ hay CPU cho detector theo bộ nhớ ảo còn trống; kiểm tra thử (`probe`) trước khi dùng. Bộ đọc hayai luôn chạy CPU (nửa số luồng, để máy không bị giữ ở mức tối đa). Model furigana là tiến trình riêng, được gắn vào Job Object của Windows nên tự tắt khi app tắt (kể cả khi bị kill).
+**Memory and hardware.** The app picks a graphics card or the CPU for the detectors from the free virtual memory, and probes it before relying on it. The hayai reader always runs on the CPU (half the threads, so the machine is not pinned at its limit). The furigana model is a separate process attached to a Windows Job Object, so it dies with the app even if the app is killed.
 
-**Chống rác.** Bộ giải mã đôi khi lặp vô hạn (`アアアアア…`, `ミミミミ…`) hoặc nhả chuỗi Latin dài vô nghĩa: các khối này bị phát hiện, đọc lại ở cỡ khác, vẫn hỏng thì bỏ.
+**Garbage guard.** The decoder sometimes loops forever (`アアアアア…`, `ミミミミ…`) or emits long meaningless Latin strings. Those blocks are detected, re-read at another scale, and dropped if still broken.
 
-## Các thử nghiệm và vì sao chọn như hiện tại
+## Experiments and why things are the way they are
 
-Phần lớn thời gian làm dự án là thử và đo. Ghi lại ở đây cả cái dùng được lẫn cái bị loại, để khỏi thử lại. (Bộ trang test là manga có bản quyền nên không đưa vào repo.)
+Most of the time on this project went into trying and measuring. The record below keeps what worked and what was rejected, so nobody repeats it. (The test pages are copyrighted manga and are not in the repository, apart from a few frames in the demo video.)
 
-### Dò khung
+### Detection
 
-Đo trên 18 trang với 122 khung chuẩn dựng tay:
+Measured on 18 pages with 122 hand-drawn reference boxes:
 
-| Cấu hình | Khung đúng | Khung thừa |
+| Setup | Correct boxes | Extra boxes |
 |---|---|---|
-| YOLO cỡ 1536, co khung sát mực | 108-112 | 2-4 |
-| ogkalu cỡ 640 + co khung | 106 | 9 |
-| YOLO + ogkalu (**đang dùng**) | 112-115 | 2-7 |
+| YOLO at 1536, shrink to ink | 108-112 | 2-4 |
+| ogkalu at 640 + shrink | 106 | 9 |
+| YOLO + ogkalu (**current**) | 112-115 | 2-7 |
 | comic-text-detector | 71 | - |
 
-- **Co khung sát mực là cải tiến lớn nhất.** Một luật "nét vẽ to = rác" từng làm hỏng 5 trang, nên từ đó mọi luật khung đều phải chạy lại cả bộ trang và xem ảnh.
-- **ogkalu bản int8** (11 MB) nhanh hơn 0,5 giây/trang nhưng mất 3/126 khung (2 chữ nhỏ thật) so với bản đầy đủ: giữ bản đầy đủ vì khung là ưu tiên số 1.
-- **AnimeText** (YOLO + AnimeText-m cỡ 640) bắt được biển thư viện mà YOLO bỏ sót và nhẹ hơn, nhưng mất tên tác giả và một SFX, lại thêm khung số trang: **chưa đổi**.
-- **Mask của comic-text-detector** thấy được vài chữ lớn viền mờ, nhưng khi dùng để vớt thêm thì 36 ứng viên hầu hết là tay/tóc/tai và tốn thêm 1,3 GB bộ nhớ: bỏ.
-- Thử nhiều cỡ ảnh (640/960), cắt ảnh làm 4: không cải thiện khung thoại.
+- **Shrinking boxes to the ink was the largest single improvement.** A rule "big stroke = drawing" once broke 5 pages, so every box rule is now re-run over the whole page set and checked by eye.
+- **ogkalu int8** (11 MB) is 0.5 s/page faster but loses 3/126 boxes (2 real small texts) compared with the full model: the full model stays, because boxes come first.
+- **AnimeText** (YOLO + AnimeText-m at 640) finds a library sign that YOLO misses and is lighter, but loses an author name and one SFX and adds page-number boxes: **not adopted yet**.
+- **comic-text-detector's mask** sees some large faint lettering, but using it to rescue more text produced 36 candidates that were mostly hands/hair/ears and cost 1.3 GB more memory: dropped.
+- Different image scales (640/960) and tiling into 4 crops did not improve dialogue boxes.
 
-### Đọc chữ
+### Reading
 
-| Bộ đọc | Kết quả |
+| Reader | Result |
 |---|---|
-| **hayai-ocr int8** (đang dùng) | chữ rất tốt; trên đáp án furigana 108/134 khi đọc dải |
-| hayai fp16 | 111/134 nhưng chậm gấp 3 và tốn RAM hơn nhiều: không đáng |
-| manga-ocr 2025 (ONNX) | 96/134: loại |
-| PaddleOCR-VL manga đọc từng dải | 113/134, chậm gấp 4 |
+| **hayai-ocr int8** (current) | very good text; 108/134 furigana when reading strips |
+| hayai fp16 | 111/134 but 3x slower and far more RAM: not worth it |
+| manga-ocr 2025 (ONNX) | 96/134: rejected |
+| PaddleOCR-VL manga, strip by strip | 113/134, 4x slower |
 
-PaddleOCR-VL đọc **chữ cỡ lớn** vùng khoanh tay rất tốt (9/9 cụm trên một bìa màu trong khi hayai hỏng), và trên thoại ch10 giống hayai 95%, nhưng cần chọn khung tự động cho chữ lớn và đường CPU vẫn cần hayai, nên chưa thay.
+PaddleOCR-VL reads **large lettering** in a hand-drawn region very well (9/9 phrases on a colour cover where hayai fails) and matches hayai on 95% of normal dialogue, but it needs automatic region selection for big text and the CPU path still needs hayai, so it has not replaced it.
 
-**SFX có "ý kiến thứ hai":** model furigana (VLM) cũng đọc SFX; nếu bộ đọc cho kết quả rỗng/một chữ/toàn Latin, hoặc thiếu 1-2 chữ cuối thì dùng của VLM. Trên 137 SFX/97 trang, 14 khối đổi, 7 sửa rõ rệt (`ッ→ハハハ`, `ビク→ビクッ`, `RAPH→緊急`), 0 làm hỏng; tốn thêm 1,5-6% thời gian.
+**A second opinion for SFX:** the furigana model (a VLM) also reads SFX; if the reader returns empty / one character / all Latin, or misses its last 1-2 characters, the VLM's answer is used. On 137 SFX over 97 pages 14 blocks changed, 7 clearly fixed (`ッ→ハハハ`, `ビク→ビクッ`, `RAPH→緊急`), 0 broken; it costs 1.5-6% more time.
 
-### Furigana (đo trên 134 cách đọc của chương thử)
+### Furigana (measured on 134 readings of the test chapter)
 
-| Phiên bản | Đúng | Sai |
+| Version | Correct | Wrong |
 |---|---|---|
-| Đọc dải bằng hayai, gắn theo vị trí | 82 | 19 |
-| + gắn theo cột | 108 | 11 |
-| + model furigana liệt kê cả khối (`OCR2:`) + ghép | 120 | 7 |
-| + ghép nhiều mảnh, chia theo độ dài cụm | 123-129 | 5 |
-| + khớp toàn cục (quy hoạch động) + từ điển (**hiện tại**) | **129** | **3** |
+| Read strips with hayai, attach by position | 82 | 19 |
+| + attach per column | 108 | 11 |
+| + furigana model lists the whole block (`OCR2:`) + matching | 120 | 7 |
+| + multi-piece matching, split by span length | 123-129 | 5 |
+| + global dynamic-programming alignment + dictionary (**current**) | **129** | **3** |
 
-Thi mù 8 truyện lạ (71 furigana): MoFu 65/71, MoFu **không** có model furigana 43/71, ObyG Gemini 66/71. Trên 16 trang furigana khó: MoFu 312/327 (sai 6), Gemini 290/327 (sai 33).
+Blind test on 8 unseen series (71 furigana): MoFu 65/71, MoFu **without** the furigana model 43/71, ObyG with Gemini 66/71. On the 16 hard pages: MoFu 312/327 (6 wrong), Gemini 290/327 (33 wrong).
 
-Những thử nghiệm furigana khác:
-- **Cho model furigana đọc luôn các dải** (GPU, nhanh gấp 3, gần như không dùng CPU): đúng bằng nhau (312/327) nhưng gắn sai 11 thay vì 6, nên **giữ hayai**.
-- **Gộp nhiều dải vào một lượt đọc** và **lưu kết quả đọc để khỏi đọc trùng**: không nhanh hơn, gộp lượt còn làm đổi kết quả ở 20 khối: bỏ. Mỗi lượt đọc dải tốn cố định khoảng 0,26 giây trên CPU.
-- **Bỏ hẳn bước đọc dải**: nhanh hơn nhưng trên 60 trang mới, 8 khối kém đi và chỉ 2 khối tốt lên. Cách "chỉ đọc dải khi còn cách đọc chưa có chỗ" giữ được cả hai (380/381 khối giống bản đầy đủ).
-- Trên 36 trang đông chữ: bước đọc dải chỉ chạy ở 16% khối; trong 32 khối kết quả khác nhau, khoảng 22 khối có đọc dải thêm furigana **đúng**, khoảng 5 khối thêm rác.
-- **Luật lọc cách đọc dài hơn hẳn chữ gốc**: bắt 29 cách đọc nhưng phần lớn là đúng (`緋《かすり》`, `発掘《マイニング》`), rác thật không tách được bằng độ dài: không thêm.
-- **Chỉ ép sửa chữ bằng luật** (`ぺ→べ`) bị từ chối ngay từ đầu: thay bằng đọc lại 5 kiểu rồi lấy đa số; luật chỉ được *bỏ rác*, không được viết lại cách đọc.
-- Thử một model "furigana OCR" khác (LFM2-VL): không dùng được.
-- Furigana trên **scan nhỏ** (700-850 px ngang) tệ và phóng to 2-3 lần cũng không cứu được.
+Other furigana experiments:
+- **Let the furigana model read the strips too** (GPU, 3x faster, almost no CPU): same number right (312/327) but 11 wrong instead of 6, so **hayai stays**.
+- **Batch several strips in one read** and **cache repeated reads**: no faster, and batching changed the result in 20 blocks: dropped. One strip read costs a fixed ~0.26 s on CPU.
+- **Skip strip reading altogether:** faster, but on 60 new pages 8 blocks got worse and only 2 got better. "Only read strips when a reading still has no place" keeps both (380/381 blocks identical to the full version).
+- On 36 text-heavy pages strip reading runs on only 16% of blocks; of the 32 blocks where the output differs, about 22 gain **correct** furigana from it and about 5 gain junk.
+- **A rule dropping readings much longer than the base text** catches 29 readings, most of them correct (`緋《かすり》`, `発掘《マイニング》`); real junk can't be told apart by length: not added.
+- **Forcing text corrections by rule** (`ぺ→べ`) was rejected from the start: replaced by re-reading five ways and taking the majority; rules may only *drop junk*, never rewrite a reading.
+- Another "furigana OCR" model (LFM2-VL): unusable.
+- Furigana on **small scans** (700-850 px wide) is poor and enlarging 2-3x does not rescue it.
 
-### Chữ nghiêng và xoay
+### Rotated and tilted text
 
-Một bộ ảnh tổng hợp (font OFL, có script tạo trong quá trình thử) cho thấy hayai đọc **đúng 100% khi nghiêng đến 30 độ, 27% ở 45 độ, 0% ở 60/90/180/270 độ**; phối cảnh bị nghiêng 50%. Detector vẫn thấy khung ở mọi góc nhưng app không chỉnh hướng.
-- Dùng mask của comic-text-detector + xoay thẳng + đọc lại: đọc đúng 想像力, リズム, 曲想..., nhưng sau lọc chỉ đạt khoảng 50% độ chính xác và lợi chừng 2-3 từ trên 11 trang: **không đưa vào app**.
-- Tiền xử lý ảnh màu (xám, CLAHE, nhị phân thích nghi...) trên một bìa màu: không phép nào hơn rõ rệt; chúng bổ sung nhau nhưng `新連載`, `第1話` không phép nào đọc được.
+A synthetic image set (open fonts; generator and scorer in [`benchmarks/rotation`](benchmarks/rotation)) shows hayai reading **100% up to 30 degrees, 27% at 45, 0% at 60/90/180/270**; perspective-warped words score 50%. The detectors still find the boxes at any angle but the app does not correct orientation.
+- Using comic-text-detector's mask + straightening + re-reading read 想像力, リズム, 曲想 correctly, but after filtering only about 50% were right and it gained around 2-3 words over 11 pages: **not added**.
+- Image pre-processing on a colour cover (grey, CLAHE, adaptive threshold...): none was clearly better; they complement each other but `新連載` and `第1話` were unreadable under all of them.
 
-### Chữ cỡ lớn
+### Large lettering
 
-Detector thấy chữ lớn nhưng chấm thấp (`恋の物語` 0,35, `新連載` dưới 0,25) nên bị loại dưới ngưỡng 0,45. Thử hạ ngưỡng cho khung lớn trên 70 trang: chỉ vớt thêm 10 khung, một nửa là dòng danh mục/chú thích bản quyền, vài ô là chữ vẽ giả; `新連載` vẫn không có khung. Cho VLM đọc lại khối lớn: không đều (đúng ở `原作…構成`, sai ở `爆`, `AAAA`). Gốc là **khung**, không phải bộ đọc: muốn tốt hơn cần một detector riêng cho chữ lớn và một bộ trang có đáp án.
+Detectors do see big text, but score it low (`恋の物語` 0.35, `新連載` under 0.25), so it falls under the 0.45 threshold. Lowering the threshold for large boxes over 70 pages rescued only 10 boxes: half were index lines or copyright notes, some were fake drawn glyphs, and `新連載` still got no box. Asking the VLM to re-read big blocks was inconsistent (right on `原作…構成`, wrong on `爆` and `AAAA`). The root cause is the **boxes**, not the reader: doing better needs a dedicated detector for large lettering and a reference set to score it against.
 
-### Tốc độ
+### Speed
 
-- Đọc chữ và furigana **song song** (hai luồng): chương thử từ 64 giây xuống 54 giây.
-- Detector trên **GPU**: 0,22 giây/trang (CPU: 2,0; card tích hợp AMD: 0,52) với khung giống hệt.
-- Mặc định bộ đọc chạy CPU với bộ nhớ tối giản (tắt arena): app 1,1 GB thay 2,3 GB, chữ đọc ra giống hệt.
-- Giai đoạn trước: 6,6 giây/trang → 3,5 giây/trang nhờ chỉ đọc dải khi cần; thêm song song → 3,0 giây/trang.
+- Reading text and furigana **in parallel** (two threads): the test chapter went from 64 s to 54 s.
+- Detectors on the **GPU**: 0.22 s/page (CPU 2.0; integrated AMD 0.52) with identical boxes.
+- The reader defaults to CPU with a minimal memory profile (arena off): the app takes 1.1 GB instead of 2.3 GB with identical output.
+- Earlier history: 6.6 s/page → 3.5 s/page by reading strips only when needed; parallel reading → 3.0 s/page.
 
-## Chạy từ mã nguồn
+## Existing models, their limits, and an invitation
 
-Cần Python 3.11 và [uv](https://docs.astral.sh/uv/).
+**There is not a single model in this project that I trained.** I do not have the hardware, the labelled data or the budget to train models, so all the "intelligence" is public models from GitHub and Hugging Face made by other people. What MoFu adds is **glue**: geometry, rules, and the algorithms that stitch several models' outputs together.
+
+Each model does one job, and code decides the rest:
+
+| Job | Model | What MoFu's code adds |
+|---|---|---|
+| Find text boxes | YOLO manga-text-detector + ogkalu RT-DETR | unite the two box sets, shrink to the ink, split dot columns, merge overlapping SFX, drop drawing, choose graphics card or CPU |
+| Read text | hayai-ocr | reading order from the panel layout, split/merge dialogue by column spacing, guard against loops and garbage |
+| List furigana | PaddleOCR-VL fine-tuned for manga | **align** each reading onto the right base text (the model returns a bare string, not which characters it sits beside) |
+| Second opinion on SFX | the same PaddleOCR-VL | a rule to choose between the two readings (it only overrides the reader when the reader is clearly wrong) |
+
+Where the models are still **limited**, as seen while combining them:
+
+- **Detectors** (YOLO, RT-DETR): good on dialogue and small SFX; **very large / stylised / title lettering** gets low confidence or comes out in fragments. They cannot tell kinds of text apart (dialogue, SFX, title, text in the artwork, margin notes, text not to be translated), which MoFu has to guess with rules.
+- **Text reader** (hayai): excellent on upright text but **falls off a cliff past 30 degrees**: 27% at 45, near 0% from 60, and when it cannot read it **does not refuse**, it emits unrelated Latin letters. It sometimes loops forever.
+- **Furigana model** (a 1.8 B-parameter VLM): reads a whole block well but **returns no positions**; read strip by strip it lacks context and is less accurate than the dedicated reader; it takes about 3 GB of memory and practically needs a GPU.
+- **Furigana in general:** no public model both reads furigana *and* attaches it to the base text. I had to write the alignment myself.
+
+**What I hope for:**
+
+- If there are **better models** (a detector for large and stylised lettering, a reader that tolerates rotation and perspective, a model that reads furigana together with its position or base text, a classifier for kinds of manga text), please open an issue or PR: MoFu is built to swap models one at a time, each sitting behind a small function in `src/mofu/core/`.
+- If you have the means to **train a more specialised model**, that is where I see the most value: (1) a detector/classifier for manga text including big and stylised lettering, (2) a reader robust to rotation and perspective, (3) a model that outputs *(base text, furigana)* pairs. I left a [synthetic rotation/perspective benchmark](benchmarks/rotation) (no manga pages, open fonts) and a [draft message to model authors](benchmarks/rotation/message_to_authors.md) so anyone can reproduce the numbers.
+- If you are the author of one of these models and think MoFu uses it wrongly, please say so: I am happy to fix it.
+
+## Run from source
+
+Python 3.11 and [uv](https://docs.astral.sh/uv/) are required.
 
 ```powershell
 uv sync
 uv run mofu
 ```
 
-Model **không** nằm trong git. Đặt vào thư mục `models/`:
+Models are **not** in git. Put them under `models/`:
 
-| File | Nguồn |
+| File | Source |
 |---|---|
-| `detector/manga-text.onnx` | `lordtrilink/manga-text-detector-v0` (YOLO), đã xuất sang ONNX (script xuất chưa nằm trong repo) |
+| `detector/manga-text.onnx` | `lordtrilink/manga-text-detector-v0` (YOLO), exported to ONNX with `tools/export_detector.py` |
 | `ogkalu/detector.onnx` (+ `config.json`, `preprocessor_config.json`) | `ogkalu/comic-text-and-bubble-detector` |
 | `hayai-onnx/` (`hayai_*_int8.onnx`, `tokenizer.json`, ...) | `JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx` |
-| `paddleocr-vl-manga/*-Q4_K_M.gguf` và `*-mmproj-Q8.gguf` | `rroke/PaddleOCR-VL-1.8-manga-ft-GGUF` (bản gốc `sorryhyun/paddleocr-vl-1.8-manga-ft`) |
-| `llama/` (`llama-server.exe` và các `.dll`) | llama.cpp, bản Windows Vulkan |
+| `paddleocr-vl-manga/*-Q4_K_M.gguf` and `*-mmproj-Q8.gguf` | `rroke/PaddleOCR-VL-1.8-manga-ft-GGUF` (original: `sorryhyun/paddleocr-vl-1.8-manga-ft`) |
+| `llama/` (`llama-server.exe` and its `.dll`s) | llama.cpp, Windows Vulkan build |
 
-Đóng gói:
+Package:
 
 ```powershell
 uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
@@ -257,35 +283,39 @@ uv run python installer/bundle_models.py
 uv run python installer/make_zip.py 0.1.0
 ```
 
-`bundle_models.py` chép đúng các model cần và thay bộ thư viện C++ cũ đi kèm Python 3.11 bằng bản mới của Windows (bản cũ làm `onnxruntime` sập). Trình cài đặt dùng [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.0 installer\MoFu.iss`.
+`bundle_models.py` copies exactly the models that are needed and replaces the old C++ runtime that ships with Python 3.11 with the newer one from Windows (the old one makes `onnxruntime` crash). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.0 installer\MoFu.iss`.
 
-Kiểm thử: `uv run python -m unittest tests.test_mofu`.
+Tests: `uv run python -m unittest tests.test_mofu`.
 
-## Cấu trúc thư mục
+## Project layout
 
 ```
 src/mofu/            MoFu
-  app.py               cửa sổ pywebview + Api cho trang web
+  app.py               pywebview window + the Api the web page calls
   core/
-    local_ocr.py       đường ống: dò khung → bố cục → đọc chữ → furigana
-    detectors.py       YOLO / ogkalu, co khung, tách cột chấm, gộp SFX
-    hayai_onnx.py      bộ đọc chữ (ONNX)
-    furi_model.py      model furigana qua llama-server
-    ruby.py            ghép furigana toàn cục
+    local_ocr.py       the pipeline: detect → layout → read → furigana
+    detectors.py       YOLO / ogkalu, box shrinking, dot-column splitting, SFX merging
+    hayai_onnx.py      the text reader (ONNX)
+    furi_model.py      the furigana model through llama-server
+    ruby.py            global furigana alignment
     panels.py, markup.py, images.py, library.py
   web/                 index.html, style.css, app.js, furigana.js, readings.js
-src/ObyG/            bản gốc dùng Gemini API (giữ nguyên)
-installer/           spec, script đóng gói, trình cài đặt
+src/ObyG/            the original Gemini-API app (kept as is)
+installer/           spec, packaging scripts, installer
+tools/               export_detector.py (YOLO .pt -> ONNX)
+benchmarks/rotation/ synthetic rotated/perspective text benchmark
 tests/
-docs/                README gốc của ObyG, video demo
+docs/                the original ObyG README, demo video
 ```
 
-## Giấy phép và ghi công
+## License and credits
 
-Mã nguồn theo giấy phép trong `LICENSE`. **Model có giấy phép riêng**:
+The source code is under the license in `LICENSE`. **The models have their own licenses:**
 
-- Detector YOLO (`lordtrilink`): **CC BY-NC-SA 4.0**, chỉ dùng phi thương mại, nên MoFu cũng chỉ dùng phi thương mại.
-- `hayai-ocr`, `ogkalu/comic-text-and-bubble-detector`, PaddleOCR-VL manga fine-tune của `sorryhyun`: Apache-2.0. llama.cpp: MIT.
-- Bảng cách đọc chữ Hán lấy từ KANJIDIC2 (CC BY-SA 4.0).
+- The YOLO detector (`lordtrilink`): **CC BY-NC-SA 4.0**, non-commercial use only, so MoFu is non-commercial as a whole.
+- `hayai-ocr`, `ogkalu/comic-text-and-bubble-detector` and the PaddleOCR-VL manga fine-tune by `sorryhyun`: Apache-2.0. llama.cpp: MIT.
+- The kanji reading table comes from KANJIDIC2 (CC BY-SA 4.0).
 
-Cảm ơn các tác giả những model trên và tác giả ObyG: MoFu chỉ ghép chúng lại và thêm phần gắn furigana, bố cục và giao diện. README cũ của ObyG ở `docs/ObyG-README.md`.
+Thanks to the authors of those models and of ObyG: MoFu only combines them and adds the furigana alignment, the layout logic and the interface. The original ObyG README is at `docs/ObyG-README.md`.
+
+The demo video contains frames from a commercially published manga, shown only to demonstrate the software; the rights belong to their owners.

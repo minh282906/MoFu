@@ -1,0 +1,3302 @@
+{
+ "notosans_魔法少女_turn0.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notosans_魔法少女_turn10.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notosans_魔法少女_turn20.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notosans_魔法少女_turn30.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notosans_魔法少女_turn45.png": {
+  "want": "魔法少女",
+  "got": "あ",
+  "exact": false
+ },
+ "notosans_魔法少女_turn60.png": {
+  "want": "魔法少女",
+  "got": "HAAHAH",
+  "exact": false
+ },
+ "notosans_魔法少女_turn90.png": {
+  "want": "魔法少女",
+  "got": "AHEA",
+  "exact": false
+ },
+ "notosans_魔法少女_turn180.png": {
+  "want": "魔法少女",
+  "got": "Art",
+  "exact": false
+ },
+ "notosans_魔法少女_turn270.png": {
+  "want": "魔法少女",
+  "got": "ド",
+  "exact": false
+ },
+ "notosans_魔法少女_tone0.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notosans_魔法少女_tone20.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notosans_魔法少女_tone45.png": {
+  "want": "魔法少女",
+  "got": "あ",
+  "exact": false
+ },
+ "notosans_魔法少女_persp_top12.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notosans_魔法少女_persp_top22.png": {
+  "want": "魔法少女",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_魔法少女_persp_bottom12.png": {
+  "want": "魔法少女",
+  "got": "麻鬼法少女",
+  "exact": false
+ },
+ "notosans_魔法少女_persp_bottom22.png": {
+  "want": "魔法少女",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_魔法少女_persp_left12.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notosans_魔法少女_persp_left22.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notosans_魔法少女_persp_right12.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notosans_魔法少女_persp_right22.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notosans_魔法少女_persp_turn15.png": {
+  "want": "魔法少女",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_魔法少女_persp_turn30.png": {
+  "want": "魔法少女",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_緩急_turn0.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_turn10.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_turn20.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_turn30.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_turn45.png": {
+  "want": "緩急",
+  "got": "あ",
+  "exact": false
+ },
+ "notosans_緩急_turn60.png": {
+  "want": "緩急",
+  "got": "※",
+  "exact": false
+ },
+ "notosans_緩急_turn90.png": {
+  "want": "緩急",
+  "got": "沙嚓",
+  "exact": false
+ },
+ "notosans_緩急_turn180.png": {
+  "want": "緩急",
+  "got": "翼鬱",
+  "exact": false
+ },
+ "notosans_緩急_turn270.png": {
+  "want": "緩急",
+  "got": "紫",
+  "exact": false
+ },
+ "notosans_緩急_tone0.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_tone20.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_tone45.png": {
+  "want": "緩急",
+  "got": "\"",
+  "exact": false
+ },
+ "notosans_緩急_persp_top12.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_persp_top22.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_persp_bottom12.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_persp_bottom22.png": {
+  "want": "緩急",
+  "got": "短縁急",
+  "exact": false
+ },
+ "notosans_緩急_persp_left12.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_persp_left22.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_persp_right12.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_persp_right22.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_persp_turn15.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_緩急_persp_turn30.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notosans_想像力_turn0.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_turn10.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_turn20.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_turn30.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_turn45.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_turn60.png": {
+  "want": "想像力",
+  "got": "ナ",
+  "exact": false
+ },
+ "notosans_想像力_turn90.png": {
+  "want": "想像力",
+  "got": "ナナ",
+  "exact": false
+ },
+ "notosans_想像力_turn180.png": {
+  "want": "想像力",
+  "got": "4",
+  "exact": false
+ },
+ "notosans_想像力_turn270.png": {
+  "want": "想像力",
+  "got": "殿隊A",
+  "exact": false
+ },
+ "notosans_想像力_tone0.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_tone20.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_tone45.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_persp_top12.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_persp_top22.png": {
+  "want": "想像力",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_想像力_persp_bottom12.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_persp_bottom22.png": {
+  "want": "想像力",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_想像力_persp_left12.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_persp_left22.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_persp_right12.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_persp_right22.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_想像力_persp_turn15.png": {
+  "want": "想像力",
+  "got": "教像",
+  "exact": false
+ },
+ "notosans_想像力_persp_turn30.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notosans_世界観_turn0.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notosans_世界観_turn10.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notosans_世界観_turn20.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notosans_世界観_turn30.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notosans_世界観_turn45.png": {
+  "want": "世界観",
+  "got": "ま",
+  "exact": false
+ },
+ "notosans_世界観_turn60.png": {
+  "want": "世界観",
+  "got": "鱈※",
+  "exact": false
+ },
+ "notosans_世界観_turn90.png": {
+  "want": "世界観",
+  "got": "鱈雚達",
+  "exact": false
+ },
+ "notosans_世界観_turn180.png": {
+  "want": "世界観",
+  "got": "饅酱",
+  "exact": false
+ },
+ "notosans_世界観_turn270.png": {
+  "want": "世界観",
+  "got": "半畾最",
+  "exact": false
+ },
+ "notosans_世界観_tone0.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notosans_世界観_tone20.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notosans_世界観_tone45.png": {
+  "want": "世界観",
+  "got": "あ",
+  "exact": false
+ },
+ "notosans_世界観_persp_top12.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notosans_世界観_persp_top22.png": {
+  "want": "世界観",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_世界観_persp_bottom12.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notosans_世界観_persp_bottom22.png": {
+  "want": "世界観",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_世界観_persp_left12.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notosans_世界観_persp_left22.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notosans_世界観_persp_right12.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notosans_世界観_persp_right22.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notosans_世界観_persp_turn15.png": {
+  "want": "世界観",
+  "got": "世界",
+  "exact": false
+ },
+ "notosans_世界観_persp_turn30.png": {
+  "want": "世界観",
+  "got": "世界",
+  "exact": false
+ },
+ "notosans_感情の表現_turn0.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notosans_感情の表現_turn10.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notosans_感情の表現_turn20.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notosans_感情の表現_turn30.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notosans_感情の表現_turn45.png": {
+  "want": "感情の表現",
+  "got": "感謝なのの",
+  "exact": false
+ },
+ "notosans_感情の表現_turn60.png": {
+  "want": "感情の表現",
+  "got": "海井月球殿",
+  "exact": false
+ },
+ "notosans_感情の表現_turn90.png": {
+  "want": "感情の表現",
+  "got": "潔爱吱吱吱吱",
+  "exact": false
+ },
+ "notosans_感情の表現_turn180.png": {
+  "want": "感情の表現",
+  "got": "誰¥0鼻",
+  "exact": false
+ },
+ "notosans_感情の表現_turn270.png": {
+  "want": "感情の表現",
+  "got": "飕飕KH\"M.",
+  "exact": false
+ },
+ "notosans_感情の表現_tone0.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notosans_感情の表現_tone20.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notosans_感情の表現_tone45.png": {
+  "want": "感情の表現",
+  "got": "感謝の",
+  "exact": false
+ },
+ "notosans_感情の表現_persp_top12.png": {
+  "want": "感情の表現",
+  "got": "表の表温",
+  "exact": false
+ },
+ "notosans_感情の表現_persp_top22.png": {
+  "want": "感情の表現",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_感情の表現_persp_bottom12.png": {
+  "want": "感情の表現",
+  "got": "感",
+  "exact": false
+ },
+ "notosans_感情の表現_persp_bottom22.png": {
+  "want": "感情の表現",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_感情の表現_persp_left12.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notosans_感情の表現_persp_left22.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notosans_感情の表現_persp_right12.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notosans_感情の表現_persp_right22.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notosans_感情の表現_persp_turn15.png": {
+  "want": "感情の表現",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_感情の表現_persp_turn30.png": {
+  "want": "感情の表現",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_データベース_turn0.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notosans_データベース_turn10.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notosans_データベース_turn20.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notosans_データベース_turn30.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notosans_データベース_turn45.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notosans_データベース_turn60.png": {
+  "want": "データベース",
+  "got": "イイイイイ゙イ゙ーイ゙ー",
+  "exact": false
+ },
+ "notosans_データベース_turn90.png": {
+  "want": "データベース",
+  "got": "スース",
+  "exact": false
+ },
+ "notosans_データベース_turn180.png": {
+  "want": "データベース",
+  "got": "とーッッ",
+  "exact": false
+ },
+ "notosans_データベース_turn270.png": {
+  "want": "データベース",
+  "got": "“トード””仆",
+  "exact": false
+ },
+ "notosans_データベース_tone0.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notosans_データベース_tone20.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notosans_データベース_tone45.png": {
+  "want": "データベース",
+  "got": "ズータブース",
+  "exact": false
+ },
+ "notosans_データベース_persp_top12.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_データベース_persp_top22.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_データベース_persp_bottom12.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_データベース_persp_bottom22.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_データベース_persp_left12.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notosans_データベース_persp_left22.png": {
+  "want": "データベース",
+  "got": "イ゙ータベース",
+  "exact": false
+ },
+ "notosans_データベース_persp_right12.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notosans_データベース_persp_right22.png": {
+  "want": "データベース",
+  "got": "\\データベース",
+  "exact": false
+ },
+ "notosans_データベース_persp_turn15.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_データベース_persp_turn30.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_ありがとう_turn0.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notosans_ありがとう_turn10.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notosans_ありがとう_turn20.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notosans_ありがとう_turn30.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notosans_ありがとう_turn45.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notosans_ありがとう_turn60.png": {
+  "want": "ありがとう",
+  "got": "ゴ",
+  "exact": false
+ },
+ "notosans_ありがとう_turn90.png": {
+  "want": "ありがとう",
+  "got": "い゙くおづけ",
+  "exact": false
+ },
+ "notosans_ありがとう_turn180.png": {
+  "want": "ありがとう",
+  "got": "CANAHEA",
+  "exact": false
+ },
+ "notosans_ありがとう_turn270.png": {
+  "want": "ありがとう",
+  "got": "#(*Art)\"",
+  "exact": false
+ },
+ "notosans_ありがとう_tone0.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notosans_ありがとう_tone20.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notosans_ありがとう_tone45.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notosans_ありがとう_persp_top12.png": {
+  "want": "ありがとう",
+  "got": "あ゙と",
+  "exact": false
+ },
+ "notosans_ありがとう_persp_top22.png": {
+  "want": "ありがとう",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_ありがとう_persp_bottom12.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notosans_ありがとう_persp_bottom22.png": {
+  "want": "ありがとう",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_ありがとう_persp_left12.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notosans_ありがとう_persp_left22.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notosans_ありがとう_persp_right12.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notosans_ありがとう_persp_right22.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notosans_ありがとう_persp_turn15.png": {
+  "want": "ありがとう",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_ありがとう_persp_turn30.png": {
+  "want": "ありがとう",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_本当に大丈夫_turn0.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notosans_本当に大丈夫_turn10.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notosans_本当に大丈夫_turn20.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notosans_本当に大丈夫_turn30.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notosans_本当に大丈夫_turn45.png": {
+  "want": "本当に大丈夫",
+  "got": "オ",
+  "exact": false
+ },
+ "notosans_本当に大丈夫_turn60.png": {
+  "want": "本当に大丈夫",
+  "got": "#オオ・☆",
+  "exact": false
+ },
+ "notosans_本当に大丈夫_turn90.png": {
+  "want": "本当に大丈夫",
+  "got": "#4AFFHAH",
+  "exact": false
+ },
+ "notosans_本当に大丈夫_turn180.png": {
+  "want": "本当に大丈夫",
+  "got": "¥4:¥3岁岁",
+  "exact": false
+ },
+ "notosans_本当に大丈夫_turn270.png": {
+  "want": "本当に大丈夫",
+  "got": "*HIIIIKA★",
+  "exact": false
+ },
+ "notosans_本当に大丈夫_tone0.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notosans_本当に大丈夫_tone20.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notosans_本当に大丈夫_tone45.png": {
+  "want": "本当に大丈夫",
+  "got": "オ",
+  "exact": false
+ },
+ "notosans_本当に大丈夫_persp_top12.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_本当に大丈夫_persp_top22.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_本当に大丈夫_persp_bottom12.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_本当に大丈夫_persp_bottom22.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_本当に大丈夫_persp_left12.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notosans_本当に大丈夫_persp_left22.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notosans_本当に大丈夫_persp_right12.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notosans_本当に大丈夫_persp_right22.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notosans_本当に大丈夫_persp_turn15.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_本当に大丈夫_persp_turn30.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_音も心も_turn0.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notosans_音も心も_turn10.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notosans_音も心も_turn20.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notosans_音も心も_turn30.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notosans_音も心も_turn45.png": {
+  "want": "音も心も",
+  "got": "EEEEEE",
+  "exact": false
+ },
+ "notosans_音も心も_turn60.png": {
+  "want": "音も心も",
+  "got": "ぜっ",
+  "exact": false
+ },
+ "notosans_音も心も_turn90.png": {
+  "want": "音も心も",
+  "got": "どお゙",
+  "exact": false
+ },
+ "notosans_音も心も_turn180.png": {
+  "want": "音も心も",
+  "got": "Briff鼻",
+  "exact": false
+ },
+ "notosans_音も心も_turn270.png": {
+  "want": "音も心も",
+  "got": "温#(,)A.",
+  "exact": false
+ },
+ "notosans_音も心も_tone0.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notosans_音も心も_tone20.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notosans_音も心も_tone45.png": {
+  "want": "音も心も",
+  "got": "EEEEEE",
+  "exact": false
+ },
+ "notosans_音も心も_persp_top12.png": {
+  "want": "音も心も",
+  "got": "音も心もも",
+  "exact": false
+ },
+ "notosans_音も心も_persp_top22.png": {
+  "want": "音も心も",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_音も心も_persp_bottom12.png": {
+  "want": "音も心も",
+  "got": "立目も心も",
+  "exact": false
+ },
+ "notosans_音も心も_persp_bottom22.png": {
+  "want": "音も心も",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_音も心も_persp_left12.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notosans_音も心も_persp_left22.png": {
+  "want": "音も心も",
+  "got": "脅も心も",
+  "exact": false
+ },
+ "notosans_音も心も_persp_right12.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notosans_音も心も_persp_right22.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notosans_音も心も_persp_turn15.png": {
+  "want": "音も心も",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_音も心も_persp_turn30.png": {
+  "want": "音も心も",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_新連載_turn0.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notosans_新連載_turn10.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notosans_新連載_turn20.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notosans_新連載_turn30.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notosans_新連載_turn45.png": {
+  "want": "新連載",
+  "got": "あ",
+  "exact": false
+ },
+ "notosans_新連載_turn60.png": {
+  "want": "新連載",
+  "got": "轟轟",
+  "exact": false
+ },
+ "notosans_新連載_turn90.png": {
+  "want": "新連載",
+  "got": "轰隆轰",
+  "exact": false
+ },
+ "notosans_新連載_turn180.png": {
+  "want": "新連載",
+  "got": "爆弾",
+  "exact": false
+ },
+ "notosans_新連載_turn270.png": {
+  "want": "新連載",
+  "got": "爆ん",
+  "exact": false
+ },
+ "notosans_新連載_tone0.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notosans_新連載_tone20.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notosans_新連載_tone45.png": {
+  "want": "新連載",
+  "got": "あ",
+  "exact": false
+ },
+ "notosans_新連載_persp_top12.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notosans_新連載_persp_top22.png": {
+  "want": "新連載",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_新連載_persp_bottom12.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notosans_新連載_persp_bottom22.png": {
+  "want": "新連載",
+  "got": "...",
+  "exact": false
+ },
+ "notosans_新連載_persp_left12.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notosans_新連載_persp_left22.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notosans_新連載_persp_right12.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notosans_新連載_persp_right22.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notosans_新連載_persp_turn15.png": {
+  "want": "新連載",
+  "got": "新連載第1",
+  "exact": false
+ },
+ "notosans_新連載_persp_turn30.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notoserif_魔法少女_turn0.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notoserif_魔法少女_turn10.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notoserif_魔法少女_turn20.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notoserif_魔法少女_turn30.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notoserif_魔法少女_turn45.png": {
+  "want": "魔法少女",
+  "got": "魔術師",
+  "exact": false
+ },
+ "notoserif_魔法少女_turn60.png": {
+  "want": "魔法少女",
+  "got": "HAAHA",
+  "exact": false
+ },
+ "notoserif_魔法少女_turn90.png": {
+  "want": "魔法少女",
+  "got": "XIISHH",
+  "exact": false
+ },
+ "notoserif_魔法少女_turn180.png": {
+  "want": "魔法少女",
+  "got": "Arrr",
+  "exact": false
+ },
+ "notoserif_魔法少女_turn270.png": {
+  "want": "魔法少女",
+  "got": "HEEEAH",
+  "exact": false
+ },
+ "notoserif_魔法少女_tone0.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notoserif_魔法少女_tone20.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notoserif_魔法少女_tone45.png": {
+  "want": "魔法少女",
+  "got": "魔女神",
+  "exact": false
+ },
+ "notoserif_魔法少女_persp_top12.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notoserif_魔法少女_persp_top22.png": {
+  "want": "魔法少女",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_魔法少女_persp_bottom12.png": {
+  "want": "魔法少女",
+  "got": "麻鬼法少女",
+  "exact": false
+ },
+ "notoserif_魔法少女_persp_bottom22.png": {
+  "want": "魔法少女",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_魔法少女_persp_left12.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notoserif_魔法少女_persp_left22.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notoserif_魔法少女_persp_right12.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notoserif_魔法少女_persp_right22.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "notoserif_魔法少女_persp_turn15.png": {
+  "want": "魔法少女",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_魔法少女_persp_turn30.png": {
+  "want": "魔法少女",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_緩急_turn0.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_turn10.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_turn20.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_turn30.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_turn45.png": {
+  "want": "緩急",
+  "got": "あ",
+  "exact": false
+ },
+ "notoserif_緩急_turn60.png": {
+  "want": "緩急",
+  "got": "ッ",
+  "exact": false
+ },
+ "notoserif_緩急_turn90.png": {
+  "want": "緩急",
+  "got": "※敵",
+  "exact": false
+ },
+ "notoserif_緩急_turn180.png": {
+  "want": "緩急",
+  "got": "爆発",
+  "exact": false
+ },
+ "notoserif_緩急_turn270.png": {
+  "want": "緩急",
+  "got": "爆",
+  "exact": false
+ },
+ "notoserif_緩急_tone0.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_tone20.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_tone45.png": {
+  "want": "緩急",
+  "got": "あ",
+  "exact": false
+ },
+ "notoserif_緩急_persp_top12.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_persp_top22.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_persp_bottom12.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_persp_bottom22.png": {
+  "want": "緩急",
+  "got": "桜急",
+  "exact": false
+ },
+ "notoserif_緩急_persp_left12.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_persp_left22.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_persp_right12.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_persp_right22.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_persp_turn15.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_緩急_persp_turn30.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "notoserif_想像力_turn0.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_turn10.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_turn20.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_turn30.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_turn45.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_turn60.png": {
+  "want": "想像力",
+  "got": "カ",
+  "exact": false
+ },
+ "notoserif_想像力_turn90.png": {
+  "want": "想像力",
+  "got": "ナラ",
+  "exact": false
+ },
+ "notoserif_想像力_turn180.png": {
+  "want": "想像力",
+  "got": "F闘闘",
+  "exact": false
+ },
+ "notoserif_想像力_turn270.png": {
+  "want": "想像力",
+  "got": "製操",
+  "exact": false
+ },
+ "notoserif_想像力_tone0.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_tone20.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_tone45.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_persp_top12.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_persp_top22.png": {
+  "want": "想像力",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_想像力_persp_bottom12.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_persp_bottom22.png": {
+  "want": "想像力",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_想像力_persp_left12.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_persp_left22.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_persp_right12.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_persp_right22.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_persp_turn15.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_想像力_persp_turn30.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "notoserif_世界観_turn0.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notoserif_世界観_turn10.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notoserif_世界観_turn20.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notoserif_世界観_turn30.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notoserif_世界観_turn45.png": {
+  "want": "世界観",
+  "got": "世界様",
+  "exact": false
+ },
+ "notoserif_世界観_turn60.png": {
+  "want": "世界観",
+  "got": "鱈が席",
+  "exact": false
+ },
+ "notoserif_世界観_turn90.png": {
+  "want": "世界観",
+  "got": "轟轟",
+  "exact": false
+ },
+ "notoserif_世界観_turn180.png": {
+  "want": "世界観",
+  "got": "饅番",
+  "exact": false
+ },
+ "notoserif_世界観_turn270.png": {
+  "want": "世界観",
+  "got": "主1日(選)",
+  "exact": false
+ },
+ "notoserif_世界観_tone0.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notoserif_世界観_tone20.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notoserif_世界観_tone45.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notoserif_世界観_persp_top12.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notoserif_世界観_persp_top22.png": {
+  "want": "世界観",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_世界観_persp_bottom12.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notoserif_世界観_persp_bottom22.png": {
+  "want": "世界観",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_世界観_persp_left12.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notoserif_世界観_persp_left22.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notoserif_世界観_persp_right12.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notoserif_世界観_persp_right22.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "notoserif_世界観_persp_turn15.png": {
+  "want": "世界観",
+  "got": "世界福岡",
+  "exact": false
+ },
+ "notoserif_世界観_persp_turn30.png": {
+  "want": "世界観",
+  "got": "*",
+  "exact": false
+ },
+ "notoserif_感情の表現_turn0.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notoserif_感情の表現_turn10.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notoserif_感情の表現_turn20.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notoserif_感情の表現_turn30.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notoserif_感情の表現_turn45.png": {
+  "want": "感情の表現",
+  "got": "感謝の義理",
+  "exact": false
+ },
+ "notoserif_感情の表現_turn60.png": {
+  "want": "感情の表現",
+  "got": "ダダダダダダ",
+  "exact": false
+ },
+ "notoserif_感情の表現_turn90.png": {
+  "want": "感情の表現",
+  "got": "HEYHIO!?",
+  "exact": false
+ },
+ "notoserif_感情の表現_turn180.png": {
+  "want": "感情の表現",
+  "got": "醒来0髯",
+  "exact": false
+ },
+ "notoserif_感情の表現_turn270.png": {
+  "want": "感情の表現",
+  "got": "飕飕",
+  "exact": false
+ },
+ "notoserif_感情の表現_tone0.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notoserif_感情の表現_tone20.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notoserif_感情の表現_tone45.png": {
+  "want": "感情の表現",
+  "got": "感謝の声が",
+  "exact": false
+ },
+ "notoserif_感情の表現_persp_top12.png": {
+  "want": "感情の表現",
+  "got": "#の表☆",
+  "exact": false
+ },
+ "notoserif_感情の表現_persp_top22.png": {
+  "want": "感情の表現",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_感情の表現_persp_bottom12.png": {
+  "want": "感情の表現",
+  "got": "感いの",
+  "exact": false
+ },
+ "notoserif_感情の表現_persp_bottom22.png": {
+  "want": "感情の表現",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_感情の表現_persp_left12.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notoserif_感情の表現_persp_left22.png": {
+  "want": "感情の表現",
+  "got": "感情の表明",
+  "exact": false
+ },
+ "notoserif_感情の表現_persp_right12.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notoserif_感情の表現_persp_right22.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "notoserif_感情の表現_persp_turn15.png": {
+  "want": "感情の表現",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_感情の表現_persp_turn30.png": {
+  "want": "感情の表現",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_データベース_turn0.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notoserif_データベース_turn10.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notoserif_データベース_turn20.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notoserif_データベース_turn30.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notoserif_データベース_turn45.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notoserif_データベース_turn60.png": {
+  "want": "データベース",
+  "got": "ズーイ゙イ゙イ゙ー",
+  "exact": false
+ },
+ "notoserif_データベース_turn90.png": {
+  "want": "データベース",
+  "got": "X-A-HI-YI",
+  "exact": false
+ },
+ "notoserif_データベース_turn180.png": {
+  "want": "データベース",
+  "got": "とーんそーん",
+  "exact": false
+ },
+ "notoserif_データベース_turn270.png": {
+  "want": "データベース",
+  "got": "゙ドーイ゙くーべ",
+  "exact": false
+ },
+ "notoserif_データベース_tone0.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notoserif_データベース_tone20.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notoserif_データベース_tone45.png": {
+  "want": "データベース",
+  "got": "ブーチーイ゙ス",
+  "exact": false
+ },
+ "notoserif_データベース_persp_top12.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_データベース_persp_top22.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_データベース_persp_bottom12.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_データベース_persp_bottom22.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_データベース_persp_left12.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notoserif_データベース_persp_left22.png": {
+  "want": "データベース",
+  "got": "イ゙イ゙タベー",
+  "exact": false
+ },
+ "notoserif_データベース_persp_right12.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "notoserif_データベース_persp_right22.png": {
+  "want": "データベース",
+  "got": "ブータベー",
+  "exact": false
+ },
+ "notoserif_データベース_persp_turn15.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_データベース_persp_turn30.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_ありがとう_turn0.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notoserif_ありがとう_turn10.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notoserif_ありがとう_turn20.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notoserif_ありがとう_turn30.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notoserif_ありがとう_turn45.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notoserif_ありがとう_turn60.png": {
+  "want": "ありがとう",
+  "got": "ゴ",
+  "exact": false
+ },
+ "notoserif_ありがとう_turn90.png": {
+  "want": "ありがとう",
+  "got": "ゴ",
+  "exact": false
+ },
+ "notoserif_ありがとう_turn180.png": {
+  "want": "ありがとう",
+  "got": "GUUULE",
+  "exact": false
+ },
+ "notoserif_ありがとう_turn270.png": {
+  "want": "ありがとう",
+  "got": "HAHAHA",
+  "exact": false
+ },
+ "notoserif_ありがとう_tone0.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notoserif_ありがとう_tone20.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notoserif_ありがとう_tone45.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notoserif_ありがとう_persp_top12.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notoserif_ありがとう_persp_top22.png": {
+  "want": "ありがとう",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_ありがとう_persp_bottom12.png": {
+  "want": "ありがとう",
+  "got": "あ",
+  "exact": false
+ },
+ "notoserif_ありがとう_persp_bottom22.png": {
+  "want": "ありがとう",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_ありがとう_persp_left12.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notoserif_ありがとう_persp_left22.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notoserif_ありがとう_persp_right12.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notoserif_ありがとう_persp_right22.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "notoserif_ありがとう_persp_turn15.png": {
+  "want": "ありがとう",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_ありがとう_persp_turn30.png": {
+  "want": "ありがとう",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_本当に大丈夫_turn0.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notoserif_本当に大丈夫_turn10.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notoserif_本当に大丈夫_turn20.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notoserif_本当に大丈夫_turn30.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notoserif_本当に大丈夫_turn45.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に",
+  "exact": false
+ },
+ "notoserif_本当に大丈夫_turn60.png": {
+  "want": "本当に大丈夫",
+  "got": "オ",
+  "exact": false
+ },
+ "notoserif_本当に大丈夫_turn90.png": {
+  "want": "本当に大丈夫",
+  "got": "#",
+  "exact": false
+ },
+ "notoserif_本当に大丈夫_turn180.png": {
+  "want": "本当に大丈夫",
+  "got": "¥4:4♥",
+  "exact": false
+ },
+ "notoserif_本当に大丈夫_turn270.png": {
+  "want": "本当に大丈夫",
+  "got": "*Ameriki",
+  "exact": false
+ },
+ "notoserif_本当に大丈夫_tone0.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notoserif_本当に大丈夫_tone20.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notoserif_本当に大丈夫_tone45.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に",
+  "exact": false
+ },
+ "notoserif_本当に大丈夫_persp_top12.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_本当に大丈夫_persp_top22.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_本当に大丈夫_persp_bottom12.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_本当に大丈夫_persp_bottom22.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_本当に大丈夫_persp_left12.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notoserif_本当に大丈夫_persp_left22.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫!!",
+  "exact": false
+ },
+ "notoserif_本当に大丈夫_persp_right12.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notoserif_本当に大丈夫_persp_right22.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "notoserif_本当に大丈夫_persp_turn15.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_本当に大丈夫_persp_turn30.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_音も心も_turn0.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notoserif_音も心も_turn10.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notoserif_音も心も_turn20.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notoserif_音も心も_turn30.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notoserif_音も心も_turn45.png": {
+  "want": "音も心も",
+  "got": "BLEEEE",
+  "exact": false
+ },
+ "notoserif_音も心も_turn60.png": {
+  "want": "音も心も",
+  "got": "HEEEEE",
+  "exact": false
+ },
+ "notoserif_音も心も_turn90.png": {
+  "want": "音も心も",
+  "got": "E-E-E-El",
+  "exact": false
+ },
+ "notoserif_音も心も_turn180.png": {
+  "want": "音も心も",
+  "got": "BRMBA鼻",
+  "exact": false
+ },
+ "notoserif_音も心も_turn270.png": {
+  "want": "音も心も",
+  "got": "HIIMAHA",
+  "exact": false
+ },
+ "notoserif_音も心も_tone0.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notoserif_音も心も_tone20.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notoserif_音も心も_tone45.png": {
+  "want": "音も心も",
+  "got": "あ",
+  "exact": false
+ },
+ "notoserif_音も心も_persp_top12.png": {
+  "want": "音も心も",
+  "got": "音も心",
+  "exact": false
+ },
+ "notoserif_音も心も_persp_top22.png": {
+  "want": "音も心も",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_音も心も_persp_bottom12.png": {
+  "want": "音も心も",
+  "got": "立日も心も",
+  "exact": false
+ },
+ "notoserif_音も心も_persp_bottom22.png": {
+  "want": "音も心も",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_音も心も_persp_left12.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notoserif_音も心も_persp_left22.png": {
+  "want": "音も心も",
+  "got": "首も心も",
+  "exact": false
+ },
+ "notoserif_音も心も_persp_right12.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "notoserif_音も心も_persp_right22.png": {
+  "want": "音も心も",
+  "got": "首も心も",
+  "exact": false
+ },
+ "notoserif_音も心も_persp_turn15.png": {
+  "want": "音も心も",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_音も心も_persp_turn30.png": {
+  "want": "音も心も",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_新連載_turn0.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notoserif_新連載_turn10.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notoserif_新連載_turn20.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notoserif_新連載_turn30.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notoserif_新連載_turn45.png": {
+  "want": "新連載",
+  "got": "あ",
+  "exact": false
+ },
+ "notoserif_新連載_turn60.png": {
+  "want": "新連載",
+  "got": "難談談",
+  "exact": false
+ },
+ "notoserif_新連載_turn90.png": {
+  "want": "新連載",
+  "got": "轟隆",
+  "exact": false
+ },
+ "notoserif_新連載_turn180.png": {
+  "want": "新連載",
+  "got": "獲弾嫌",
+  "exact": false
+ },
+ "notoserif_新連載_turn270.png": {
+  "want": "新連載",
+  "got": "爆爆",
+  "exact": false
+ },
+ "notoserif_新連載_tone0.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notoserif_新連載_tone20.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notoserif_新連載_tone45.png": {
+  "want": "新連載",
+  "got": "あ",
+  "exact": false
+ },
+ "notoserif_新連載_persp_top12.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notoserif_新連載_persp_top22.png": {
+  "want": "新連載",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_新連載_persp_bottom12.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notoserif_新連載_persp_bottom22.png": {
+  "want": "新連載",
+  "got": "...",
+  "exact": false
+ },
+ "notoserif_新連載_persp_left12.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notoserif_新連載_persp_left22.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notoserif_新連載_persp_right12.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notoserif_新連載_persp_right22.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "notoserif_新連載_persp_turn15.png": {
+  "want": "新連載",
+  "got": "新連載第11",
+  "exact": false
+ },
+ "notoserif_新連載_persp_turn30.png": {
+  "want": "新連載",
+  "got": "新連戦闘",
+  "exact": false
+ },
+ "bizud_魔法少女_turn0.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "bizud_魔法少女_turn10.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "bizud_魔法少女_turn20.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "bizud_魔法少女_turn30.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "bizud_魔法少女_turn45.png": {
+  "want": "魔法少女",
+  "got": "あ",
+  "exact": false
+ },
+ "bizud_魔法少女_turn60.png": {
+  "want": "魔法少女",
+  "got": "メイジオ",
+  "exact": false
+ },
+ "bizud_魔法少女_turn90.png": {
+  "want": "魔法少女",
+  "got": "XIISHH",
+  "exact": false
+ },
+ "bizud_魔法少女_turn180.png": {
+  "want": "魔法少女",
+  "got": "Arrr",
+  "exact": false
+ },
+ "bizud_魔法少女_turn270.png": {
+  "want": "魔法少女",
+  "got": "楼冲飕冲",
+  "exact": false
+ },
+ "bizud_魔法少女_tone0.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "bizud_魔法少女_tone20.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "bizud_魔法少女_tone45.png": {
+  "want": "魔法少女",
+  "got": "ド",
+  "exact": false
+ },
+ "bizud_魔法少女_persp_top12.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "bizud_魔法少女_persp_top22.png": {
+  "want": "魔法少女",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_魔法少女_persp_bottom12.png": {
+  "want": "魔法少女",
+  "got": "麻鬼法少女",
+  "exact": false
+ },
+ "bizud_魔法少女_persp_bottom22.png": {
+  "want": "魔法少女",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_魔法少女_persp_left12.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "bizud_魔法少女_persp_left22.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "bizud_魔法少女_persp_right12.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "bizud_魔法少女_persp_right22.png": {
+  "want": "魔法少女",
+  "got": "魔法少女",
+  "exact": true
+ },
+ "bizud_魔法少女_persp_turn15.png": {
+  "want": "魔法少女",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_魔法少女_persp_turn30.png": {
+  "want": "魔法少女",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_緩急_turn0.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_turn10.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_turn20.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_turn30.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_turn45.png": {
+  "want": "緩急",
+  "got": "あ",
+  "exact": false
+ },
+ "bizud_緩急_turn60.png": {
+  "want": "緩急",
+  "got": "※",
+  "exact": false
+ },
+ "bizud_緩急_turn90.png": {
+  "want": "緩急",
+  "got": "轟",
+  "exact": false
+ },
+ "bizud_緩急_turn180.png": {
+  "want": "緩急",
+  "got": "愛戲",
+  "exact": false
+ },
+ "bizud_緩急_turn270.png": {
+  "want": "緩急",
+  "got": "紫",
+  "exact": false
+ },
+ "bizud_緩急_tone0.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_tone20.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_tone45.png": {
+  "want": "緩急",
+  "got": "あ",
+  "exact": false
+ },
+ "bizud_緩急_persp_top12.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_persp_top22.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_persp_bottom12.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_persp_bottom22.png": {
+  "want": "緩急",
+  "got": "桜急",
+  "exact": false
+ },
+ "bizud_緩急_persp_left12.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_persp_left22.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_persp_right12.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_persp_right22.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_persp_turn15.png": {
+  "want": "緩急",
+  "got": "緩急",
+  "exact": true
+ },
+ "bizud_緩急_persp_turn30.png": {
+  "want": "緩急",
+  "got": "残念",
+  "exact": false
+ },
+ "bizud_想像力_turn0.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_turn10.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_turn20.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_turn30.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_turn45.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_turn60.png": {
+  "want": "想像力",
+  "got": "ナ",
+  "exact": false
+ },
+ "bizud_想像力_turn90.png": {
+  "want": "想像力",
+  "got": "ナ",
+  "exact": false
+ },
+ "bizud_想像力_turn180.png": {
+  "want": "想像力",
+  "got": "F邸",
+  "exact": false
+ },
+ "bizud_想像力_turn270.png": {
+  "want": "想像力",
+  "got": "製操",
+  "exact": false
+ },
+ "bizud_想像力_tone0.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_tone20.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_tone45.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_persp_top12.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_persp_top22.png": {
+  "want": "想像力",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_想像力_persp_bottom12.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_persp_bottom22.png": {
+  "want": "想像力",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_想像力_persp_left12.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_persp_left22.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_persp_right12.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_persp_right22.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_persp_turn15.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_想像力_persp_turn30.png": {
+  "want": "想像力",
+  "got": "想像力",
+  "exact": true
+ },
+ "bizud_世界観_turn0.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "bizud_世界観_turn10.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "bizud_世界観_turn20.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "bizud_世界観_turn30.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "bizud_世界観_turn45.png": {
+  "want": "世界観",
+  "got": "あ",
+  "exact": false
+ },
+ "bizud_世界観_turn60.png": {
+  "want": "世界観",
+  "got": "鱗神",
+  "exact": false
+ },
+ "bizud_世界観_turn90.png": {
+  "want": "世界観",
+  "got": "鱈'",
+  "exact": false
+ },
+ "bizud_世界観_turn180.png": {
+  "want": "世界観",
+  "got": "饅酩",
+  "exact": false
+ },
+ "bizud_世界観_turn270.png": {
+  "want": "世界観",
+  "got": "斗田麗",
+  "exact": false
+ },
+ "bizud_世界観_tone0.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "bizud_世界観_tone20.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "bizud_世界観_tone45.png": {
+  "want": "世界観",
+  "got": "あ",
+  "exact": false
+ },
+ "bizud_世界観_persp_top12.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "bizud_世界観_persp_top22.png": {
+  "want": "世界観",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_世界観_persp_bottom12.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "bizud_世界観_persp_bottom22.png": {
+  "want": "世界観",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_世界観_persp_left12.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "bizud_世界観_persp_left22.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "bizud_世界観_persp_right12.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "bizud_世界観_persp_right22.png": {
+  "want": "世界観",
+  "got": "世界観",
+  "exact": true
+ },
+ "bizud_世界観_persp_turn15.png": {
+  "want": "世界観",
+  "got": "世界銀羅",
+  "exact": false
+ },
+ "bizud_世界観_persp_turn30.png": {
+  "want": "世界観",
+  "got": "世界",
+  "exact": false
+ },
+ "bizud_感情の表現_turn0.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "bizud_感情の表現_turn10.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "bizud_感情の表現_turn20.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "bizud_感情の表現_turn30.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "bizud_感情の表現_turn45.png": {
+  "want": "感情の表現",
+  "got": "感",
+  "exact": false
+ },
+ "bizud_感情の表現_turn60.png": {
+  "want": "感情の表現",
+  "got": "ダダダダダダダ",
+  "exact": false
+ },
+ "bizud_感情の表現_turn90.png": {
+  "want": "感情の表現",
+  "got": "潔隆隆隆",
+  "exact": false
+ },
+ "bizud_感情の表現_turn180.png": {
+  "want": "感情の表現",
+  "got": "雄举()羲",
+  "exact": false
+ },
+ "bizud_感情の表現_turn270.png": {
+  "want": "感情の表現",
+  "got": "飕飕KH\"Mr",
+  "exact": false
+ },
+ "bizud_感情の表現_tone0.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "bizud_感情の表現_tone20.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "bizud_感情の表現_tone45.png": {
+  "want": "感情の表現",
+  "got": "感謝の",
+  "exact": false
+ },
+ "bizud_感情の表現_persp_top12.png": {
+  "want": "感情の表現",
+  "got": "表の表温",
+  "exact": false
+ },
+ "bizud_感情の表現_persp_top22.png": {
+  "want": "感情の表現",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_感情の表現_persp_bottom12.png": {
+  "want": "感情の表現",
+  "got": "感",
+  "exact": false
+ },
+ "bizud_感情の表現_persp_bottom22.png": {
+  "want": "感情の表現",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_感情の表現_persp_left12.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "bizud_感情の表現_persp_left22.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "bizud_感情の表現_persp_right12.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "bizud_感情の表現_persp_right22.png": {
+  "want": "感情の表現",
+  "got": "感情の表現",
+  "exact": true
+ },
+ "bizud_感情の表現_persp_turn15.png": {
+  "want": "感情の表現",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_感情の表現_persp_turn30.png": {
+  "want": "感情の表現",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_データベース_turn0.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "bizud_データベース_turn10.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "bizud_データベース_turn20.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "bizud_データベース_turn30.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "bizud_データベース_turn45.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "bizud_データベース_turn60.png": {
+  "want": "データベース",
+  "got": "スースーイ゙イ゙イ゙",
+  "exact": false
+ },
+ "bizud_データベース_turn90.png": {
+  "want": "データベース",
+  "got": "スース",
+  "exact": false
+ },
+ "bizud_データベース_turn180.png": {
+  "want": "データベース",
+  "got": "とーッA-A-",
+  "exact": false
+ },
+ "bizud_データベース_turn270.png": {
+  "want": "データベース",
+  "got": "“トー”“ベード",
+  "exact": false
+ },
+ "bizud_データベース_tone0.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "bizud_データベース_tone20.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "bizud_データベース_tone45.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "bizud_データベース_persp_top12.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_データベース_persp_top22.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_データベース_persp_bottom12.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_データベース_persp_bottom22.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_データベース_persp_left12.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "bizud_データベース_persp_left22.png": {
+  "want": "データベース",
+  "got": "イ゙ータベース",
+  "exact": false
+ },
+ "bizud_データベース_persp_right12.png": {
+  "want": "データベース",
+  "got": "データベース",
+  "exact": true
+ },
+ "bizud_データベース_persp_right22.png": {
+  "want": "データベース",
+  "got": "ジータベース",
+  "exact": false
+ },
+ "bizud_データベース_persp_turn15.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_データベース_persp_turn30.png": {
+  "want": "データベース",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_ありがとう_turn0.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "bizud_ありがとう_turn10.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "bizud_ありがとう_turn20.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "bizud_ありがとう_turn30.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "bizud_ありがとう_turn45.png": {
+  "want": "ありがとう",
+  "got": "ありがく",
+  "exact": false
+ },
+ "bizud_ありがとう_turn60.png": {
+  "want": "ありがとう",
+  "got": "ゴ",
+  "exact": false
+ },
+ "bizud_ありがとう_turn90.png": {
+  "want": "ありがとう",
+  "got": "UINHEE",
+  "exact": false
+ },
+ "bizud_ありがとう_turn180.png": {
+  "want": "ありがとう",
+  "got": "CANAFF",
+  "exact": false
+ },
+ "bizud_ありがとう_turn270.png": {
+  "want": "ありがとう",
+  "got": "HAHAHA",
+  "exact": false
+ },
+ "bizud_ありがとう_tone0.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "bizud_ありがとう_tone20.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "bizud_ありがとう_tone45.png": {
+  "want": "ありがとう",
+  "got": "あ゙っ",
+  "exact": false
+ },
+ "bizud_ありがとう_persp_top12.png": {
+  "want": "ありがとう",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_ありがとう_persp_top22.png": {
+  "want": "ありがとう",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_ありがとう_persp_bottom12.png": {
+  "want": "ありがとう",
+  "got": "あ゙ありがと",
+  "exact": false
+ },
+ "bizud_ありがとう_persp_bottom22.png": {
+  "want": "ありがとう",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_ありがとう_persp_left12.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "bizud_ありがとう_persp_left22.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "bizud_ありがとう_persp_right12.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "bizud_ありがとう_persp_right22.png": {
+  "want": "ありがとう",
+  "got": "ありがとう",
+  "exact": true
+ },
+ "bizud_ありがとう_persp_turn15.png": {
+  "want": "ありがとう",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_ありがとう_persp_turn30.png": {
+  "want": "ありがとう",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_本当に大丈夫_turn0.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "bizud_本当に大丈夫_turn10.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "bizud_本当に大丈夫_turn20.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "bizud_本当に大丈夫_turn30.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "bizud_本当に大丈夫_turn45.png": {
+  "want": "本当に大丈夫",
+  "got": "オ",
+  "exact": false
+ },
+ "bizud_本当に大丈夫_turn60.png": {
+  "want": "本当に大丈夫",
+  "got": "#オオ・オ",
+  "exact": false
+ },
+ "bizud_本当に大丈夫_turn90.png": {
+  "want": "本当に大丈夫",
+  "got": "#4:Atti",
+  "exact": false
+ },
+ "bizud_本当に大丈夫_turn180.png": {
+  "want": "本当に大丈夫",
+  "got": "¥4:¥3/3/米平",
+  "exact": false
+ },
+ "bizud_本当に大丈夫_turn270.png": {
+  "want": "本当に大丈夫",
+  "got": "HIIIIKA★",
+  "exact": false
+ },
+ "bizud_本当に大丈夫_tone0.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "bizud_本当に大丈夫_tone20.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "bizud_本当に大丈夫_tone45.png": {
+  "want": "本当に大丈夫",
+  "got": "オ",
+  "exact": false
+ },
+ "bizud_本当に大丈夫_persp_top12.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_本当に大丈夫_persp_top22.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_本当に大丈夫_persp_bottom12.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_本当に大丈夫_persp_bottom22.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_本当に大丈夫_persp_left12.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "bizud_本当に大丈夫_persp_left22.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "bizud_本当に大丈夫_persp_right12.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "bizud_本当に大丈夫_persp_right22.png": {
+  "want": "本当に大丈夫",
+  "got": "本当に大丈夫",
+  "exact": true
+ },
+ "bizud_本当に大丈夫_persp_turn15.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_本当に大丈夫_persp_turn30.png": {
+  "want": "本当に大丈夫",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_音も心も_turn0.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "bizud_音も心も_turn10.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "bizud_音も心も_turn20.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "bizud_音も心も_turn30.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "bizud_音も心も_turn45.png": {
+  "want": "音も心も",
+  "got": "EEEEEE",
+  "exact": false
+ },
+ "bizud_音も心も_turn60.png": {
+  "want": "音も心も",
+  "got": "み",
+  "exact": false
+ },
+ "bizud_音も心も_turn90.png": {
+  "want": "音も心も",
+  "got": "E→",
+  "exact": false
+ },
+ "bizud_音も心も_turn180.png": {
+  "want": "音も心も",
+  "got": "CraiSif-鼻",
+  "exact": false
+ },
+ "bizud_音も心も_turn270.png": {
+  "want": "音も心も",
+  "got": "#4♥",
+  "exact": false
+ },
+ "bizud_音も心も_tone0.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "bizud_音も心も_tone20.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "bizud_音も心も_tone45.png": {
+  "want": "音も心も",
+  "got": "HEEEEE",
+  "exact": false
+ },
+ "bizud_音も心も_persp_top12.png": {
+  "want": "音も心も",
+  "got": "音も心もも",
+  "exact": false
+ },
+ "bizud_音も心も_persp_top22.png": {
+  "want": "音も心も",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_音も心も_persp_bottom12.png": {
+  "want": "音も心も",
+  "got": "立日も心も",
+  "exact": false
+ },
+ "bizud_音も心も_persp_bottom22.png": {
+  "want": "音も心も",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_音も心も_persp_left12.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "bizud_音も心も_persp_left22.png": {
+  "want": "音も心も",
+  "got": "脅も心も",
+  "exact": false
+ },
+ "bizud_音も心も_persp_right12.png": {
+  "want": "音も心も",
+  "got": "音も心も",
+  "exact": true
+ },
+ "bizud_音も心も_persp_right22.png": {
+  "want": "音も心も",
+  "got": "首も心も",
+  "exact": false
+ },
+ "bizud_音も心も_persp_turn15.png": {
+  "want": "音も心も",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_音も心も_persp_turn30.png": {
+  "want": "音も心も",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_新連載_turn0.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "bizud_新連載_turn10.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "bizud_新連載_turn20.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "bizud_新連載_turn30.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "bizud_新連載_turn45.png": {
+  "want": "新連載",
+  "got": "あ",
+  "exact": false
+ },
+ "bizud_新連載_turn60.png": {
+  "want": "新連載",
+  "got": "響",
+  "exact": false
+ },
+ "bizud_新連載_turn90.png": {
+  "want": "新連載",
+  "got": "轰轰",
+  "exact": false
+ },
+ "bizud_新連載_turn180.png": {
+  "want": "新連載",
+  "got": "獲輩辞",
+  "exact": false
+ },
+ "bizud_新連載_turn270.png": {
+  "want": "新連載",
+  "got": "※無機",
+  "exact": false
+ },
+ "bizud_新連載_tone0.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "bizud_新連載_tone20.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "bizud_新連載_tone45.png": {
+  "want": "新連載",
+  "got": "あ",
+  "exact": false
+ },
+ "bizud_新連載_persp_top12.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "bizud_新連載_persp_top22.png": {
+  "want": "新連載",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_新連載_persp_bottom12.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "bizud_新連載_persp_bottom22.png": {
+  "want": "新連載",
+  "got": "...",
+  "exact": false
+ },
+ "bizud_新連載_persp_left12.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "bizud_新連載_persp_left22.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "bizud_新連載_persp_right12.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "bizud_新連載_persp_right22.png": {
+  "want": "新連載",
+  "got": "新連載",
+  "exact": true
+ },
+ "bizud_新連載_persp_turn15.png": {
+  "want": "新連載",
+  "got": "新連載III",
+  "exact": false
+ },
+ "bizud_新連載_persp_turn30.png": {
+  "want": "新連載",
+  "got": "普通に",
+  "exact": false
+ }
+}
