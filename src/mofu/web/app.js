@@ -19,6 +19,7 @@ const TEXT = {
     boxes:'Ẩn / hiện khung chữ', furi:'Ẩn / hiện furigana', lang:'Switch to English', theme:'Đổi sáng / tối', full:'Toàn màn hình',
     split:'Kéo để đổi bề ngang, bấm đúp để về mặc định', row:'Kéo để đổi thứ tự, Del để xoá', home:'Về màn hình chính',
     pause:'Tạm dừng / chạy tiếp', stop:'Dừng',
+    howto:'Hướng dẫn', howClose:'Đóng', howStart:'Bắt đầu nhanh', howEdit:'Chỉnh sửa', howKeys:'Phím tắt hay dùng',
     openFolder:'Mở thư mục chương', openImages:'Mở ảnh lẻ', keys:'Phím tắt', guide:'Hướng dẫn', recent:'Gần đây',
     drop:'Kéo thư mục chương hoặc ảnh vào đây', count: n => n + ' câu',
     meta: (r, n, d) => `Đã đọc ${r} / ${n} trang · ${d}`, today:'hôm nay', yesterday:'hôm qua',
@@ -47,6 +48,7 @@ const TEXT = {
     boxes:'Show or hide text boxes', furi:'Show or hide furigana', lang:'Chuyển sang tiếng Việt', theme:'Light or dark', full:'Full screen',
     split:'Drag to resize, double-click to reset', row:'Drag to reorder, Del to delete', home:'Back to start',
     pause:'Pause or resume', stop:'Stop',
+    howto:'How to use', howClose:'Close', howStart:'Quick start', howEdit:'Editing', howKeys:'Everyday keys',
     openFolder:'Open chapter folder', openImages:'Open images', keys:'Keyboard shortcuts', guide:'How to use', recent:'Recent',
     drop:'Drop a chapter folder or images here', count: n => n + (n === 1 ? ' line' : ' lines'),
     meta: (r, n, d) => `${r} / ${n} pages read · ${d}`, today:'today', yesterday:'yesterday',
@@ -609,6 +611,60 @@ $('aside').addEventListener('wheel', e => {
 
 // ---------------------------------------------------------------- the settings window
 let draft = null, category = 'general', catching = null;
+// ---- the how-to dialog: the same frame as Settings, with the keys the user really has
+const kbd = name => pretty(keyOf(name)).split(/\s*\+\s*/).filter(Boolean).map(k => `<kbd>${esc(k)}</kbd>`).join('+') || '–';
+const caps = (...k) => k.map(x => `<kbd>${esc(x)}</kbd>`).join('+');
+const howStep = (n, title, ...paras) => `<div class="step"><span class="n">${n}</span><div><h5>${title}</h5>${paras.map(p => `<p>${p}</p>`).join('')}</div></div>`;
+const GUIDE = {
+  vi: {
+    start: () => `<h2>Bắt đầu nhanh</h2><p class="lead">Đọc một chương manga tiếng Nhật, kèm furigana, ngay trên máy bạn.</p>` +
+      howStep(1, 'Mở chương', `Bấm ${kbd('open')} hoặc kéo thả thư mục (hay ảnh) vào cửa sổ.`) +
+      howStep(2, 'Đọc', `${kbd('ocr')} đọc cả chương, ${kbd('reread')} đọc lại trang đang xem.`, 'Lần đầu mở, app mất vài giây để nạp model.') +
+      howStep(3, 'Soát từng trang', 'Mỗi khung chữ trên trang là một dòng, đúng thứ tự đọc. Bấm vào khung hoặc vào dòng để sửa ngay tại chỗ.', 'Cách đọc furigana viết là <code>漢字《かんじ》</code>.') +
+      howStep(4, 'Lưu', `${kbd('save')} ghi file <code>tên-thư-mục.txt</code> vào thư mục chương (chữ thuần hoặc kèm furigana).`),
+    edit: () => `<h2>Chỉnh sửa</h2><p class="lead">Mỗi dòng ứng với một khung chữ; sửa trực tiếp trong danh sách bên phải.</p>` +
+      howStep(1, 'Tách và gộp câu', `${caps('Enter')} tách câu tại con trỏ. ${caps('Backspace')} ở đầu dòng gộp dòng đó với dòng trên.`) +
+      howStep(2, 'Đổi thứ tự và xoá', `${caps('↑')} ${caps('↓')} chuyển giữa các dòng, ${kbd('up')} ${kbd('down')} dời dòng; kéo cột số cũng được. ${kbd('remove')} xoá dòng, ${kbd('undo')} / ${kbd('redo')} hoàn tác.`) +
+      howStep(3, 'Furigana', `${kbd('furi')} bật hoặc tắt hiển thị. Khi một cách đọc ứng với nhiều chữ liền nhau, dùng <code>｜今世《こんせ》</code> để đánh dấu chỗ bắt đầu.`) +
+      howStep(4, 'Đọc thêm chỗ bị sót', `Giữ ${caps('Shift')} và kéo chuột quanh chữ (khoanh nhiều chỗ được), rồi ${caps('Enter')} để đọc. ${caps('Esc')} bỏ các khung đang chờ.`),
+    keys: () => `<h2>Phím tắt hay dùng</h2><p class="lead">Đây là phím hiện tại của bạn; đổi trong Cài đặt, mục Phím tắt.</p><div class="keys2">` +
+      [['Phóng to / thu nhỏ', 'lăn chuột'], ['Di chuyển trang', 'kéo chuột'], ['Vừa khung', kbd('fit')], ['Hiện / ẩn khung', kbd('boxes')],
+       ['Lưới trang', kbd('pages')], ['Trang trước / sau', kbd('prev') + ' ' + kbd('next')], ['Đổi sáng / tối', kbd('theme')], ['Toàn màn hình', kbd('full')],
+       ['Lưu', kbd('save')], ['Lưu thành…', kbd('saveAs')], ['Cài đặt', kbd('settings')], ['Cỡ chữ (trên danh sách)', caps('Ctrl', 'lăn chuột')]]
+      .map(([l, k]) => `<div><span>${l}</span><b>${k}</b></div>`).join('') + '</div>',
+  },
+  en: {
+    start: () => `<h2>Quick start</h2><p class="lead">Read a chapter of Japanese manga, furigana included, on your own computer.</p>` +
+      howStep(1, 'Open a chapter', `Press ${kbd('open')} or drag a folder (or images) into the window.`) +
+      howStep(2, 'Read', `${kbd('ocr')} reads the whole chapter, ${kbd('reread')} reads the page you are viewing again.`, 'On first launch the app needs a few seconds to load its models.') +
+      howStep(3, 'Check each page', 'Each text box on the page is one row, in reading order. Click a box or a row to edit it in place.', 'Furigana is written <code>漢字《かんじ》</code>.') +
+      howStep(4, 'Save', `${kbd('save')} writes <code>folder-name.txt</code> into the chapter folder (plain text or with furigana).`),
+    edit: () => `<h2>Editing</h2><p class="lead">One row per text box; edit directly in the list on the right.</p>` +
+      howStep(1, 'Split and join', `${caps('Enter')} splits at the cursor. ${caps('Backspace')} at the start of a row joins it to the row above.`) +
+      howStep(2, 'Reorder and delete', `${caps('↑')} ${caps('↓')} move between rows, ${kbd('up')} ${kbd('down')} move a row; dragging the number column works too. ${kbd('remove')} deletes a row, ${kbd('undo')} / ${kbd('redo')} undo and redo.`) +
+      howStep(3, 'Furigana', `${kbd('furi')} shows or hides it. When one reading belongs to several consecutive characters, use <code>｜今世《こんせ》</code> to mark where the base text starts.`) +
+      howStep(4, 'Read what was missed', `Hold ${caps('Shift')} and drag around the text (as many areas as you like), then press ${caps('Enter')} to read. ${caps('Esc')} clears the pending boxes.`),
+    keys: () => `<h2>Everyday keys</h2><p class="lead">These are your current keys; change them in Settings, under Keyboard shortcuts.</p><div class="keys2">` +
+      [['Zoom', 'mouse wheel'], ['Move the page', 'drag'], ['Fit to window', kbd('fit')], ['Show / hide boxes', kbd('boxes')],
+       ['Page grid', kbd('pages')], ['Previous / next page', kbd('prev') + ' ' + kbd('next')], ['Light / dark', kbd('theme')], ['Full screen', kbd('full')],
+       ['Save', kbd('save')], ['Save as…', kbd('saveAs')], ['Settings', kbd('settings')], ['Text size (over the list)', caps('Ctrl', 'wheel')]]
+      .map(([l, k]) => `<div><span>${l}</span><b>${k}</b></div>`).join('') + '</div>',
+  },
+};
+let guidePage = 'start';
+function paintGuide(){
+  const w = t();
+  $('#howto .cats').innerHTML = `<h3>${w.howto}</h3>` + [['start', w.howStart], ['edit', w.howEdit], ['keys', w.howKeys]]
+    .map(([c, label]) => `<button data-page="${c}" aria-selected="${c === guidePage}">${label}</button>`).join('');
+  $('#howto .pane').innerHTML = GUIDE[lang][guidePage](); $('#howto .pane').scrollTop = 0;
+  $('#howto [data-act=close]').textContent = w.howClose;
+}
+function openGuide(){guidePage = 'start'; paintGuide(); $('#howto').showModal(); $('#howto .cats [aria-selected=true]').focus()}
+$('#howto').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.page){guidePage = b.dataset.page; paintGuide()} else if (b.dataset.act === 'close') $('#howto').close();
+});
+
 async function openSettings(first){
   const found = await api.detect_settings();
   draft = {lang, theme: document.documentElement.dataset.theme, furigana_export: furiExport, furigana_read: prefs.furigana_read,
@@ -729,7 +785,7 @@ press('#pause', () => {batch.paused = !batch.paused; api.pause_batch(batch.pause
   $('#pause .i').textContent = batch.paused ? '\uE768' : '\uE769'; if (batch.paused) $('#ptext').textContent = t().paused});
 press('#stop', () => api.stop_batch());
 press('#keys', () => openSettings());
-press('#guide', () => tell(t().guide, t().guideBody));
+press('#guide', openGuide);
 press('#model', () => {if (model.state === 'error') tell(t().error, model.detail).then(() => api.load_models())});
 $('#recent').addEventListener('click', async e => {const b = e.target.closest('button[data-key]');
   if (b) openChapter(await api.open_recent(b.dataset.key))});
