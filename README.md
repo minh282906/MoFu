@@ -37,7 +37,7 @@ MoFu tries another way: **specialised models running locally** for most of the w
 - **Sound effects (SFX)** separated into their own section (green boxes), switchable on export.
 - **Spreadsheet-style editing:** one row per box, edited in place; split, merge, drag to reorder, undo.
 - **Read a missed region:** hold `Shift` and drag around it; MoFu reads it and appends the result without touching existing rows.
-- Read a **whole chapter** in one go, with pause/stop and a sound when it finishes.
+- Read a **whole chapter** in one go, with pause/stop and a sound when it finishes. While it runs, a pink scan line sweeps down the page being read and the logo ring is the progress bar.
 - Zoom up to 500%, thumbnails, page grid, light/dark theme, **English and Vietnamese UI**, remappable shortcuts.
 - **Fully offline.** Settings and recent chapters live in `%LOCALAPPDATA%\MoFu`.
 
@@ -68,7 +68,7 @@ On first launch Windows may say *"Windows protected your PC"* because the progra
 ## Usage
 
 1. **Open a chapter:** `Ctrl+O`, or drag a folder/images onto the window (`Ctrl+Shift+O` for loose images).
-2. **Read:** `F5` reads the whole chapter, `F6` re-reads the current page. While a chapter is being read, page navigation is locked.
+2. **Read:** `F5` reads the whole chapter, `F6` re-reads the current page. While a chapter is being read, page navigation is locked, and the boxes and the list stay hidden: the results appear when it finishes or when you pause.
 3. **Read an extra region:** `Shift` + drag around the missed text, then `Enter` (or the *Read selected boxes* button). `Esc` clears the pending boxes.
 4. **Edit:** click a box or a row to edit in place (the row being edited also shows the `《》` marks). `Enter` splits, `Backspace` at the start of a row merges with the row above, drag the number column to reorder, `Ctrl+Delete` removes a row, `Ctrl+Z` / `Ctrl+Y` undo/redo.
 5. **Furigana:** the **ふり** button (key `R`) toggles the display.

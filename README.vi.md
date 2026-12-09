@@ -39,7 +39,7 @@ MoFu thử một hướng khác: **model chuyên biệt chạy trên máy** cho 
 - **SFX** (tiếng động) tách riêng, khung màu xanh lá, bật/tắt khi xuất.
 - **Chỉnh tay như bảng tính:** một dòng ứng với một khung, sửa ngay tại dòng; tách câu, gộp câu, kéo đổi thứ tự, hoàn tác.
 - **Đọc thêm vùng bị sót:** giữ `Shift` và kéo chuột quanh vùng, app đọc và thêm vào cuối danh sách (không đụng các dòng cũ).
-- Đọc **cả chương** theo lô, có tạm dừng/dừng, báo bằng âm thanh khi xong.
+- Đọc **cả chương** theo lô, có tạm dừng/dừng, báo bằng âm thanh khi xong. Lúc đang đọc, vệt quét hồng chạy trên trang đang đọc và vòng logo là thanh tiến trình.
 - Zoom đến 500%, ảnh thu nhỏ, lưới trang, giao diện sáng/tối, **tiếng Việt và tiếng Anh**, phím tắt đổi được.
 - **Hoàn toàn offline.** Dữ liệu (cài đặt, chương gần đây) ở `%LOCALAPPDATA%\MoFu`.
 
@@ -70,7 +70,7 @@ Lần đầu mở, Windows có thể báo *"Windows protected your PC"* vì chư
 ## Cách dùng
 
 1. **Mở chương:** `Ctrl+O` hoặc kéo thả thư mục/ảnh vào cửa sổ (`Ctrl+Shift+O` để mở ảnh lẻ).
-2. **Đọc:** `F5` đọc cả chương, `F6` đọc lại trang đang xem. Khi đang đọc cả chương, các nút chuyển trang bị khoá để tránh lẫn.
+2. **Đọc:** `F5` đọc cả chương, `F6` đọc lại trang đang xem. Khi đang đọc cả chương, các nút chuyển trang bị khoá để tránh lẫn, khung và danh sách tạm ẩn: kết quả hiện ra khi đọc xong hoặc khi bạn tạm dừng.
 3. **Đọc thêm một vùng:** `Shift` + kéo chuột quanh chữ bị sót, rồi `Enter` (hoặc nút *Đọc các khung đã chọn*). `Esc` bỏ các khung chờ.
 4. **Chỉnh tay:** bấm khung hoặc bấm dòng để sửa ngay tại chỗ (dòng đang sửa hiện cả `《》`). `Enter` tách câu; `Backspace` ở đầu dòng gộp với dòng trên; kéo cột số để đổi thứ tự; `Ctrl+Delete` xoá dòng; `Ctrl+Z` / `Ctrl+Y` hoàn tác / làm lại.
 5. **Furigana:** nút **ふり** (phím `R`) bật/tắt hiển thị.
