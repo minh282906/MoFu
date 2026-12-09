@@ -256,6 +256,8 @@ Where the models are still **limited**, as seen while combining them:
 - If you have the means to **train a more specialised model**, that is where I see the most value: (1) a detector/classifier for manga text including big and stylised lettering, (2) a reader robust to rotation and perspective, (3) a model that outputs *(base text, furigana)* pairs. I left a [synthetic rotation/perspective benchmark](benchmarks/rotation) (no manga pages, open fonts) and a [draft message to model authors](benchmarks/rotation/message_to_authors.md) so anyone can reproduce the numbers.
 - If you are the author of one of these models and think MoFu uses it wrongly, please say so: I am happy to fix it.
 
+**Help wanted: let's upgrade the models together.** I believe a model built for this one job and trained on enough good data will do better than the commercial AI APIs people use today, not only on cost and privacy but on accuracy for exactly this kind of page: vertical text, furigana, hand lettering, sound effects. That is a belief, not a measurement, and the experiments above are the evidence I have so far. If you can contribute **training data you have the right to share, labelling work, compute, or a better model**, or just try MoFu on your own chapters and report what it gets wrong, please open an issue or a pull request. Every bad box or wrong reading you report is a training example for whoever builds the next model.
+
 ## Run from source
 
 Python 3.11 and [uv](https://docs.astral.sh/uv/) are required.

@@ -258,6 +258,8 @@ Những gì các model **còn hạn chế**, thấy rõ trong lúc ghép:
 - Nếu bạn có điều kiện **train một model chuyên biệt hơn** thì đây là chỗ mình thấy lợi nhất: (1) detector/phân loại chữ cho manga gồm cả chữ lớn và chữ cách điệu, (2) bộ đọc chữ xoay/phối cảnh, (3) model xuất cặp *(chữ gốc, furigana)*. Mình để sẵn một [bộ đo xoay/phối cảnh tổng hợp](benchmarks/rotation) (không dùng trang manga nào, font mở) và [bản thư gửi tác giả model](benchmarks/rotation/message_to_authors.md) để ai cũng chạy lại được số liệu.
 - Nếu bạn là tác giả của một trong các model trên và thấy MoFu dùng chưa đúng cách, cứ nói: mình rất sẵn lòng sửa.
 
+**Mong mọi người cùng nâng cấp model.** Mình tin rằng một model chuyên biệt cho đúng việc này, nếu có đủ dữ liệu huấn luyện tốt, sẽ làm tốt hơn các API AI thương mại mà mọi người đang dùng, không chỉ về chi phí và quyền riêng tư mà cả độ chính xác trên đúng loại trang này: chữ dọc, furigana, chữ viết tay, tiếng động. Đó là niềm tin chứ chưa phải số đo; các thử nghiệm ở trên là bằng chứng mình có cho đến giờ. Nếu bạn có thể góp **dữ liệu huấn luyện mà bạn có quyền chia sẻ, công gán nhãn, sức mạnh tính toán, hoặc một model tốt hơn**, hoặc chỉ cần thử MoFu trên các chương của bạn rồi báo chỗ nó đọc sai, hãy mở issue hoặc pull request. Mỗi khung sai hay chữ đọc sai bạn báo đều là một ví dụ huấn luyện cho người làm ra model tiếp theo.
+
 ## Chạy từ mã nguồn
 
 Cần Python 3.11 và [uv](https://docs.astral.sh/uv/).
