@@ -260,7 +260,7 @@ Những gì các model **còn hạn chế**, thấy rõ trong lúc ghép:
 
 ## Chạy từ mã nguồn
 
-Cần Python 3.11 và [uv](https://docs.astral.sh/uv/).
+Cần **Python `>= 3.11`** và [uv](https://docs.astral.sh/uv/).
 
 ```powershell
 uv sync
