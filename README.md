@@ -4,9 +4,7 @@
 
 Read the text and the **furigana** of Japanese manga entirely on your own computer: no account, no API key, nothing is sent anywhere. Open a chapter folder, press read, and get every line of dialogue in reading order with its furigana attached to the right characters (`漢字《かんじ》`), sound effects in their own section, then fix mistakes by hand in the list and export to `.txt`.
 
-![MoFu reading a chapter](docs/media/MoFu-demo-en.gif)
-
-Longer video: https://github.com/user-attachments/assets/7edc3c29-53a1-4877-9ca5-a0109be22022
+https://github.com/user-attachments/assets/5e62cb26-df4f-4bbd-ad0a-9342cbc5574a
 
 > **Status:** experimental release `0.1.0`, built in a few days and tested on a single machine (RTX 3070 Laptop). Not yet tried on other computers. See [Known limitations](#known-limitations) for what is still weak.
 
