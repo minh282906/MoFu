@@ -1,0 +1,2 @@
+# one line-ending style for the text that people edit on the web and on their own computers
+*.md text eol=lf
