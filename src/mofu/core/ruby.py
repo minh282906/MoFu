@@ -310,12 +310,13 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
 
     The readings come in reading order with no positions. All the ways of laying them over the text, in that
     order and without overlap, are weighed at once, and the best one taken. A reading counts over characters
-    when the dictionary can read them so, when the first method (located: text with what it saw in each strip)
-    saw something like it there, or when small print stands there (places), which is all that can place an
-    author's own reading. Characters may stay bare and a listed piece may be left out."""
+    when the dictionary can read them so, when small print stands there (places), which is all that can place an author's own
+    reading, or when the first method (located: text with what it saw in each strip) saw something like it there. Characters may stay bare and a listed piece may be left out."""
     words = [w for line in listed for w in line.split() if LISTED.match(w)]
     runs = [m.span() for m in KANJI.finditer(text)]
     located = lru_cache(maxsize=1)(located)          # looking at the page costs readings of its own
+    again = lru_cache(maxsize=1)(again) if again else None
+    places = lru_cache(maxsize=1)(places) if places else None
     # When the dictionary alone accounts for every listed piece, the page need not be looked at again.
     marked, spots, atoms = [], set(), _atoms(text, [])
 
@@ -356,6 +357,13 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
         return best
 
     def search() -> tuple[list, int]:
+        # Where a reading may start: its first kana belongs to the kanji, or the page shows small print there,
+        # or it is a Latin word or kana the strips read. Everywhere else the dictionary cannot say yes.
+        evidence = {a for a, (x, y, run) in enumerate(atoms)
+                    if run < 0 or LATIN.fullmatch(text[x:y]) or any(p < y and x < q for p, q in spots)
+                    or any(p < y and x < q for (p, q), _ in marked)
+                    or (len(words) == len(runs) and any(x == p for p, _ in runs))}
+        starts = [_loose(w)[:1] for w in words]
         # best[i][a]: the most that words[i:] over atoms[a:] can be worth, and the step taken
         best = [[(0.0, None)] * (len(atoms) + 1) for _ in range(len(words) + 1)]
         for i in range(len(words), -1, -1):
@@ -365,7 +373,9 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                     value, step = best[i + 1][a][0], ("word",)
                 if a < len(atoms) and best[i][a + 1][0] > value:
                     value, step = best[i][a + 1][0], ("atom",)
-                for j in range(i + 1, min(len(words), i + SLICE) + 1):
+                may_start = a < len(atoms) and (a in evidence or starts[i:i + 1] and
+                                                starts[i] in _first_kana(text[atoms[a][0]]))
+                for j in range(i + 1, min(len(words), i + SLICE) + 1) if may_start else ():
                     for b in range(a, min(len(atoms), a + WIDE)):
                         if atoms[b][2] != atoms[a][2]:
                             break
@@ -387,34 +397,46 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                 used, i, a = used + j - i, j, b + 1
         return chosen, used
 
+    def finish(chosen: list, evidence: Callable[[], str]) -> str:
+        # kanji read one by one stay a word
+        joined = []
+        for start, end, reading in chosen:
+            if joined and end - start == 1 and joined[-1][1] == start and joined[-1][3] and KANJI.fullmatch(text[joined[-1][0]:end]):
+                joined[-1][1], joined[-1][2] = end, joined[-1][2] + reading
+            else:
+                joined.append([start, end, reading, end - start == 1])
+        whole = []
+        for start, end, reading, _ in joined:
+            before = whole[-1] if whole else None
+            if (before and before[1] == start and KANJI.fullmatch(text[before[0]:end])
+                    and (len(reading) == 1 or before[3])):
+                before[1], before[2], before[3] = end, before[2] + reading, len(reading) == 1
+            else:
+                whole.append([start, end, reading, len(reading) == 1])
+        found = [((s, e), k, r) for k, (s, e, r, _) in enumerate(whole)]
+        # what the strips saw where nothing listed went
+        for (x, y), seen in marked:
+            if KANJI.search(text[x:y]) and not any(s < y and x < e for (s, e), _, _ in found):
+                found.append(((x, y), len(found), seen))
+        return mark(text, _believable(text, found, evidence, again))
+
     chosen, used = search()
-    if (not words or used < len(words) or any(KATAKANA.match(r) for _, _, r in chosen) or not all(_can_read(text[s:e], _loose(r)) for s, e, r in chosen)
+    if (not words or used < len(words) or any(KATAKANA.match(r) for _, _, r in chosen)
+            or not all(_can_read(text[s:e], _loose(r)) for s, e, r in chosen)
             or not all(any(s < b and a < e for s, e, _ in chosen) for a, b in runs)):      # a word left bare
+        spots = set(places()) if places else set()               # where small print stands: no reading needed
+        chosen, used = search()
+    out = finish(chosen, lambda: text)
+    # Reading the strips one by one is the slow part, and the furigana model usually reads better than that: it
+    # is done only when a listed piece still has no place.
+    shown = "".join(r for _, r in MARKED.findall(out))
+    # With nothing listed at all, they are read only if small print is to be seen there.
+    if any(word not in shown for word in words) if words else places is None or bool(places()):
         marked = _marks_in(located())
-        spots = set(places()) if places else set()
         atoms = _atoms(text, marked)
         chosen, used = search()
-    # kanji read one by one stay a word
-    joined = []
-    for start, end, reading in chosen:
-        if joined and end - start == 1 and joined[-1][1] == start and joined[-1][3] and KANJI.fullmatch(text[joined[-1][0]:end]):
-            joined[-1][1], joined[-1][2] = end, joined[-1][2] + reading
-        else:
-            joined.append([start, end, reading, end - start == 1])
-    whole = []
-    for start, end, reading, _ in joined:
-        before = whole[-1] if whole else None
-        if (before and before[1] == start and KANJI.fullmatch(text[before[0]:end])
-                and (len(reading) == 1 or before[3])):
-            before[1], before[2], before[3] = end, before[2] + reading, len(reading) == 1
-        else:
-            whole.append([start, end, reading, len(reading) == 1])
-    found = [((s, e), k, r) for k, (s, e, r, _) in enumerate(whole)]
-    # what the strips saw where nothing listed went
-    for (x, y), seen in marked:
-        if KANJI.search(text[x:y]) and not any(s < y and x < e for (s, e), _, _ in found):
-            found.append(((x, y), len(found), seen))
-    return mark(text, _believable(text, found, located, again))
+        out = finish(chosen, located)
+    return out
 
 
 @lru_cache(maxsize=1)
@@ -425,23 +447,39 @@ def _dictionary() -> dict[str, list[str]]:
     return {kanji: [_loose(r) for r in readings.split()] for kanji, readings in table.items()}
 
 
+@lru_cache(maxsize=4096)
+def _shapes(kanji: str, inside: bool, before_more: bool) -> tuple[str, ...]:
+    """The ways a kanji can sound: voiced inside a word (人々), the end clipped before the next kanji (学校)."""
+    out = set()
+    for base in _dictionary().get(kanji, []):
+        for head in [base] + ([v + base[1:] for v in VOICED.get(base[0], "")] if inside else []):
+            out.add(head)
+            if before_more and len(head) > 1 and head[-1] in "つくちき":
+                out.add(head[:-1] + "つ")
+    return tuple(out)
+
+
+@lru_cache(maxsize=4096)
+def _first_kana(kanji: str) -> frozenset[str]:
+    """The kana a reading of this kanji can start with (a necessary condition, so cheap to check)."""
+    return frozenset(r[0] for r in _dictionary().get(kanji, []) if r)
+
+
+@lru_cache(maxsize=65536)
 def _can_read(word: str, reading: str) -> bool:
     """Whether the kanji of word, one after another, can sound like reading: voiced inside the word (人々), the
     end clipped before the next (学校)."""
-    def shapes(i: int) -> set[str]:
-        out = set()
-        for base in _dictionary().get(word[i - 1] if word[i] == "々" and i else word[i], []):
-            heads = [base] + ([v + base[1:] for v in VOICED.get(base[0], "")] if i else [])
-            for head in heads:
-                out.add(head)
-                if i < len(word) - 1 and len(head) > 1 and head[-1] in "つくちき":
-                    out.add(head[:-1] + "つ")
-        return out
+    seen: set[tuple[int, int]] = set()
 
     def fits(i: int, j: int) -> bool:
         if i == len(word):
             return j == len(reading)
-        return any(reading.startswith(shape, j) and fits(i + 1, j + len(shape)) for shape in shapes(i))
+        if (i, j) in seen:                                       # already tried from here, and it failed
+            return False
+        seen.add((i, j))
+        kanji = word[i - 1] if word[i] == "々" and i else word[i]
+        return any(reading.startswith(shape, j) and fits(i + 1, j + len(shape))
+                   for shape in _shapes(kanji, i > 0, i < len(word) - 1))
 
     return fits(0, 0)
 

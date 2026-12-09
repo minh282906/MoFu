@@ -2,9 +2,10 @@
 
 Detector settings start from the user's notebook (manga_ocr.ipynb); crops use the "contact" padding the
 detector's model card recommends.
-Both run on ONNX Runtime, on the processor, without keeping memory pools: about 1.1 GB in all. Detecting on
-the graphics card (use_gpu) saves a little over a second a page but doubles that. The runtime is imported only
-when the models are first loaded.
+Both run on ONNX Runtime without keeping memory pools: about 1.1 GB on the processor. The detectors move to a
+graphics card (built-in ones too) when there is a gigabyte to spare for it: detection 2.0 s a page on the
+processor, 0.5 s on built-in graphics, 0.2 s on an RTX 3070, the same boxes. The runtime is imported only when
+the models are first loaded.
 """
 
 from __future__ import annotations
@@ -54,6 +55,7 @@ OCR_FOLDER = "hayai-onnx"
 READER_PRECISION = "int8"      # what the model's author ships for processors
 FURIGANA_IDLE_SECONDS = 180    # without reading for this long, the furigana model gives its 2 GB back
 COMMIT_NEEDED_GB = 2.0         # measured: 1.1 GB while reading, a short rise to 1.8 while loading
+CARD_NEEDS_GB = 1.0            # measured: what the detectors take on top of that when on a graphics card
 MAX_NEW_TOKENS = 128
 WORKER_STACK_BYTES = 32 * 1024 * 1024
 
@@ -301,9 +303,10 @@ class _ModelThread:
                 done.set_exception(exc)
 
 
-def main_graphics_card() -> tuple[int, str]:
+def main_graphics_card(built_in: bool = False) -> tuple[int, str]:
     """(DirectML device number, name) of the card with the most memory of its own, or (-1, "") when there
-    is none. On laptops device 0 is often the processor's built-in graphics, not the NVIDIA card."""
+    is none. On laptops device 0 is often the processor's built-in graphics, not the NVIDIA card. A card
+    needs a gigabyte of its own to count, unless built_in: then the processor's graphics will do."""
     if sys.platform != "win32":
         return -1, ""
 
@@ -322,14 +325,14 @@ def main_graphics_card() -> tuple[int, str]:
         iid = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID("770aae78-f26f-4dba-a829-253c83d1b387").bytes_le)
         if ctypes.windll.dxgi.CreateDXGIFactory1(ctypes.byref(iid), ctypes.byref(factory)) != 0:
             return -1, ""
-        best, index = (-1, "", 0), 0
+        best, index = (-1, "", -1 if built_in else 1 << 30), 0
         while True:
             adapter = ctypes.c_void_p()
             if call(factory, 12, ctypes.c_uint, index, ctypes.c_void_p, ctypes.byref(adapter)) != 0:  # EnumAdapters1
                 break
             info = Description()
             call(adapter, 10, ctypes.c_void_p, ctypes.byref(info))                                   # GetDesc1
-            if not info.flags & 2 and info.video > max(best[2], 1 << 30):                           # not software
+            if not info.flags & 2 and info.video > best[2]:                                         # not software
                 best = (index, info.name, info.video)
             index += 1
         return best[0], best[1]
@@ -378,9 +381,10 @@ def decode_detections(output: np.ndarray, scale: float, pad: tuple[int, int], si
 class LocalOcr:
     """Both models, loaded once; every call is served by the same thread, one at a time."""
 
-    def __init__(self, folder: Path | None = None, use_gpu: bool = False) -> None:
+    def __init__(self, folder: Path | None = None, use_gpu: bool | None = None) -> None:
         self.folder = Path(folder) if folder else models_dir()
-        self.use_gpu = use_gpu
+        self.use_gpu = use_gpu            # None: use a graphics card when there is memory enough
+        self._on_card = False
         self.furigana = True              # also read the small kana beside the columns
         self.sfx = True                   # also read sound effects, listed apart
         self.device_name = ""
@@ -490,16 +494,38 @@ class LocalOcr:
 
         options = self._lean_options(ort)
         options.intra_op_num_threads = max(1, (os.cpu_count() or 4) // 2)  # leave the rest of the computer usable
+        self._on_card = self._card_wanted()
         self._detector, card_name = self._onnx_session(detector_file)
+        if card_name and not self._works(self._detector):       # an old driver may load and then fail
+            self._on_card = False
+            self._detector, card_name = self._onnx_session(detector_file)
         self._reader = HayaiOnnx(reader_folder, READER_PRECISION, ["CPUExecutionProvider"], options)
         self.device_name = card_name or "CPU"
         return self.device_name
+
+    def _card_wanted(self) -> bool:
+        """Three times faster detection costs a gigabyte; taken only when it leaves room for everything else."""
+        if self.use_gpu is not None:
+            return self.use_gpu
+        free = free_commit_gb()
+        needed = COMMIT_NEEDED_GB + CARD_NEEDS_GB + (FURIGANA_NEEDS_GB if self.furigana else 0)
+        return free is not None and free >= needed
+
+    @staticmethod
+    def _works(session: Any) -> bool:
+        try:
+            wanted = session.get_inputs()[0]
+            kind = np.float16 if "float16" in wanted.type else np.float32
+            session.run(None, {wanted.name: np.zeros((1, 3, 640, 640), dtype=kind)})
+            return True
+        except Exception:
+            return False
 
     def _onnx_session(self, path: Path) -> tuple[Any, str]:
         """(session, card name or "") on the graphics card through DirectML when possible."""
         import onnxruntime as ort
 
-        card, name = main_graphics_card() if self.use_gpu else (-1, "")
+        card, name = main_graphics_card(built_in=True) if self._on_card else (-1, "")
         if card >= 0 and "DmlExecutionProvider" in ort.get_available_providers():
             options = ort.SessionOptions()
             options.log_severity_level = 3

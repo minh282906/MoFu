@@ -85,7 +85,13 @@ class Chapter:
         return "\n\n\n".join(blocks) + "\n"
 
     def default_export(self) -> Path | None:
-        return self.folder / f"{self.folder.name}.txt" if self.folder else None
+        """Where the text goes without asking: the folder that was opened, or the one folder every opened
+        image is in. Pages from several folders have no single place, so the user is asked."""
+        folder = self.folder
+        if folder is None:
+            parents = {f.parent for f in self.files}
+            folder = next(iter(parents)) if len(parents) == 1 else None
+        return folder / f"{folder.name or 'MoFu'}.txt" if folder else None
 
 
 class Library:

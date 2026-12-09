@@ -96,6 +96,21 @@ class TestChapter(_Case):
         self.assertIn("saved", later.save_text(True, overwrite=True))
 
 
+    def test_images_opened_one_by_one_from_the_same_folder_are_saved_in_that_folder(self) -> None:
+        pages = sorted(self.chapter.glob("*.png"))
+        self.api.open_paths([str(p) for p in pages[:2]])           # not the folder itself, only some of its images
+        self.api.set_lines(0, [{"s": "あ", "box": [0, 0, 1, 1]}])
+        target = self.chapter / f"{self.chapter.name}.txt"
+        self.assertEqual(self.api.save_text(True), {"saved": str(target.resolve())})
+        self.assertTrue(target.is_file())
+        # images from two different folders have no one place: it would ask
+        other = self.root / "other"
+        other.mkdir()
+        shutil.copy(pages[0], other / "9.png")
+        chapter = self.api._library.chapter([pages[0], other / "9.png"], None)
+        self.assertIsNone(chapter.default_export())
+
+
 class TestAskingOnline(_Case):
     def test_it_exists_only_for_the_developer_and_sends_only_the_box(self) -> None:
         self.api.open_paths([str(self.chapter)])
@@ -248,10 +263,14 @@ class TestListedFurigana(unittest.TestCase):
         self.assertEqual(ruby.attach("彼女が俺を好きになる", ["かのじょ おれ", "す"], never),
                          "｜彼女《かのじょ》が｜俺《おれ》を｜好《す》きになる")
 
-    def test_otherwise_each_place_found_takes_the_reading_most_like_what_was_seen_there(self) -> None:
+    def test_the_strips_are_read_only_when_a_listed_piece_has_no_place(self) -> None:
+        text = "ここ最近恋愛にうつつを抜かし過ぎた"
+        never = lambda: self.fail("the strips need not be read")
+        self.assertEqual(ruby.attach(text, ["さいきん", "れんあい"], never),
+                         "ここ｜最近《さいきん》｜恋愛《れんあい》にうつつを抜かし過ぎた")
+        # one piece that fits nowhere without them: now they are read, and what only they saw comes along
         seen = "ここ｜最近《さいっさん》｜恋愛《れんあい》にうつつを抜かし｜過《す》ぎた"
-        self.assertEqual(ruby.attach("ここ最近恋愛にうつつを抜かし過ぎた", ["さいきん", "れんあい"], lambda: seen),
-                         "ここ｜最近《さいきん》｜恋愛《れんあい》にうつつを抜かし｜過《す》ぎた")
+        self.assertEqual(ruby.attach(text, ["さいっさん", "れんあい"], lambda: seen), seen)
 
     def test_the_reading_left_over_replaces_the_one_that_was_misread_at_the_place_left_over(self) -> None:
         seen = "｜全然《げっしょいし》｜進《すす》まなかった"
@@ -387,7 +406,12 @@ class TestIdleFurigana(unittest.TestCase):
 
 class TestMemory(unittest.TestCase):
     def test_the_app_asks_only_for_what_it_uses_and_the_numbers_never_look_equal(self) -> None:
-        self.assertFalse(LocalOcr().use_gpu)                # the graphics card doubles the memory used
+        self.assertIsNone(LocalOcr().use_gpu)               # decided by the memory free at loading time
+        with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=12.0):
+            self.assertTrue(LocalOcr()._card_wanted())
+        with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=4.0):
+            self.assertFalse(LocalOcr()._card_wanted())
+            self.assertTrue(LocalOcr(use_gpu=True)._card_wanted())
         with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=2.1):
             check_memory()
         with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=1.97):
