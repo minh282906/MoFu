@@ -196,6 +196,23 @@ class Api:
             ]
             self._chapter.save()
 
+    def remove_page(self, index: int) -> dict:
+        """Drop a page from the current workspace without deleting the file on disk."""
+        if self._chapter is None or (self._batch is not None and self._batch.is_alive()):
+            return {"error": "Busy"}
+        with self._lock:
+            if not self._chapter.remove_page(int(index)):
+                return {"error": "Invalid page"}
+            if not self._chapter.files:
+                self._chapter = None
+                return {"closed": True}
+            self._chapter.save()
+            self._library.remember(self._chapter)
+            counts = [len(self._chapter.pages[i]) if i in self._chapter.pages else None
+                      for i in range(len(self._chapter.files))]
+            return {"labels": self._chapter.labels(), "counts": counts,
+                    "page": min(int(index), len(self._chapter.files) - 1)}
+
     def _keep(self, chapter: Chapter, index: int, lines: list[dict]) -> None:
         with self._lock:
             chapter.pages[index] = lines

@@ -72,6 +72,16 @@ class Chapter:
         root = Path(os.path.commonpath([str(f.parent) for f in self.files]))
         return [f.relative_to(root).as_posix() for f in self.files]
 
+    def remove_page(self, index: int) -> bool:
+        """Remove a page from the chapter workspace (never deletes the file on disk)."""
+        if index < 0 or index >= len(self.files):
+            return False
+        self.files.pop(index)
+        self.pages = {(k - 1 if k > index else k): v for k, v in self.pages.items() if k != index}
+        self.original = {(k - 1 if k > index else k): v for k, v in self.original.items() if k != index}
+        self.page = min(self.page, len(self.files) - 1) if self.files else 0
+        return True
+
     def save(self) -> None:
         _write(self.store / "chapters" / f"{self.key}.json",
                {"pages": self.pages, "page": self.page, "original": self.original})

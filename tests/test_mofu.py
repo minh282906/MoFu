@@ -619,6 +619,24 @@ class TestRegionFiltering(unittest.TestCase):
             arr[y:y + 8, 36:44] = 0                                 # three uniform dots in a column
         self.assertEqual(ocr._region_text_ok(crop, arr, (0, 0, 80, 120), "...", from_detector=False), "...")
 
+    def test_remove_page_shifts_indices_and_keeps_disk_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            p1, p2 = root / "1.png", root / "2.png"
+            Image.new("RGB", (40, 60), "white").save(p1)
+            Image.new("RGB", (40, 60), "white").save(p2)
+            api = Api(Library(root / "store"), mock.MagicMock())
+            api.open_paths([str(p1), str(p2)])
+            api.set_lines(1, [{"s": "hello", "box": [0, 0, 10, 10]}])
+            res = api.remove_page(0)
+            self.assertEqual(res["labels"], ["2.png"])
+            self.assertEqual(res["counts"], [1])
+            self.assertEqual(res["page"], 0)
+            self.assertTrue(p1.exists())
+            closed = api.remove_page(0)
+            self.assertTrue(closed.get("closed"))
+            self.assertTrue(p2.exists())
+
     def test_single_stray_character_disagreed_by_vlm_is_dropped(self) -> None:
         ocr = LocalOcr()
         ocr.furigana = True

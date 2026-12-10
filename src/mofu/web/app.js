@@ -111,8 +111,28 @@ function paintStatus(){
   $('#count').textContent = chapter ? w.count(lines.length - effects) + (effects ? ` · ${effects} SFX` : '') : '';
   $('#dims').textContent = chapter ? `${size[0]} × ${size[1]}` : '';
 }
+let unreadHintShown = false, unreadHintTimer = 0, unreadHintHide = 0;
+function hideUnreadHint(){
+  clearTimeout(unreadHintTimer); clearTimeout(unreadHintHide);
+  const empty = $('#empty'); empty.hidden = true; empty.classList.remove('fading');
+}
 function paintNotes(){
-  const empty = $('#empty'); empty.hidden = !(chapter && unread && !quiet()); empty.textContent = t().unread;
+  const empty = $('#empty');
+  if (chapter && unread && !quiet()){
+    if (!unreadHintShown){
+      unreadHintShown = true;
+      empty.textContent = t().unread;
+      empty.classList.remove('fading');
+      empty.hidden = false;
+      clearTimeout(unreadHintTimer); clearTimeout(unreadHintHide);
+      unreadHintTimer = setTimeout(() => {
+        empty.classList.add('fading');
+        unreadHintHide = setTimeout(() => {empty.hidden = true; empty.classList.remove('fading')}, 460);
+      }, 3200);
+    }
+  } else if (quiet() || !chapter){
+    hideUnreadHint();
+  }
   $('#busy').textContent = t().reading;
 }
 
@@ -147,6 +167,22 @@ async function openChapter(opened){
   await showPage(chapter.page);
 }
 
+async function removePage(i){
+  if (!chapter || quiet() || batch || singleRun) return;
+  await flush();
+  const oldSrcs = $$('#pages img').map(img => img.getAttribute('src') || '');
+  const res = await api.remove_page(i);
+  if (!res || res.error){if (res?.error) toast(res.error); return}
+  if (res.closed){chapter = null; return goHome()}
+  chapter.labels = res.labels; chapter.counts = res.counts; chapter.page = res.page;
+  oldSrcs.splice(i, 1);
+  $('#pages').innerHTML = chapter.labels.map((name, k) =>
+    `<figure data-i="${k}" tabindex="0" title="${esc(name)}"><img data-i="${k}"${oldSrcs[k] ? ` src="${oldSrcs[k]}"` : ''} alt=""><figcaption>${k+1}</figcaption></figure>`).join('');
+  thumbs.disconnect();
+  $$('#pages img').forEach(img => {if (!img.getAttribute('src')) thumbs.observe(img)});
+  await showPage(res.page);
+  $(`#pages figure[data-i="${index}"]`)?.focus({preventScroll: true});
+}
 let showing = 0;
 async function showPage(i, byBatch){
   if (!chapter || (quiet() && !byBatch)) return;   // the view follows reading while it runs
@@ -699,7 +735,7 @@ function startSingle(kind, title, stoppable = false){
   endSingle();
   singleRun = {kind, title, sec: 0, timer: 0, stoppable, stopped: false};
   singleRun.timer = setInterval(() => {if (!singleRun) return; singleRun.sec++; paintSingle()}, 1000);
-  $('#empty').hidden = true;
+  hideUnreadHint();
   lock();
   if (kind === 'page') restartScan();
   paintSingle();
@@ -1255,8 +1291,20 @@ press('#guide', openGuide);
 press('#model', () => {if (model.state === 'error') tell(t().error, model.detail).then(() => api.load_models())});
 $('#recent').addEventListener('click', async e => {const b = e.target.closest('button[data-key]');
   if (b) openChapter(await api.open_recent(b.dataset.key))});
-$('#pages').addEventListener('click', e => {const f = e.target.closest('figure'); if (f) showPage(+f.dataset.i)});
-$('#pages').addEventListener('keydown', e => {if (e.key === 'Enter') showPage(+e.target.dataset.i)});
+$('#pages').addEventListener('click', e => {const f = e.target.closest('figure'); if (f){f.focus({preventScroll: true}); showPage(+f.dataset.i)}});
+$('#pages').addEventListener('keydown', e => {
+  const f = e.target.closest('figure'); if (!f) return;
+  if (e.key === 'Enter') showPage(+f.dataset.i);
+  else if (e.key === 'Delete'){e.preventDefault(); e.stopPropagation(); removePage(+f.dataset.i)}
+  else if (e.key === 'ArrowUp' || e.key === 'ArrowDown'){
+    e.preventDefault();
+    const next = +f.dataset.i + (e.key === 'ArrowUp' ? -1 : 1);
+    if (next >= 0 && next < (chapter?.labels.length || 0)){
+      showPage(next);
+      $(`#pages figure[data-i="${next}"]`)?.focus({preventScroll: true});
+    }
+  }
+});
 
 function splitter(handle, name, measure, low, high){
   const set = w => body.style.setProperty('--' + name, Math.round(Math.max(low, Math.min(high(), w))) + 'px');
