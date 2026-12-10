@@ -24,13 +24,20 @@ PAGE_HEIGHT = 2200      # enough to zoom in on; boxes are relative, so the size 
 THUMB_HEIGHT = 340
 
 
-def _line(text: str, box, sfx) -> dict:
-    """A line as it is kept; only sound effects carry the mark."""
-    return {"s": text, "box": box, "sfx": True} if sfx else {"s": text, "box": box}
+def _line(text: str, box, sfx, manual: bool = False, conf: float | None = None) -> dict:
+    """A line as it is kept; only sound effects and hand-marked boxes carry extra flags."""
+    item: dict = {"s": text, "box": box}
+    if sfx:
+        item["sfx"] = True
+    if manual:
+        item["manual"] = True
+    if conf is not None:
+        item["conf"] = round(float(conf), 2)
+    return item
 
 
 def _lines(items: list[dict]) -> list[dict]:
-    return [_line(i["text"], i["box_2d"], i.get("sfx")) for i in items]
+    return [_line(i["text"], i["box_2d"], i.get("sfx"), bool(i.get("manual")), i.get("conf")) for i in items]
 
 
 class Api:
@@ -183,7 +190,10 @@ class Api:
     def set_lines(self, index: int, lines: list[dict]) -> None:
         """What the user typed, reordered or deleted."""
         with self._lock:
-            self._chapter.pages[index] = [_line(str(x["s"]), x["box"], x.get("sfx")) for x in lines]
+            self._chapter.pages[index] = [
+                _line(str(x["s"]), x["box"], x.get("sfx"), bool(x.get("manual")), x.get("conf"))
+                for x in lines
+            ]
             self._chapter.save()
 
     def _keep(self, chapter: Chapter, index: int, lines: list[dict]) -> None:

@@ -1,27 +1,26 @@
-# Demo video: storyboard (about 2 minutes) / Kịch bản video demo (khoảng 2 phút)
+# Demo video: storyboard (~2 minutes) / Kịch bản video demo (khoảng 2 phút)
 
-Aim: calm and unhurried, real time (no sped-up clips), one idea per scene, captions on screen for at least 4 seconds.
-Mục tiêu: nhẹ nhàng, chạy thời gian thật (không tua nhanh), mỗi cảnh một ý, chú thích hiện tối thiểu 4 giây.
+Aim: calm and clear, real-time interactions showing every key workflow cleanly.
+Mục tiêu: rõ ràng, nhịp vừa phải, minh hoạ đủ các thao tác quan trọng trong bản hiện tại.
 
 | Time | Scene / Cảnh | What to show / Quay gì |
 |---|---|---|
-| 0:00 | Home | The faint logo, "no account, no API key, offline". |
-| 0:06 | Open a chapter | Drag a folder in, or `Ctrl+O`. Thumbnails appear. |
-| 0:14 | Read the chapter (`F5`) | Real time, 25 to 35 s: the pink scan line on the page, the logo ring filling, `n / total`, time left. |
-| 0:46 | Results | Page with boxes next to the list; click a box, the row lights up. |
-| 0:58 | Edit | Click a row (the `《》` marks appear), fix a character, `Enter` splits, `Backspace` joins. |
-| 1:12 | Furigana and SFX | The ふり button, the SFX section. |
-| 1:22 | A missed text | `Shift` + drag around it, `Enter`; a new row appears at the end. |
-| 1:34 | Look and feel | Zoom, light and dark theme, switch language. |
-| 1:44 | Save | `Ctrl+S`, choose with furigana, open the `.txt` to show `漢字《かんじ》`. |
-| 1:54 | End card | Repository link, "help us upgrade the models". |
+| 0:00 | Home | Faint MoFu logo, "100% offline, no API key". |
+| 0:05 | Open a chapter | Click *Open chapter folder* (`Ctrl+O`); thumbnails appear, toolbar shows `Play ALL` + `Play`. |
+| 0:11 | Read the chapter (`F5`) | Progress logo ring (`1 / 6` -> `6 / 6`), pink scan line, `Elapsed / Remaining / Speed`, `Pause` / `Stop` at left & right; scroll thumbnails freely while scanning; finishes with `Done.` toast and `Reload ALL` + `Reload` icons. |
+| 0:33 | Browse & Boxes | Turn pages with `←` / `→`, open Page Grid (`Ctrl+G`), toggle boxes (`B`), click a box to select its row. |
+| 0:44 | Edit & Instant Reorder | `Enter` enters edit mode (showing `《》`), `Shift+Enter` splits at the cursor, `Ctrl+Z` undoes, `Esc` discards unsaved typing, dragging `#` reorders immediately. |
+| 0:57 | Multi-select (`Shift` & `Ctrl`) | **5a:** `Shift+click` selects a range (`2 → 5`) to move together (`Ctrl+↑`); **5b:** `Ctrl+click` picks separate rows (`1, 4, 6`) to delete at once (`Del` / `Ctrl+Z`). |
+| 1:07 | Furigana & SFX | Toggle **ふり** (`R`), expand/collapse the SFX section at the bottom. |
+| 1:16 | Missed text (`M` / `Shift` + drag + `Space`) | Switch to page 5 (`41.png`), zoom into handwritten `入れ替わる`, toggle `M` and draw box, show floating `#picks` bar (*Read marked areas [Space]* / *Clear all [Esc]*), press `Space` -> spinning MoFu logo + `Stop` button -> `入れ替わる` appended. |
+| 1:34 | Re-read one page (`F6`) | Press `F6` -> spinning MoFu ring + pink scan sweep for the active page. |
+| 1:40 | Settings, Theme & Language | Open Settings (`Ctrl+,`): show *Shift area marking* mode & key remapping; toggle Light/Dark (`Ctrl+T`) and `EN`/`VI`. |
+| 1:54 | Save & End card | `Ctrl+S` -> *With furigana* -> show exported `.txt` (`漢字《かんじ》`), end card. |
 
-## Recording tips
-- OBS Studio, 1920x1080, 30 or 60 fps, window about 1280x760 so text stays readable. Move the mouse slowly.
-- Add captions in Clipchamp or DaVinci Resolve. Export H.264 MP4 (1080p).
-- For the README, drag the MP4 into the GitHub editor (see the README) to get a `user-attachments` link.
-- A short, smooth GIF teaser from the MP4 (10 seconds starting at the reading scene):
+## Recording notes
+- Recorded at `1280x760` (30 fps H.264 MP4) directly against the app UI in `src/mofu/web/`.
+- Teaser GIF (`10` seconds starting at the batch reading scene):
 
 ```powershell
-ffmpeg -ss 14 -t 10 -i demo.mp4 -vf "fps=12,scale=880:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=5" teaser.gif
+ffmpeg -ss 10 -t 10 -i docs/media/MoFu-demo-en.mp4 -vf "fps=12,scale=880:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=5" docs/media/MoFu-demo-en.gif
 ```

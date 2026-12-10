@@ -447,6 +447,7 @@ class LocalOcr:
         self._furi_timer: threading.Timer | None = None
         self._read_lock = threading.RLock()
         self._pool: ThreadPoolExecutor | None = None
+        self._strip_pool: ThreadPoolExecutor | None = None
         self.settings: DetectSettings = recommended(DetectSettings.detector)
         self._thread = _ModelThread()
 
@@ -532,8 +533,9 @@ class LocalOcr:
             crop = shown(pad)
             return self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
 
-        return ruby.attach(text, listed, lambda: ruby.annotate(image, gray, box, text, self._read_text), closer,
-                           lambda: ruby.spots(image, gray, box, text, self._read_text))
+        reader = self._strip_reader()
+        return ruby.attach(text, listed, lambda: ruby.annotate(image, gray, box, text, reader), closer,
+                           lambda: ruby.spots(image, gray, box, text, reader))
 
     def _load_now(self) -> str:
         if self.ready:
@@ -606,8 +608,26 @@ class LocalOcr:
         return options
 
     def _read_text(self, image: Image.Image) -> str:
-        with self._read_lock:                  # the furigana worker reads strips too: one reading at a time
-            return str(self._reader.read(image.convert("RGB"), MAX_NEW_TOKENS)).strip()
+        # ONNX Runtime InferenceSession.run() is thread-safe and shares the weights across threads without extra RAM.
+        return str(self._reader.read(image.convert("RGB"), MAX_NEW_TOKENS)).strip()
+
+    def _strip_worker(self) -> ThreadPoolExecutor:
+        """Small CPU worker pool so furigana strips and multi-view checks run concurrently on one shared session."""
+        if self._strip_pool is None:
+            self._strip_pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="mofu-strips")
+        return self._strip_pool
+
+    def _strip_reader(self) -> Callable[[Image.Image], str]:
+        """Callable passed to ruby.annotate / ruby.spots: carries .many for parallel strip reads on real sessions."""
+        read = self._read_text
+        if self._reader is None:
+            return read
+
+        def call(image: Image.Image) -> str:
+            return read(image)
+
+        call.many = lambda images: list(self._strip_worker().map(read, images))
+        return call
 
     def _furi_worker(self) -> ThreadPoolExecutor:
         """One thread that asks the furigana model for blocks while the main thread reads the next ones."""
@@ -786,7 +806,12 @@ class LocalOcr:
             if any(c.isalpha() for c in text) and not weak_effect(text, sure[box]):
                 found.append((text, box, True))
         for index, future in pending:           # the furigana of each block, in the order they were asked for
-            found[index][0] = future.result()
+            annotated = future.result()
+            found[index][0] = annotated
+            found[index][1] = ruby.box_with_furigana(
+                gray, found[index][1], annotated,
+                [b for b in boxes if b != found[index][1]],
+            )
         return self._join_letters(image, [tuple(entry) for entry in found])
 
     def _join_letters(self, image: Image.Image, found: list[tuple]) -> list[tuple]:
@@ -827,17 +852,66 @@ class LocalOcr:
         detector finds nothing there, the whole region is read as one block."""
         return self._thread.run(lambda: self._read_region_now(path, region))
 
+    def _region_text_ok(self, crop: Image.Image, gray: np.ndarray, box: tuple,
+                        text: str, from_detector: bool) -> str:
+        """Drop hallucinated dots or stray single strokes when a hand-drawn region holds only artwork."""
+        if not text or looped(text) or gibberish(text):
+            return ""
+        if set(text) <= set(".…‥・ "):
+            dots = dot_line(gray, box)
+            return "..." * max(1, round(dots[0] / 3)) if dots else ""
+        stripped = _MARKS.sub("", text)
+        if not stripped:
+            return ""
+        if len(stripped) <= 1:
+            part = crop if not from_detector else crop.crop(tuple(int(v) for v in box[:4]))
+            if self.furigana:
+                vlm = _MARKS.sub("", self._vlm_text(part))
+                if not vlm or (stripped not in vlm and vlm not in stripped):
+                    return ""
+            elif not from_detector:
+                smaller = part.resize(
+                    (max(8, int(part.width * 0.8)), max(8, int(part.height * 0.8))),
+                    Image.Resampling.LANCZOS,
+                )
+                if _MARKS.sub("", self._read_text(smaller)) != stripped:
+                    return ""
+        return text
+
     def _read_region_now(self, path: Path, region: tuple[int, int, int, int]) -> list[dict]:
         self._load_now()
         page = load_rgb_image(path)
         crop = page.crop(region)
-        found = self._read_blocks(crop)
+        crop_gray = np.asarray(crop.convert("L"), dtype=np.uint8)
+        used = self.settings
+        found_raw = self._read_blocks(crop)
+        found: list[tuple[str, tuple, bool]] = []
+        for text, box, sfx in found_raw:
+            kept = self._region_text_ok(crop, crop_gray, box, text, from_detector=True)
+            if kept:
+                found.append((kept, box, sfx))
+        manual_fallback = False
         if not found:
-            text = self._read_text(crop)
-            found = [(text, (0, 0, *crop.size), False)] if text else []
+            raw_text = self._read_checked(crop)
+            text = self._region_text_ok(crop, crop_gray, (0, 0, *crop.size), raw_text, from_detector=False)
+            if text:
+                found = [(text, (0, 0, *crop.size), False)]
+                manual_fallback = True
+        if not found:
+            return []
+        crop_confs: list[float | None] = [None] * len(found)
+        floor = 0.01 if used.detector.startswith("yolo") else 0.05
+        crop_cands = [c for c in self._candidates(crop, floor, used) if c[4] > floor]
+        for i, (_, box, _) in enumerate(found):
+            best_conf = max(
+                (c[4] for c in crop_cands
+                 if _area((max(c[0], box[0]), max(c[1], box[1]), min(c[2], box[2]), min(c[3], box[3])))
+                 >= 0.4 * min(_area(c), _area(box))),
+                default=0.0 if manual_fallback else None,
+            )
+            crop_confs[i] = round(float(best_conf), 2) if best_conf is not None else None
         # A crop seen on its own looks like plain text to the detector. What kind of lettering it is, is
         # judged as when the whole page is read.
-        used = self.settings
         seen = self._candidates(page, used.sfx_conf, used) if self.sfx else []
         effects = [e for e in seen if e[5] != TEXT_CLASS]
         speech = [t for t in seen if t[5] == TEXT_CLASS and t[4] > used.conf]
@@ -850,7 +924,7 @@ class LocalOcr:
                 found[i] = (text, box, True)
         left, top = region[0], region[1]
         return [
-            {"id": number, "text": text, "sfx": sfx,
+            {"id": number, "text": text, "sfx": sfx, "manual": True, "conf": crop_confs[number - 1],
              "box_2d": to_box_2d((box[0] + left, box[1] + top, box[2] + left, box[3] + top), *page.size)}
             for number, (text, box, sfx) in enumerate(found, 1)
         ]

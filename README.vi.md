@@ -38,7 +38,7 @@ MoFu thử một hướng khác: **model chuyên biệt chạy trên máy** cho 
 - **Furigana** gắn vào từng chữ (hoặc cụm chữ) ngay trong dòng; hiển thị ruby trên giao diện; xuất kèm hoặc không kèm furigana.
 - **SFX** (tiếng động) tách riêng, khung màu xanh lá, bật/tắt khi xuất.
 - **Chỉnh tay như bảng tính:** một dòng ứng với một khung, sửa ngay tại dòng; tách câu, gộp câu, kéo đổi thứ tự, hoàn tác.
-- **Đọc thêm vùng bị sót:** giữ `Shift` và kéo chuột quanh vùng, app đọc và thêm vào cuối danh sách (không đụng các dòng cũ).
+- **Đọc thêm vùng bị sót:** giữ `Shift` và kéo chuột quanh vùng (hoặc bấm `M`), rồi nhấn `Space`; app đọc và thêm vào cuối danh sách (không đụng các dòng cũ).
 - Đọc **cả chương** theo lô, có tạm dừng/dừng, báo bằng âm thanh khi xong. Lúc đang đọc, vệt quét hồng chạy trên trang đang đọc và vòng logo là thanh tiến trình.
 - Zoom đến 500%, ảnh thu nhỏ, lưới trang, giao diện sáng/tối, **tiếng Việt và tiếng Anh**, phím tắt đổi được.
 - **Hoàn toàn offline.** Dữ liệu (cài đặt, chương gần đây) ở `%LOCALAPPDATA%\MoFu`.
@@ -70,13 +70,13 @@ Lần đầu mở, Windows có thể báo *"Windows protected your PC"* vì chư
 ## Cách dùng
 
 1. **Mở chương:** `Ctrl+O` hoặc kéo thả thư mục/ảnh vào cửa sổ (`Ctrl+Shift+O` để mở ảnh lẻ).
-2. **Đọc:** `F5` đọc cả chương, `F6` đọc lại trang đang xem. Khi đang đọc cả chương, các nút chuyển trang bị khoá để tránh lẫn, khung và danh sách tạm ẩn: kết quả hiện ra khi đọc xong hoặc khi bạn tạm dừng.
-3. **Đọc thêm một vùng:** `Shift` + kéo chuột quanh chữ bị sót, rồi `Enter` (hoặc nút *Đọc các khung đã chọn*). `Esc` bỏ các khung chờ.
-4. **Chỉnh tay:** bấm khung hoặc bấm dòng để sửa ngay tại chỗ (dòng đang sửa hiện cả `《》`). `Enter` tách câu; `Backspace` ở đầu dòng gộp với dòng trên; kéo cột số để đổi thứ tự; `Ctrl+Delete` xoá dòng; `Ctrl+Z` / `Ctrl+Y` hoàn tác / làm lại.
+2. **Đọc:** `F5` đọc cả chương (khi mở từ 2 trang trở lên), `F6` đọc hoặc đọc lại trang đang xem. Khi đang đọc cả chương, các nút chuyển trang bị khoá còn cột ảnh thu nhỏ vẫn cuộn tự do; kết quả hiện ra khi đọc xong hoặc khi bạn tạm dừng.
+3. **Đọc thêm một vùng:** `Shift` + kéo chuột quanh chữ bị sót (có thể bật kiểu rê chuột trong Cài đặt hoặc bấm `M`), rồi nhấn `Space` (hoặc nút *Đọc các khung đã chọn*; có nút *Dừng* khi đọc nhiều khung). `Esc` xoá toàn bộ khung đang chọn.
+4. **Chỉnh tay:** bấm khung trên trang hoặc bấm số thứ tự để chọn dòng (`↑` / `↓` chuyển dòng, `Shift` + bấm hoặc `Shift` + `↑` / `↓` chọn cả dải để dời/xoá cùng lúc, `Ctrl` + bấm chọn nhiều dòng rời để xoá hàng loạt); bấm đúp, nhấn `Enter` hoặc bấm thẳng vào chữ để sửa tại chỗ (dòng đang sửa hiện cả `《》`). Khi đang sửa, `Enter` lưu và thoát về chế độ chọn, `Esc` huỷ phần vừa gõ, `Shift+Enter` tách câu tại vị trí trỏ, `Backspace` ở đầu dòng gộp với dòng trên. `Ctrl+↑/↓` hoặc kéo cột số để đổi thứ tự; `Delete` / `Ctrl+Delete` xoá các dòng đang chọn; `Ctrl+Z` / `Ctrl+Y` hoàn tác / làm lại.
 5. **Furigana:** nút **ふり** (phím `R`) bật/tắt hiển thị.
 6. **Lưu:** `Ctrl+S` ghi `<tên thư mục>.txt` vào thư mục chương (app hỏi chữ thuần hay kèm furigana). Mở ảnh lẻ từ nhiều thư mục thì hỏi nơi lưu.
 
-Khác: `Ctrl+G` lưới trang, `Ctrl+←/→` chuyển trang, `Ctrl+lăn chuột` đổi cỡ chữ danh sách, `Ctrl+D` hiện/ẩn khung, `Ctrl+T` đổi sáng/tối, `F11` toàn màn hình, `Ctrl+,` Cài đặt.
+Khác: `←` / `→` chuyển trang, `Ctrl+G` lưới trang, `Ctrl+lăn chuột` đổi cỡ chữ danh sách, `B` hiện/ẩn khung, `Ctrl+T` đổi sáng/tối, `F11` toàn màn hình, `Ctrl+,` Cài đặt.
 
 Định dạng furigana trong file: `漢字《かんじ》`; khi cách đọc ứng với nhiều chữ liền nhau dùng `｜` đánh dấu đầu chữ gốc, ví dụ `｜今世《こんせ》のわたし`.
 
@@ -267,6 +267,21 @@ Cần Python 3.11 và [uv](https://docs.astral.sh/uv/).
 ```powershell
 uv sync
 uv run mofu
+```
+
+**Chế độ nhà phát triển / Developer mode** (tuỳ chọn — **người dùng cuối không cần bật**; chỉ dành cho ai muốn thử nghiệm sâu, tinh chỉnh tham số bộ dò khung và kiểm tra đầu ra mô hình):
+
+- Mở nút `Ctrl+D` (soi mọi khung ứng viên của bộ dò kèm độ tin cậy, và hiện nhãn `M` + độ tin cậy của khung khoanh tay).
+- Mở thêm mục tinh chỉnh ngưỡng/tham số bộ dò trong **Cài đặt**.
+
+```powershell
+$env:MOFU_DEV="1"; uv run mofu
+```
+
+Khi muốn tắt đi trong cùng cửa sổ PowerShell, hãy xoá biến môi trường thay vì gán `0`:
+
+```powershell
+Remove-Item Env:MOFU_DEV -ErrorAction SilentlyContinue; uv run mofu
 ```
 
 Model **không** nằm trong git. Đặt vào thư mục `models/`:

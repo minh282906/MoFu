@@ -549,6 +549,86 @@ class TestFurigana(unittest.TestCase):
     def test_a_blank_page_has_no_strips(self) -> None:
         self.assertEqual(ruby.strips(np.full((100, 100), 255, np.uint8), (10, 10, 60, 90)), ([], []))
 
+    def test_box_with_furigana_grows_to_enclose_vertical_and_horizontal_readings(self) -> None:
+        gray = np.full((340, 260), 255, np.uint8)
+        for top in (20, 120, 220):
+            gray[top:top + 80, 46:104] = 0
+            gray[top + 14:top + 66, 56:94] = 255
+        for y in range(130, 190, 20):
+            gray[y:y + 15, 118:136] = 0                             # vertical furigana on the right
+        box = (40, 18, 110, 302)
+        # untouched when there is no furigana in text
+        self.assertEqual(ruby.box_with_furigana(gray, box, "欲しいもの"), box)
+        grown = ruby.box_with_furigana(gray, box, "｜欲《ほ》しいもの")
+        self.assertGreaterEqual(grown[2], 136)
+        # never crosses halfway into a neighbour on the right
+        clamped = ruby.box_with_furigana(gray, box, "｜欲《ほ》しいもの", neighbours=[(140, 18, 200, 302)])
+        self.assertLessEqual(clamped[2], 125)
+
+        hgray = self._row_of_letters()
+        hbox = (50, 56, 340, 154)
+        hgrown = ruby.box_with_furigana(hgray, hbox, "｜学校《がく》へ")
+        self.assertLessEqual(hgrown[1], 32)
+
+        # Tight single-column box where glyph width ≈ box width (e.g. 律子)
+        tgray = np.full((140, 120), 255, np.uint8)
+        tgray[12:58, 10:58] = 0
+        tgray[20:50, 18:50] = 255
+        tgray[64:110, 11:58] = 0
+        tgray[72:102, 19:50] = 255
+        tgray[16:105, 62:74] = 0                                   # small furigana right beside x2=58
+        tgrown = ruby.box_with_furigana(tgray, (10, 10, 58, 112), "｜律子《りつこ》")
+        self.assertGreaterEqual(tgrown[2], 74)
+
+    def test_parallel_strip_reader_matches_sequential_order(self) -> None:
+        page = Image.new("RGB", (120, 120), "white")
+        gray = np.asarray(page.convert("L"))
+        calls: list[int] = []
+
+        def read(crop) -> str:
+            return "がく"
+
+        def read_many(crops: list) -> list[str]:
+            calls.append(len(crops))
+            return ["がく" for _ in crops]
+
+        read.many = read_many
+        columns = [(40, 10, 70, 110)]
+        small = [((74, 14, 86, 44), 0), ((74, 60, 86, 90), 0)]
+        with mock.patch.object(ruby, "strips", return_value=(columns, small)):
+            out = ruby.annotate(page, gray, (40, 10, 70, 110), "学校へ", read)
+        self.assertEqual(out, "｜学校《がくがく》へ")
+        self.assertIn(2, calls)
+
+
+class TestRegionFiltering(unittest.TestCase):
+    def test_hallucinated_dots_without_printed_dots_are_dropped(self) -> None:
+        ocr = LocalOcr()
+        ocr.furigana = False
+        crop = Image.new("RGB", (120, 120), "white")
+        gray = np.asarray(crop.convert("L"))
+        self.assertEqual(ocr._region_text_ok(crop, gray, (0, 0, 120, 120), "...", from_detector=False), "")
+        self.assertEqual(ocr._region_text_ok(crop, gray, (0, 0, 120, 120), "……", from_detector=True), "")
+
+    def test_real_printed_dots_in_a_region_are_kept(self) -> None:
+        ocr = LocalOcr()
+        ocr.furigana = False
+        crop = Image.new("RGB", (80, 120), "white")
+        arr = np.asarray(crop.convert("L")).copy()
+        for y in (20, 40, 60):
+            arr[y:y + 8, 36:44] = 0                                 # three uniform dots in a column
+        self.assertEqual(ocr._region_text_ok(crop, arr, (0, 0, 80, 120), "...", from_detector=False), "...")
+
+    def test_single_stray_character_disagreed_by_vlm_is_dropped(self) -> None:
+        ocr = LocalOcr()
+        ocr.furigana = True
+        crop = Image.new("RGB", (100, 100), "white")
+        gray = np.asarray(crop.convert("L"))
+        ocr._vlm_text = lambda img: "ワ"
+        self.assertEqual(ocr._region_text_ok(crop, gray, (0, 0, 100, 100), "ン", from_detector=False), "")
+        ocr._vlm_text = lambda img: "え"
+        self.assertEqual(ocr._region_text_ok(crop, gray, (0, 0, 100, 100), "え", from_detector=False), "え")
+
 
 if __name__ == "__main__":
     unittest.main()

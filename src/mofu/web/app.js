@@ -3,19 +3,19 @@
 
 const TEXT = {
   vi: {nav:'Ẩn / hiện cột trang', open:'Mở thư mục chương', save:'Lưu chữ ra file .txt',
-    ocr:'Đọc các trang chưa đọc', reread:'Đọc lại trang này', region:'Khoanh vùng cần đọc (hoặc Shift + kéo)', readPicks: n => `Đọc các khung đã chọn (${n})`, dropPicks:'Bỏ hết', nothingNew:'Các chỗ đó đã có trong danh sách.', readingPick: (i, n) => `Đang đọc khung ${i}/${n}…`,
+    ocr:'Đọc các trang chưa đọc', ocrAgain:'Đọc lại cả chương', readPage:'Đọc trang này', reread:'Đọc lại trang này', region:'Khoanh vùng cần đọc (hoặc Shift + kéo)', readPicks: n => `Đọc các khung đã chọn (${n})`, dropPicks:'Bỏ hết', nothingNew:'Các chỗ đó đã có trong danh sách.', readingPick: (i, n) => `Đang đọc khung ${i} / ${n}…`, readingPickOne:'Đang đọc khung đã chọn…', readingPage:'Đang đọc…', readingAI:'Đang hỏi AI…', stopping:'Đang dừng…',
     prev:'Trang trước', next:'Trang sau', zoomout:'Thu nhỏ', fit:'Xem trọn trang', zoomin:'Phóng to',
     reset:'Trả trang về chữ máy đọc', settings:'Cài đặt', openImages:'Mở ảnh lẻ', saveAs:'Lưu thành…', pages:'Xem mọi trang',
-    undo:'Hoàn tác', redo:'Làm lại', up:'Đưa câu lên', down:'Đưa câu xuống', remove:'Xoá câu', add:'Thêm câu',
+    undo:'Hoàn tác', redo:'Làm lại', editLine:'Sửa câu đang chọn', up:'Đưa câu lên', down:'Đưa câu xuống', remove:'Xoá câu', add:'Thêm câu',
     general:'Chung', detect:'Dò khung', shortcuts:'Phím tắt', language:'Ngôn ngữ', themeName:'Giao diện', dark:'Tối', light:'Sáng',
     exportDefault:'Kiểu chữ khi lưu', furiRead:'Đọc furigana', furiNote:'Tắt đi thì đọc nhanh hơn và đỡ tốn khoảng 2,5 GB bộ nhớ.',
     sound:'Âm báo khi đọc xong mà app không ở trước', detector:'Model dò khung', conf:'Ngưỡng tin cậy',
     conf2:'Ngưỡng của model bổ sung', sfx_conf:'Ngưỡng tin cậy của SFX', iou:'Ngưỡng chồng nhau (iou)', imgsz:'Cỡ ảnh đưa vào model', pad_cap:'Nới mảnh ảnh khi đọc',
     tighten:'Co khung sát chữ', recommended:'Giá trị đề xuất', seeAll:'Hiện mọi khung kèm độ tin cậy', seeBoxes:'Xem mọi khung kèm độ tin cậy', askAI:'Debug: AI online đọc lại khung đang chọn (gửi mảnh ảnh đi)', pickLine:'Chọn một khung trước',
-    seeNote:'Xanh lá: app giữ. Cam: bị lọc vì lồng nhau. Xám: dưới ngưỡng. Xanh dương: SFX (nét đứt: dưới ngưỡng).', keyHelp:'Bấm vào một phím tắt rồi nhấn phím mới. Esc để huỷ.',
+    seeNote:'Xanh lá: app giữ. Cam: bị lọc vì lồng nhau. Xám: dưới ngưỡng. Xanh dương: SFX (nét đứt: dưới ngưỡng). Tím nét đứt (M): khung khoanh tay.', keyHelp:'Bấm vào một phím tắt rồi nhấn phím mới. Esc để huỷ.',
     search:'Tìm phím tắt…', resetAll:'Đặt lại tất cả', none:'chưa đặt', press:'Nhấn phím…', apply:'OK',
     gFile:'Tệp', gPage:'Trang', gView:'Xem', gRead:'Đọc chữ', gEdit:'Sửa câu', noOriginal:'Trang này chưa được máy đọc.',
-    textSize:'Cỡ chữ trong danh sách', textNote:'Hoặc giữ Ctrl rồi lăn chuột trên danh sách.', sfxRead:'Đọc SFX (thử nghiệm)', sfxNote:'Tiếng động vẽ trên tranh, liệt kê riêng ở cuối.', sfxExport:'Ghi SFX vào file khi lưu',
+    textSize:'Cỡ chữ trong danh sách', textNote:'Hoặc giữ Ctrl rồi lăn chuột trên danh sách.', shiftMark:'Khoanh vùng bằng Shift', shiftDrag:'Giữ Shift + kéo chuột', shiftHover:'Giữ Shift và rê chuột (không cần ấn chuột)', shiftNote:'Đưa trỏ lên ảnh trước khi nhấn Shift nếu dùng chế độ rê chuột.', sfxRead:'Đọc SFX (thử nghiệm)', sfxNote:'Tiếng động vẽ trên tranh, liệt kê riêng ở cuối.', sfxExport:'Ghi SFX vào file khi lưu',
     boxes:'Ẩn / hiện khung chữ', furi:'Ẩn / hiện furigana', lang:'Switch to English', theme:'Đổi sáng / tối', full:'Toàn màn hình',
     split:'Kéo để đổi bề ngang, bấm đúp để về mặc định', row:'Kéo để đổi thứ tự, Del để xoá', home:'Về màn hình chính',
     pause:'Tạm dừng / chạy tiếp', stop:'Dừng',
@@ -32,21 +32,21 @@ const TEXT = {
     allReadTitle:'Cả chương đã đọc rồi', allRead:'Đọc lại sẽ thay các chỗ bạn đã sửa.', again:'Đọc lại tất cả', cancel:'Huỷ', ok:'Đóng',
     saveTitle:'Lưu ra file .txt', saveBody:'Chọn kiểu chữ trong file.', withFuri:'Kèm furigana', plain:'Chữ thuần',
     existsTitle:'File đã có sẵn', exists: f => `${f} đã có trong thư mục chương.`, overwrite:'Ghi đè', saved: p => 'Đã lưu: ' + p,
-    error:'Có lỗi', guideBody:'1. Mở thư mục một chương.\n2. Nhấn F5 để đọc cả chương.\n3. Soát từng trang: mỗi khung là một dòng. Cách đọc viết là 漢字《かんじ》.\n   Enter tách câu, Backspace ở đầu dòng gộp với câu trên, ↑ ↓ đổi dòng.\n4. Lăn chuột để phóng, kéo để di chuyển trang, Shift + kéo để khoanh vùng (khoanh nhiều chỗ được), rồi Enter để đọc.\n5. Nhấn Ctrl+S để lưu.'},
+    error:'Có lỗi', guideBody:'1. Mở thư mục một chương.\n2. Nhấn F5 để đọc cả chương.\n3. Soát từng trang: mỗi khung là một dòng. Cách đọc viết là 漢字《かんじ》.\n   Shift+Enter tách câu, Backspace ở đầu dòng gộp với câu trên, ↑ ↓ đổi dòng.\n4. Lăn chuột để phóng, kéo để di chuyển trang, Shift + kéo để khoanh vùng (khoanh nhiều chỗ được), rồi Space để đọc.\n5. Nhấn Ctrl+S để lưu.'},
   en: {nav:'Show or hide pages', open:'Open a chapter folder', save:'Save text as .txt',
-    ocr:'Read the unread pages', reread:'Read this page again', region:'Mark areas to read (or Shift + drag)', readPicks: n => `Read the marked areas (${n})`, dropPicks:'Clear', nothingNew:'All of that is already listed.', readingPick: (i, n) => `Reading area ${i}/${n}…`,
+    ocr:'Read the unread pages', ocrAgain:'Read the whole chapter again', readPage:'Read this page', reread:'Read this page again', region:'Mark areas to read (or Shift + drag)', readPicks: n => `Read marked areas (${n})`, dropPicks:'Clear all', nothingNew:'All of that is already listed.', readingPick: (i, n) => `Reading area ${i} / ${n}…`, readingPickOne:'Reading marked area…', readingPage:'Reading…', readingAI:'Asking AI…', stopping:'Stopping…',
     prev:'Previous page', next:'Next page', zoomout:'Zoom out', fit:'Fit page', zoomin:'Zoom in',
     reset:'Put the page back as it was read', settings:'Settings', openImages:'Open images', saveAs:'Save as…', pages:'All pages',
-    undo:'Undo', redo:'Redo', up:'Move line up', down:'Move line down', remove:'Delete line', add:'Add line',
+    undo:'Undo', redo:'Redo', editLine:'Edit selected line', up:'Move line up', down:'Move line down', remove:'Delete line', add:'Add line',
     general:'General', detect:'Detection', shortcuts:'Keyboard shortcuts', language:'Language', themeName:'Appearance', dark:'Dark', light:'Light',
     exportDefault:'Text style when saving', furiRead:'Read furigana', furiNote:'Off: faster, and about 2.5 GB less memory.',
     sound:'Sound when reading finishes in the background', detector:'Detection model', conf:'Confidence threshold',
     conf2:'Second model threshold', sfx_conf:'Sound effect threshold', iou:'Overlap threshold (iou)', imgsz:'Image size for the model', pad_cap:'Crop padding for reading',
     tighten:'Shrink boxes onto lettering', recommended:'Recommended values', seeAll:'Show every box with its confidence', seeBoxes:'Show every box with its confidence', askAI:'Debug: an online AI reads the selected box (sends that crop)', pickLine:'Select a box first',
-    seeNote:'Green: kept. Orange: nested, filtered. Grey: below. Blue: sound effects (dashed: below).', keyHelp:'Click a shortcut, then press the new keys. Esc cancels.',
+    seeNote:'Green: kept. Orange: nested, filtered. Grey: below. Blue: sound effects (dashed: below). Purple dashed (M): hand-marked area.', keyHelp:'Click a shortcut, then press the new keys. Esc cancels.',
     search:'Search a shortcut…', resetAll:'Reset all', none:'not set', press:'Press keys…', apply:'OK',
     gFile:'File', gPage:'Pages', gView:'View', gRead:'Reading', gEdit:'Lines', noOriginal:'This page has not been read yet.',
-    textSize:'Text size in the list', textNote:'Or hold Ctrl and scroll over the list.', sfxRead:'Read sound effects (experimental)', sfxNote:'Lettering drawn into the art, listed apart at the end.', sfxExport:'Write sound effects when saving',
+    textSize:'Text size in the list', textNote:'Or hold Ctrl and scroll over the list.', shiftMark:'Shift area marking', shiftDrag:'Hold Shift + drag mouse', shiftHover:'Hold Shift and move cursor (no mouse button)', shiftNote:'Place the cursor over the page before pressing Shift in cursor-move mode.', sfxRead:'Read sound effects (experimental)', sfxNote:'Lettering drawn into the art, listed apart at the end.', sfxExport:'Write sound effects when saving',
     boxes:'Show or hide text boxes', furi:'Show or hide furigana', lang:'Chuyển sang tiếng Việt', theme:'Light or dark', full:'Full screen',
     split:'Drag to resize, double-click to reset', row:'Drag to reorder, Del to delete', home:'Back to start',
     pause:'Pause or resume', stop:'Stop',
@@ -59,11 +59,11 @@ const TEXT = {
     loading:'Loading models…', ready: d => 'Models ready · ' + d, failed:'Models failed to load (click for details)',
     reading:'Reading…', unread:'This page has not been read. Press F6 to read it, F5 for the whole chapter.', nothing:'No text found.',
     noImages:'No images found there.', progress: (p, i, n) => `Reading page ${p} (${i}/${n})`, paused:'Paused',
-    done:'Finished.', stopped:'Stopped. What was read is kept.', pageFailed: p => `Could not read page ${p}.`,
+    done:'Done.', stopped:'Stopped. What was read is kept.', pageFailed: p => `Could not read page ${p}.`,
     allReadTitle:'The whole chapter has been read', allRead:'Reading again replaces your corrections.', again:'Read all again', cancel:'Cancel', ok:'Close',
     saveTitle:'Save as .txt', saveBody:'Choose how the text is written.', withFuri:'With furigana', plain:'Plain text',
     existsTitle:'File already exists', exists: f => `${f} is already in the chapter folder.`, overwrite:'Overwrite', saved: p => 'Saved: ' + p,
-    error:'Something went wrong', guideBody:'1. Open a chapter folder.\n2. Press F5 to read the whole chapter.\n3. Check each page: one line per box. Readings are written 漢字《かんじ》.\n   Enter splits a line, Backspace at its start joins it to the one above, ↑ ↓ move.\n4. Wheel zooms, drag moves the page, Shift + drag marks areas (as many as you like), Enter reads them.\n5. Press Ctrl+S to save.'}};
+    error:'Something went wrong', guideBody:'1. Open a chapter folder.\n2. Press F5 to read the whole chapter.\n3. Check each page: one line per box. Readings are written 漢字《かんじ》.\n   Shift+Enter splits a line, Backspace at its start joins it to the one above, ↑ ↓ move.\n4. Wheel zooms, drag moves the page, Shift + drag marks areas (as many as you like), Space reads them.\n5. Press Ctrl+S to save.'}};
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const body = document.body, list = $('#list'), sheet = $('#sheet'), view = $('main');
@@ -73,7 +73,7 @@ const ruby = s => esc(s).replace(/｜([^《｜]+)《([^》]*)》/g, rubied)
   .replace(/([一-鿿㐀-䶿々]+)《([^》]*)》/g, rubied);
 
 let api, lang = 'vi', recent = [], chapter = null, index = 0, lines = [], unread = false, size = [1, 1];
-let current = 0, zoom = 0, undos = [], redos = [], typed = false, seen = null, keymap = {}, prefs = {}, model = {state:'idle', detail:''}, batch = null, furiExport = true;
+let current = -1, anchor = -1, pickedRows = new Set(), zoom = 0, undos = [], redos = [], typed = false, editOrigin = null, seen = null, keymap = {}, prefs = {}, model = {state:'idle', detail:''}, batch = null, singleRun = null, furiExport = true;
 const t = () => TEXT[lang];
 // one cross-fade for the whole window; a hidden window cannot animate, it just changes
 function fade(change){
@@ -82,8 +82,8 @@ function fade(change){
 }
 
 // ------------------------------------------------------------ small pieces
-function toast(message){const el = $('#toast'); el.textContent = message; el.hidden = false;
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => el.hidden = true, 4500)}
+function toast(message){const el = $('#toast'); el.hidden = true; void el.offsetWidth; el.textContent = message; el.hidden = false;
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => el.hidden = true, 3200)}
 function ask(title, message, buttons){
   const d = $('#ask'); d.querySelector('h3').textContent = title; d.querySelector('p').textContent = message;
   return new Promise(done => {
@@ -112,7 +112,7 @@ function paintStatus(){
   $('#dims').textContent = chapter ? `${size[0]} × ${size[1]}` : '';
 }
 function paintNotes(){
-  const empty = $('#empty'); empty.hidden = !(chapter && unread); empty.textContent = t().unread;
+  const empty = $('#empty'); empty.hidden = !(chapter && unread && !quiet()); empty.textContent = t().unread;
   $('#busy').textContent = t().reading;
 }
 
@@ -138,6 +138,7 @@ const thumbs = new IntersectionObserver(seen => seen.forEach(async entry => {
 async function openChapter(opened){
   if (!opened){toast(t().noImages); return}
   await flush();
+  endSingle();
   chapter = opened; batch = null; $('#progress').hidden = true; lock();
   $('#pages').innerHTML = chapter.labels.map((name, i) =>
     `<figure data-i="${i}" tabindex="0" title="${esc(name)}"><img data-i="${i}" alt=""><figcaption>${i+1}</figcaption></figure>`).join('');
@@ -148,16 +149,16 @@ async function openChapter(opened){
 
 let showing = 0;
 async function showPage(i, byBatch){
-  if (!chapter || (batch && !batch.paused && !byBatch)) return;   // the view follows the batch while it runs
+  if (!chapter || (quiet() && !byBatch)) return;   // the view follows reading while it runs
   i = Math.max(0, Math.min(chapter.labels.length - 1, i));
   await flush();
   const turn = ++showing, data = await api.page(i);
   if (turn !== showing) return;                       // a later page was asked for meanwhile
-  index = i; size = data.size; unread = data.lines === null; lines = data.lines || []; undos = []; redos = []; seen = null; current = -1; picks = [];
+  index = i; size = data.size; unread = data.lines === null; lines = data.lines || []; undos = []; redos = []; seen = null; current = -1; anchor = -1; pickedRows = new Set(); picks = []; cancelShiftDraw();
   $('#page').src = data.image;
   $('#pager').textContent = `${i+1} / ${chapter.labels.length}`;
   $$('#pages figure').forEach(f => f.toggleAttribute('aria-current', +f.dataset.i === i));
-  paintDone(); $(`#pages figure[data-i="${i}"]`)?.scrollIntoView({block:'nearest'});
+  paintDone(); if (!byBatch) $(`#pages figure[data-i="${i}"]`)?.scrollIntoView({block:'nearest'});
   view.scrollTo(0, 0); draw(); paint(); if (byBatch) restartScan();
   if (prefs.seeAll) lookAtAll();
 }
@@ -177,34 +178,73 @@ function paintBoxes(){
     Object.assign(b.style, {top: y1/10+'%', left: x1/10+'%', height: (y2-y1)/10+'%', width: (x2-x1)/10+'%'});
     sheet.append(b);
   };
-  if (seen) seen.forEach(s => put(s.box, 'seen ' + s.state + (s.sfx ? ' sfx' : ''), s.conf.toFixed(2)));
-  else lines.forEach((line, i) => {if (line.box) put(line.box, (line.sfx ? 'sfx ' : '') + (i === current ? 'on' : ''), label(i), i)});
+  if (seen){
+    seen.forEach(s => put(s.box, 'seen ' + s.state + (s.sfx ? ' sfx' : ''), s.conf.toFixed(2)));
+    lines.forEach(line => {
+      if (line.box && line.manual){
+        const tag = line.conf != null ? `M ${line.conf.toFixed(2)}` : 'M';
+        put(line.box, 'seen manual' + (line.sfx ? ' sfx' : ''), tag);
+      }
+    });
+  } else lines.forEach((line, i) => {if (line.box) put(line.box, (line.sfx ? 'sfx ' : '') + (i === current ? 'on' : ''), label(i), i)});
   paintPicks();
 }
 // dialogue is numbered 1, 2, 3; sound effects, kept after it, S1, S2
 const label = i => lines[i].sfx ? 'S' + (i - lines.findIndex(l => l.sfx) + 1) : i + 1;
 const rowOf = i => list.querySelector(`li[data-i="${i}"]`);
 function paint(){
-  const row = (line, i) => `<li data-i="${i}" class="${line.sfx ? 'sfx' : ''}"><span class="n" draggable="${!quiet()}" tabindex="0" data-tip="row">${label(i)}</span>
+  const row = (line, i) => `<li data-i="${i}" class="${line.sfx ? 'sfx' : ''}"><span class="n" tabindex="0" data-tip="row">${label(i)}</span>
     <div class="t" lang="ja" contenteditable="${quiet() ? 'false' : 'plaintext-only'}" spellcheck="false">${ruby(line.s)}</div></li>`;
   const first = lines.findIndex(l => l.sfx), talk = first < 0 ? lines.length : first;
   let html = lines.slice(0, talk).map(row).join('');
   if (first >= 0) html += `<li class="sfxhead"><button aria-expanded="${!!prefs.sfx_open}"><span class="i">${prefs.sfx_open ? '\uE70D' : '\uE76C'}</span>SFX <small>${lines.length - first}</small></button></li>`
     + (prefs.sfx_open ? lines.slice(first).map((line, k) => row(line, first + k)).join('') : '');
   list.innerHTML = html || (unread ? '' : `<li class="none">${esc(t().nothing)}</li>`);
-  paintBoxes(); select(current); paintStatus(); paintNotes();
+  paintBoxes(); syncSelection(); paintStatus(); paintNotes();
 }
 function openEffects(open){
-  if (!open && lines[current]?.sfx) current = -1;           // a selected effect would open the list again
+  if (!open && lines[current]?.sfx){current = -1; anchor = -1; pickedRows = new Set()}           // a selected effect would open the list again
   prefs.sfx_open = open; api.set_setting('sfx_open', open); paint();
+}
+function syncSelection(reveal){
+  $$('#list li[data-i]').forEach(r => r.classList.toggle('on', pickedRows.has(+r.dataset.i)));
+  $$('.box[data-i]').forEach(b => b.classList.toggle('on', pickedRows.has(+b.dataset.i)));
+  rowOf(current)?.scrollIntoView({block:'nearest'});
+  if (reveal) $(`.box[data-i="${current}"]`)?.scrollIntoView({block:'nearest', inline:'nearest'});
 }
 function select(i, reveal){
   current = i >= 0 ? Math.min(lines.length - 1, +i) : -1;
+  anchor = current;
+  pickedRows = current >= 0 ? new Set([current]) : new Set();
   if (lines[current]?.sfx && !prefs.sfx_open) return openEffects(true);
-  $$('#list li[data-i]').forEach(r => r.classList.toggle('on', +r.dataset.i === current));
-  $$('.box[data-i]').forEach(b => b.classList.toggle('on', +b.dataset.i === current));
-  rowOf(current)?.scrollIntoView({block:'nearest'});
-  if (reveal) $(`.box[data-i="${current}"]`)?.scrollIntoView({block:'nearest', inline:'nearest'});
+  syncSelection(reveal);
+}
+function selectRange(to, reveal){
+  if (to < 0 || !lines[to]) return;
+  const base = anchor >= 0 && lines[anchor] ? anchor : (current >= 0 ? current : to);
+  anchor = base;
+  const lo = Math.min(base, to), hi = Math.max(base, to);
+  const visible = new Set(visibleLineIndices());
+  pickedRows = new Set();
+  for (let k = lo; k <= hi; k++) if (visible.has(k)) pickedRows.add(k);
+  if (!pickedRows.size) pickedRows.add(to);
+  current = to;
+  if (lines[current]?.sfx && !prefs.sfx_open) return openEffects(true);
+  syncSelection(reveal);
+}
+const isContiguous = sel => sel.length <= 1 || sel.every((v, k) => k === 0 || v === sel[k - 1] + 1);
+function togglePick(i, reveal){
+  if (i < 0 || !lines[i]) return;
+  if (pickedRows.has(i)){
+    pickedRows.delete(i);
+    if (current === i) current = pickedRows.size ? [...pickedRows].pop() : -1;
+  } else {
+    pickedRows.add(i);
+    current = i;
+  }
+  anchor = current;
+  if (current >= 0 && lines[current]?.sfx && !prefs.sfx_open) return openEffects(true);
+  syncSelection(reveal);
 }
 function edit(i, at){
   if (lines[i]?.sfx && !prefs.sfx_open) openEffects(true);
@@ -223,7 +263,11 @@ const caret = field => {const s = getSelection(); if (!s.rangeCount) return [0, 
 // saving what was typed: shortly after the last key, and before leaving the page
 let pending = null, timer = 0;
 function changed(){
-  unread = false; pending = {index, lines: lines.map(l => ({s: l.s, box: l.box, sfx: !!l.sfx}))};
+  unread = false; pending = {index, lines: lines.map(l => ({
+    s: l.s, box: l.box, sfx: !!l.sfx,
+    ...(l.manual ? {manual: true} : {}),
+    ...(l.conf != null ? {conf: l.conf} : {}),
+  }))};
   chapter.counts[index] = lines.length; clearTimeout(timer); timer = setTimeout(flush, 400);
 }
 async function flush(){
@@ -235,28 +279,123 @@ async function flush(){
 function remember(){undos.push(JSON.stringify(lines)); if (undos.length > 100) undos.shift(); redos = []; typed = false}
 function travel(from, to){
   if (!from.length) return;
-  document.activeElement?.blur(); to.push(JSON.stringify(lines)); lines = JSON.parse(from.pop()); typed = false; changed(); paint();
+  document.activeElement?.blur(); to.push(JSON.stringify(lines)); lines = JSON.parse(from.pop()); typed = false;
+  current = Math.min(current, lines.length - 1); anchor = current; pickedRows = current >= 0 ? new Set([current]) : new Set();
+  changed(); paint();
 }
 const undo = () => travel(undos, redos), redo = () => travel(redos, undos);
-function rearrange(work, focusAt){
+function rearrange(work, focusAt, keepSelection){
   remember(); work();
   const picked = lines[current];                          // sound effects stay after the dialogue
+  const keptRefs = keepSelection ? [...pickedRows].map(k => lines[k]).filter(Boolean) : [];
+  const anchorRef = keepSelection && anchor >= 0 ? lines[anchor] : null;
   lines = [...lines.filter(l => !l.sfx), ...lines.filter(l => l.sfx)]; current = lines.indexOf(picked);
+  if (keepSelection && keptRefs.length){
+    pickedRows = new Set(keptRefs.map(r => lines.indexOf(r)).filter(k => k >= 0));
+    anchor = anchorRef ? lines.indexOf(anchorRef) : current;
+  } else {
+    anchor = current;
+    pickedRows = current >= 0 ? new Set([current]) : new Set();
+  }
   changed(); paint(); if (focusAt !== undefined && current >= 0) edit(current, focusAt);
 }
 const talkEnd = () => {const first = lines.findIndex(l => l.sfx); return first < 0 ? lines.length : first};
-function removeLine(i = current){if (lines[i]) rearrange(() => {lines.splice(i, 1); current = Math.min(i, lines.length - 1)})}
+function removeLine(i = current){
+  if (!lines[i] && !pickedRows.size) return;
+  const keepSelect = !document.activeElement?.matches?.('.t');
+  const targets = pickedRows.size > 1 && pickedRows.has(i)
+    ? [...pickedRows].filter(k => lines[k]).sort((a, b) => a - b)
+    : (lines[i] ? [i] : []);
+  if (!targets.length) return;
+  rearrange(() => {
+    for (let k = targets.length - 1; k >= 0; k--) lines.splice(targets[k], 1);
+    current = Math.min(targets[0], lines.length - 1);
+  });
+  if (keepSelect && current >= 0) rowOf(current)?.querySelector('.n')?.focus({preventScroll: true});
+}
 function moveLine(step){
-  const to = current + step; if (!lines[current] || !lines[to] || !lines[to].sfx !== !lines[current].sfx) return;
-  rearrange(() => {[lines[current], lines[to]] = [lines[to], lines[current]]; current = to});
+  const sel = pickedRows.size > 1 && pickedRows.has(current)
+    ? [...pickedRows].filter(k => lines[k]).sort((a, b) => a - b)
+    : (lines[current] ? [current] : []);
+  if (!sel.length || !isContiguous(sel)) return;
+  const kind = !!lines[sel[0]].sfx;
+  if (sel.some(k => !!lines[k].sfx !== kind)) return;
+  const edge = step < 0 ? sel[0] + step : sel[sel.length - 1] + step;
+  if (!lines[edge] || !!lines[edge].sfx !== kind) return;
+  const wasEditing = document.activeElement?.matches?.('.t');
+  const at = wasEditing ? caret(document.activeElement)[0] : undefined;
+  rearrange(() => {
+    const moved = sel.map(k => lines[k]);
+    const currentRef = lines[current], anchorRef = anchor >= 0 ? lines[anchor] : currentRef;
+    for (let k = sel.length - 1; k >= 0; k--) lines.splice(sel[k], 1);
+    const insertAt = Math.max(0, Math.min(lines.length, sel[0] + step));
+    lines.splice(insertAt, 0, ...moved);
+    current = lines.indexOf(currentRef);
+    anchor = lines.indexOf(anchorRef);
+    pickedRows = new Set(moved.map(m => lines.indexOf(m)));
+  }, at, true);
+  if (!wasEditing) rowOf(current)?.querySelector('.n')?.focus({preventScroll: true});
+}
+function visibleLineIndices(){
+  return $$('#list > li[data-i]').map(el => +el.dataset.i);
+}
+function stepSelect(step, extend){
+  const visible = visibleLineIndices();
+  if (!visible.length) return;
+  const pos = visible.indexOf(current);
+  const next = pos < 0 ? (step > 0 ? visible[0] : visible[visible.length - 1])
+    : visible[Math.max(0, Math.min(visible.length - 1, pos + step))];
+  const inList = list.contains(document.activeElement);
+  if (extend) selectRange(next, true); else select(next, true);
+  if (inList) rowOf(next)?.querySelector('.n')?.focus({preventScroll: true});
 }
 function addLine(){if (chapter) rearrange(() => {const sfx = !!lines[current]?.sfx; current = current >= 0 ? current + 1 : talkEnd(); lines.splice(current, 0, {s:'', box:null, sfx})}, 0)}
 const union = (a, b) => !a ? b : !b ? a : [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
 
-list.addEventListener('focusin', e => {const li = e.target.closest('li[data-i]'); if (!li) return; select(li.dataset.i); typed = false;
-  if (e.target.matches('.t') && e.target.querySelector('ruby')) e.target.textContent = lines[current].s});
+function commitEdit(field, i){
+  editOrigin = null;
+  getSelection()?.removeAllRanges();
+  field.blur();
+  flush();
+  if (i >= 0) rowOf(i)?.querySelector('.n')?.focus({preventScroll: true});
+}
+function discardEdit(field){
+  const li = field.closest('li[data-i]');
+  const i = li ? +li.dataset.i : -1;
+  if (editOrigin && editOrigin.i === i && lines[i]){
+    if (lines[i].s !== editOrigin.s){
+      lines[i].s = editOrigin.s;
+      field.textContent = editOrigin.s;
+      if (typed){undos.pop(); typed = false}
+      changed(); flush();
+    }
+  }
+  editOrigin = null;
+  getSelection()?.removeAllRanges();
+  field.blur();
+  if (i >= 0) rowOf(i)?.querySelector('.n')?.focus({preventScroll: true});
+}
+
+list.addEventListener('focusin', e => {const li = e.target.closest('li[data-i]'); if (!li) return;
+  const idx = +li.dataset.i; typed = false;
+  if (e.target.matches('.t')){
+    select(idx);
+    editOrigin = {i: idx, s: lines[idx]?.s ?? ''};
+    if (e.target.querySelector('ruby')) e.target.textContent = lines[current].s;
+  } else if (pickedRows.has(idx) && pickedRows.size > 1){
+    current = idx; syncSelection();
+  } else select(idx);
+});
 list.addEventListener('focusout', e => {if (!e.target.matches('.t')) return;
-  const line = lines[+e.target.closest('li').dataset.i]; if (line) e.target.innerHTML = ruby(line.s)});
+  const idx = +e.target.closest('li').dataset.i;
+  if (editOrigin && editOrigin.i === idx) editOrigin = null;
+  const line = lines[idx]; if (line) e.target.innerHTML = ruby(line.s)});
+list.addEventListener('beforeinput', e => {
+  if (e.target.matches('.t') && (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph')) e.preventDefault();
+});
+list.addEventListener('keypress', e => {
+  if (e.target.matches('.t') && e.key === 'Enter') e.preventDefault();
+});
 list.addEventListener('input', e => {
   const i = +e.target.closest('li').dataset.i;
   if (!typed){remember(); typed = true}
@@ -270,32 +409,144 @@ list.addEventListener('keydown', e => {
   if (quiet()) return;
   const li = e.target.closest('li[data-i]'); if (!li || e.ctrlKey || e.altKey || e.isComposing) return;
   const i = +li.dataset.i;
-  if (!e.target.matches('.t')){if (e.key === 'Delete'){e.preventDefault(); removeLine(i); rowOf(current)?.querySelector('.n')?.focus()} return}
+  if (!e.target.matches('.t')){
+    if (e.key === 'Delete'){e.preventDefault(); removeLine(i)}
+    return;
+  }
   const [at, picked] = caret(e.target), text = lines[i].s;
-  if (e.key === 'Enter'){                                  // split at the cursor
-    e.preventDefault();
-    rearrange(() => {lines[i] = {...lines[i], s: text.slice(0, at)}; lines.splice(i + 1, 0, {...lines[i], s: text.slice(at)}); current = i + 1}, 0);
+  if (e.key === 'Enter'){
+    e.preventDefault(); e.stopPropagation();
+    if (e.shiftKey){                                       // Shift+Enter splits strictly inside the text
+      if (at <= 0 || at >= text.length) return;
+      editOrigin = null;
+      rearrange(() => {lines[i] = {...lines[i], s: text.slice(0, at)}; lines.splice(i + 1, 0, {...lines[i], s: text.slice(at)}); current = i + 1}, 0);
+    } else {                                               // Enter saves and returns to Select mode
+      commitEdit(e.target, i);
+    }
   } else if (e.key === 'Backspace' && at === 0 && !picked && i > 0 && !lines[i - 1].sfx === !lines[i].sfx){   // join to the line above
     e.preventDefault(); const joint = lines[i - 1].s.length;
     rearrange(() => {lines[i - 1] = {...lines[i - 1], s: lines[i - 1].s + text, box: union(lines[i - 1].box, lines[i].box)}; lines.splice(i, 1); current = i - 1}, joint);
   } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown'){
     e.preventDefault(); const to = i + (e.key === 'ArrowUp' ? -1 : 1); if (lines[to]){e.target.blur(); edit(to, at)}
-  } else if (e.key === 'Escape') e.target.blur();
+  }
 });
-let held = null;
-list.addEventListener('dragstart', e => {held = e.target.matches?.('.n') ? +e.target.closest('li').dataset.i : null});
-list.addEventListener('dragover', e => {if (held === null) return; e.preventDefault();
-  $$('#list li').forEach(r => r.classList.toggle('over', r === e.target.closest('li')))});
-list.addEventListener('dragend', () => {held = null; $$('#list li').forEach(r => r.classList.remove('over'))});
-// dropped among the sound effects (or on their heading) a line becomes one, and the other way round
-list.addEventListener('drop', e => {
-  const li = e.target.closest('li'); if (held === null || !li || li.classList.contains('none')) return;
-  e.preventDefault(); const from = held; held = null;
-  const head = li.classList.contains('sfxhead'), to = head ? lines.length : +li.dataset.i;
-  rearrange(() => {
-    const sfx = head || !!lines[to].sfx, [line] = lines.splice(from, 1);
-    lines.splice(to, 0, {...line, sfx}); current = lines.findIndex(l => l.box === line.box && l.s === line.s);
-  });
+// instant drag-to-reorder via Pointer Events + Shift-click range selection
+list.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || quiet()) return;
+  const row = e.target.closest('li[data-i]');
+  if (!row) return;
+  if (e.shiftKey){
+    e.preventDefault();
+    document.activeElement?.blur();
+    const to = +row.dataset.i;
+    selectRange(to, true);
+    rowOf(to)?.querySelector('.n')?.focus({preventScroll: true});
+    return;
+  }
+  if (e.ctrlKey || e.metaKey){
+    e.preventDefault();
+    document.activeElement?.blur();
+    const to = +row.dataset.i;
+    togglePick(to, true);
+    if (current >= 0) rowOf(current)?.querySelector('.n')?.focus({preventScroll: true});
+    return;
+  }
+  const handle = e.target.closest('.n');
+  if (!handle) return;
+  e.preventDefault();
+  document.activeElement?.blur();
+  const from = +row.dataset.i, startY = e.clientY;
+  const moving = pickedRows.has(from) && pickedRows.size > 1
+    ? [...pickedRows].filter(k => lines[k]).sort((a, b) => a - b)
+    : [from];
+  let dragging = false, targetLi = null, dropAfter = false;
+  handle.setPointerCapture(e.pointerId);
+
+  const clearMarks = () => {
+    $$('#list li.over, #list li.over-after').forEach(r => r.classList.remove('over', 'over-after'));
+  };
+  const updateTarget = clientY => {
+    const rect = list.getBoundingClientRect();
+    if (clientY < rect.top + 28) list.scrollTop -= 10;
+    else if (clientY > rect.bottom - 28) list.scrollTop += 10;
+    const rows = $$('#list > li:not(.none)');
+    targetLi = null; dropAfter = false;
+    for (const r of rows){
+      const box = r.getBoundingClientRect();
+      if (clientY < box.bottom){
+        targetLi = r;
+        dropAfter = !r.classList.contains('sfxhead') && clientY > box.top + box.height / 2;
+        break;
+      }
+    }
+    if (!targetLi && rows.length){targetLi = rows[rows.length - 1]; dropAfter = !targetLi.classList.contains('sfxhead')}
+    clearMarks();
+    if (targetLi) targetLi.classList.add(dropAfter ? 'over-after' : 'over');
+  };
+
+  const move = ev => {
+    if (!isContiguous(moving)) return;
+    if (!dragging && Math.abs(ev.clientY - startY) < 4) return;
+    if (!dragging){
+      dragging = true;
+      moving.forEach(k => rowOf(k)?.classList.add('dragging'));
+      body.classList.add('dragging-row');
+    }
+    updateTarget(ev.clientY);
+  };
+  const finish = commit => {
+    handle.removeEventListener('pointermove', move);
+    handle.removeEventListener('pointerup', up);
+    handle.removeEventListener('pointercancel', cancel);
+    moving.forEach(k => rowOf(k)?.classList.remove('dragging'));
+    body.classList.remove('dragging-row');
+    clearMarks();
+    if (!dragging){
+      select(from, true);
+      handle.focus({preventScroll: true});
+      return;
+    }
+    if (!commit || !targetLi) return;
+    const head = targetLi.classList.contains('sfxhead');
+    if (head){
+      if (moving.every(k => lines[k]?.sfx)) return;
+      rearrange(() => {
+        const items = moving.map(k => ({...lines[k], sfx: true}));
+        const currentRef = items[moving.indexOf(from)] || items[0];
+        for (let k = moving.length - 1; k >= 0; k--) lines.splice(moving[k], 1);
+        lines.push(...items);
+        current = lines.indexOf(currentRef);
+        anchor = lines.indexOf(items[0]);
+        pickedRows = new Set(items.map(it => lines.indexOf(it)));
+      }, undefined, true);
+    } else {
+      const idx = +targetLi.dataset.i;
+      const sfx = !!lines[idx]?.sfx;
+      const rawInsert = dropAfter ? idx + 1 : idx;
+      const insertAt = rawInsert - moving.filter(k => k < rawInsert).length;
+      if (insertAt === moving[0] && moving.length === moving[moving.length - 1] - moving[0] + 1 && moving.every(k => !!lines[k]?.sfx === sfx)){
+        selectRange(moving[moving.length - 1], true);
+        if (moving.length === 1) select(from, true);
+        rowOf(current)?.querySelector('.n')?.focus({preventScroll: true});
+        return;
+      }
+      rearrange(() => {
+        const items = moving.map(k => ({...lines[k], sfx}));
+        const currentRef = items[moving.indexOf(from)] || items[0];
+        for (let k = moving.length - 1; k >= 0; k--) lines.splice(moving[k], 1);
+        lines.splice(insertAt, 0, ...items);
+        current = lines.indexOf(currentRef);
+        anchor = lines.indexOf(items[0]);
+        pickedRows = new Set(items.map(it => lines.indexOf(it)));
+      }, undefined, true);
+    }
+    rowOf(current)?.querySelector('.n')?.focus({preventScroll: true});
+  };
+  const up = () => finish(true);
+  const cancel = () => finish(false);
+  handle.addEventListener('pointermove', move);
+  handle.addEventListener('pointerup', up);
+  handle.addEventListener('pointercancel', cancel);
 });
 list.addEventListener('click', e => {if (e.target.closest('.sfxhead button')) openEffects(!prefs.sfx_open)});
 // files dragged in from outside must be allowed to drop; Python then receives their paths
@@ -322,6 +573,7 @@ const fitPage = () => {zoom = 0; draw()};
 new ResizeObserver(draw).observe(view);
 // a mouse wheel zooms; a touchpad's two fingers scroll and its pinch (Ctrl) zooms; Shift moves sideways
 view.addEventListener('wheel', e => {
+  cancelShiftDraw();
   const notch = !e.deltaX && Math.abs(e.deltaY) >= 50;
   if (e.shiftKey && !e.ctrlKey){e.preventDefault(); view.scrollLeft += e.deltaY || e.deltaX; return}
   if (!e.ctrlKey && !notch) return;
@@ -338,17 +590,59 @@ function paintPicks(){
     const el = document.createElement('div'); el.className = 'pick'; placed(el, area);
     el.innerHTML = `<button data-pick="${k}" aria-label="×">×</button>`; sheet.append(el);
   });
-  $('#picks').hidden = !picks.length;
-  $('#picks .read').textContent = t().readPicks(picks.length); $('#picks .drop').textContent = t().dropPicks;
+  $('#picks').hidden = !picks.length || !!singleRun;
+  $('#picks .read').innerHTML = `${esc(t().readPicks(picks.length))} <kbd>Space</kbd>`;
+  $('#picks .drop').innerHTML = `${esc(t().dropPicks)} <kbd>Esc</kbd>`;
 }
-const dropPicks = () => {picks = []; marking(false); paintPicks()};
-let panned = false;
+const dropPicks = () => {cancelShiftDraw(); picks = []; marking(false); paintPicks()};
+let panned = false, lastPointer = null, shiftDraw = null;
+const shareOf = pt => {
+  const frame = sheet.getBoundingClientRect();
+  return [Math.min(1, Math.max(0, (pt.x - frame.left) / frame.width)),
+          Math.min(1, Math.max(0, (pt.y - frame.top) / frame.height))];
+};
+const onSheet = pt => {
+  if (!pt) return false;
+  const r = sheet.getBoundingClientRect();
+  return r.width > 0 && r.height > 0 && pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom;
+};
+function cancelShiftDraw(){
+  if (!shiftDraw) return;
+  shiftDraw.mark.remove();
+  shiftDraw = null;
+}
+function startShiftDraw(){
+  if (shiftDraw || prefs.shift_mark !== 'hover' || !chapter || quiet() || !onSheet(lastPointer)) return;
+  if ($('#ask').open || $('#settings').open || $('#grid').open || $('#howto').open) return;
+  const from = shareOf(lastPointer), mark = document.createElement('div');
+  mark.id = 'marquee';
+  sheet.append(mark);
+  shiftDraw = {from, mark, area: null};
+}
+function finishShiftDraw(){
+  if (!shiftDraw) return;
+  const {area, mark} = shiftDraw;
+  shiftDraw = null;
+  mark.remove();
+  const frame = sheet.getBoundingClientRect();
+  if (area && (area[2]-area[0]) * frame.width > 8 && (area[3]-area[1]) * frame.height > 8){
+    picks.push(area); paintPicks();
+  }
+}
+addEventListener('pointermove', e => {
+  lastPointer = {x: e.clientX, y: e.clientY};
+  if (!shiftDraw) return;
+  const to = shareOf(lastPointer);
+  shiftDraw.area = [Math.min(shiftDraw.from[0], to[0]), Math.min(shiftDraw.from[1], to[1]),
+                    Math.max(shiftDraw.from[0], to[0]), Math.max(shiftDraw.from[1], to[1])];
+  placed(shiftDraw.mark, shiftDraw.area);
+});
 view.addEventListener('pointerdown', e => {
   if (e.button > 1 || !chapter) return;
   panned = false;
   const cross = e.target.closest('[data-pick]');
-  if (cross){e.preventDefault(); panned = true; picks.splice(+cross.dataset.pick, 1); return paintPicks()}
-  if (e.button === 0 && (body.classList.contains('marking') || e.shiftKey) && !(batch && !batch.paused)) return markArea(e);
+  if (cross){cancelShiftDraw(); e.preventDefault(); panned = true; picks.splice(+cross.dataset.pick, 1); return paintPicks()}
+  if (e.button === 0 && (body.classList.contains('marking') || e.shiftKey) && !quiet()){cancelShiftDraw(); return markArea(e)}
   e.preventDefault(); document.activeElement?.blur();
   const from = [e.clientX, e.clientY, view.scrollLeft, view.scrollTop];
   const move = ev => {
@@ -380,16 +674,58 @@ function markArea(e){
   };
   addEventListener('pointermove', move); addEventListener('pointerup', up);
 }
-// a click on a box goes to its line; a click on the art lets go of the line
+// a click on a box selects its line; double-clicking opens it to edit; clicking the art lets go of the line
 view.addEventListener('click', e => {
   if (panned) return;
-  const b = e.target.closest('.box[data-i]'); if (b) edit(+b.dataset.i); else {document.activeElement?.blur(); select(-1)}
+  const b = e.target.closest('.box[data-i]');
+  if (b){
+    document.activeElement?.blur();
+    const idx = +b.dataset.i;
+    if (e.shiftKey) selectRange(idx, true);
+    else if (e.ctrlKey || e.metaKey) togglePick(idx, true);
+    else select(idx);
+    if (current >= 0) rowOf(current)?.querySelector('.n')?.focus({preventScroll:true});
+  }
+  else {document.activeElement?.blur(); select(-1)}
+});
+view.addEventListener('dblclick', e => {
+  if (quiet()) return;
+  const b = e.target.closest('.box[data-i]');
+  if (b) edit(+b.dataset.i);
 });
 
 // ------------------------------------------------------------ reading
-async function busy(work){
-  $('#busy').hidden = false; $('#empty').hidden = true;
-  try {return await work()} finally {$('#busy').hidden = true; paintNotes()}
+function startSingle(kind, title, stoppable = false){
+  endSingle();
+  singleRun = {kind, title, sec: 0, timer: 0, stoppable, stopped: false};
+  singleRun.timer = setInterval(() => {if (!singleRun) return; singleRun.sec++; paintSingle()}, 1000);
+  $('#empty').hidden = true;
+  lock();
+  if (kind === 'page') restartScan();
+  paintSingle();
+}
+function updateSingle(title){
+  if (!singleRun) return;
+  singleRun.title = title;
+  paintSingle();
+}
+function endSingle(){
+  if (!singleRun) return;
+  clearInterval(singleRun.timer);
+  singleRun = null;
+  lock();
+  paintNotes();
+}
+function paintSingle(){
+  if (!singleRun) return;
+  const titleEl = $('#rSingleTitle'), subEl = $('#rSingleSub'), stopWrap = $('#rSingleStop');
+  if (titleEl) titleEl.textContent = singleRun.stopped ? t().stopping : singleRun.title;
+  if (subEl) subEl.textContent = clock(singleRun.sec);
+  if (stopWrap){
+    stopWrap.hidden = !singleRun.stoppable;
+    const btn = stopWrap.querySelector('button');
+    if (btn) btn.disabled = !!singleRun.stopped;
+  }
 }
 // whether two boxes [y1, x1, y2, x2] are the same piece of lettering
 const samePlace = (a, b) => {
@@ -399,14 +735,16 @@ const samePlace = (a, b) => {
 };
 let readingPicks = false;
 async function readPicks(){
-  if (!picks.length || readingPicks) return;
+  if (!picks.length || readingPicks || quiet()) return;
   const page = index, key = chapter, areas = picks.slice(), added = [];
-  let found = 0;
+  let found = 0, stopped = false;
   readingPicks = true; marking(false);
+  startSingle('picks', areas.length === 1 ? t().readingPickOne : t().readingPick(1, areas.length), true);
   try {
     for (const [k, area] of areas.entries()){
-      $('#picks').hidden = true;
-      const result = await busy(() => {$('#busy').textContent = t().readingPick(k + 1, areas.length); return api.read_region(page, area)});
+      if (singleRun?.stopped){stopped = true; break}
+      updateSingle(areas.length === 1 ? t().readingPickOne : t().readingPick(k + 1, areas.length));
+      const result = await api.read_region(page, area);
       if (key !== chapter || page !== index) return;
       if (result.error){await tell(t().error, result.error); break}
       // Lines already there are never touched. A wide area adds only what is missing; an area holding nothing
@@ -415,30 +753,37 @@ async function readPicks(){
       const fresh = result.lines.filter(n => !have.some(l => samePlace(n.box, l.box)));
       added.push(...(fresh.length ? fresh : result.lines.filter(n => !have.some(l => l.s === n.s && samePlace(n.box, l.box)))));
       found += result.lines.length;
+      if (singleRun?.stopped){stopped = true; break}
     }
-  } finally {readingPicks = false; $('#busy').textContent = t().reading}
+  } finally {readingPicks = false; endSingle()}
   if (key !== chapter || page !== index) return;
   picks = [];
-  if (!added.length){paintPicks(); return toast(found ? t().nothingNew : t().nothing)}
+  if (!added.length){paintPicks(); return toast(stopped ? t().stopped : found ? t().nothingNew : t().nothing)}
   rearrange(() => {lines.push(...added); current = lines.indexOf(added[0])});     // at the end; effects stay last
+  if (stopped) toast(t().stopped);
 }
 async function reread(){
-  if (!chapter) return;
+  if (!chapter || quiet()) return;
   await flush();
-  const page = index, key = chapter, before = JSON.stringify(lines), result = await busy(() => api.read_page(page));
+  const page = index, key = chapter, before = JSON.stringify(lines);
+  startSingle('page', t().readingPage);
+  let result;
+  try {result = await api.read_page(page)} finally {endSingle()}
   if (key !== chapter) return;
   if (result.error) return tell(t().error, result.error);
   chapter.counts[page] = result.lines.length;
   if (page !== index) return;
-  undos.push(before); redos = []; lines = result.lines; unread = false; current = -1; paint();
+  undos.push(before); redos = []; lines = result.lines; unread = false; current = -1; paint(); paintDone();
 }
 // developer aid: one box, read online, to compare with the models here
 async function askAI(){
-  if (!prefs.dev || !chapter) return;
+  if (!prefs.dev || !chapter || quiet()) return;
   const line = lines[current], page = index, key = chapter;
   if (!line?.box) return toast(t().pickLine);
   await flush();
-  const result = await busy(() => api.ask_ai(page, line.box));
+  startSingle('picks', t().readingAI);
+  let result;
+  try {result = await api.ask_ai(page, line.box)} finally {endSingle()}
   if (result.error) return tell(t().error, result.error);
   const at = lines.indexOf(line);
   if (key !== chapter || page !== index || at < 0 || !result.text) return;
@@ -452,14 +797,15 @@ async function resetPage(){
   rearrange(() => {lines = original; current = -1});
 }
 async function readChapter(){
-  if (!chapter || batch) return;
+  if (!chapter || batch || singleRun || chapter.labels.length <= 1) return;
   await flush();
   batch = newBatch(index);
-  let total = await api.start_batch(false);
+  let redo = false, total = await api.start_batch(false);
   if (!total){
-    if (await ask(t().allReadTitle, t().allRead, [[t().cancel, false], [t().again, true]])) total = await api.start_batch(true);
+    if (await ask(t().allReadTitle, t().allRead, [[t().cancel, false], [t().again, true]])){redo = true; total = await api.start_batch(true)}
   }
   if (!total){batch = null; return}
+  batch.redo = redo;
   $('#pfill').style.width = '0'; batch.total = total; startTimer(); lock();
   $('#pause .i').textContent = '';
 }
@@ -482,8 +828,8 @@ async function save(saveAs){
 }
 
 // ------------------------------------------------------------ reading a whole chapter: the page is scanned, the mark is the progress
-const quiet = () => !!batch && !batch.paused;
-const newBatch = from => ({paused:false, from, total:0, finished:0, sec:0, failed:[], latest:null, timer:0});
+const quiet = () => (!!batch && !batch.paused) || !!singleRun;
+const newBatch = from => ({paused:false, redo:false, from, total:0, finished:0, sec:0, done:new Set(), failed:[], latest:null, timer:0});
 const clock = s => {s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60, two = n => String(n).padStart(2, '0');
   return h ? `${h}:${two(m)}:${two(r)}` : `${m}:${two(r)}`};
 function startTimer(){if (batch && !batch.timer) batch.timer = setInterval(() => {if (!batch) return; if (!batch.paused) batch.sec++; paintRun()}, 1000)}
@@ -501,25 +847,46 @@ function markSvg(progress){
 function buildRun(){
   const w = t();
   $('#runcard').innerHTML = `
-    <div class="count"><b id="rNow">0</b> / <span id="rTotal">0</span></div><div class="eta" id="rEta"></div>
-    <dl><div><dt>${w.elapsed}</dt><dd id="rElapsed">0:00</dd></div><div><dt>${w.remaining}</dt><dd id="rRemain">–</dd></div><div><dt>${w.speed}</dt><dd id="rSpeed">–</dd></div></dl>
-    <p id="rFailed" hidden></p>
-    <div class="runbtns"><button data-run="pause"><span class="i">&#xE769;</span>${w.pauseBtn}</button><button data-run="stop"><span class="i">&#xE71A;</span>${w.stopBtn}</button></div>`;
+    <div class="count batch-only"><b id="rNow">0</b> / <span id="rTotal">0</span></div>
+    <dl class="batch-only"><div><dt>${w.elapsed}</dt><dd id="rElapsed">0:00</dd></div><div><dt>${w.remaining}</dt><dd id="rRemain">–</dd></div><div><dt>${w.speed}</dt><dd id="rSpeed">–</dd></div></dl>
+    <p id="rFailed" class="batch-only" hidden></p>
+    <div class="runbtns batch-only"><button data-run="pause"><span class="i">&#xE769;</span>${w.pauseBtn}</button><button data-run="stop"><span class="i">&#xE71A;</span>${w.stopBtn}</button></div>
+    <div class="single-only"><div class="single-title" id="rSingleTitle"></div><div class="single-sub" id="rSingleSub">0:00</div><div class="runbtns" id="rSingleStop" hidden><button data-run="stop-single"><span class="i">&#xE71A;</span>${w.stopBtn}</button></div></div>`;
   $('#sleeper').innerHTML = markSvg(true);
-  paintRun();
+  paintRun(); paintSingle();
 }
 function paintRun(){
   const b = batch, w = t(); if (!b || !$('#rNow')) return;
   const frac = b.total ? Math.min(1, b.finished / b.total) : 0, per = b.finished && b.sec ? b.sec / b.finished : 0;
   $('#sleeper .arc').style.strokeDasharray = `${RING * frac} ${RING}`;
   $('#rNow').textContent = b.total ? Math.min(b.finished + 1, b.total) : 0; $('#rTotal').textContent = b.total;
-  $('#rEta').textContent = per ? w.etaLine(Math.max(1, Math.round((b.total - b.finished) * per / 60))) : '';
   $('#rElapsed').textContent = clock(b.sec);
   $('#rRemain').textContent = per ? '≈ ' + clock((b.total - b.finished) * per) : '–';
   $('#rSpeed').textContent = per ? w.perMin(String(Math.round(600 / per) / 10).replace('.', lang === 'vi' ? ',' : '.')) : '–';
   const f = $('#rFailed'); f.hidden = !b.failed.length; f.textContent = b.failed.length ? `${w.failedPages}: ${b.failed.map(i => i + 1).join(', ')}` : '';
 }
-const paintDone = () => $$('#pages figure').forEach(f => f.classList.toggle('read', chapter?.counts[+f.dataset.i] != null));
+const ICON_PLAY = '<svg class="ic" viewBox="0 0 20 20"><path d="M6.5 4.2L15.8 10L6.5 15.8Z"/></svg>';
+const ICON_RELOAD = '<svg class="ic" viewBox="0 0 20 20"><path d="M15.8 10.3a5.8 5.8 0 1 1-1.5-4"/><path d="M15.2 3.8v3.1h-3.1"/></svg>';
+const ICON_PLAY_ALL = '<svg class="ic" viewBox="0 0 20 20"><path d="M7.0 2.0L14.5 6.8L7.0 11.6Z"/><text class="all" x="10" y="18.6" text-anchor="middle">ALL</text></svg>';
+const ICON_RELOAD_ALL = '<svg class="ic" viewBox="0 0 20 20"><path d="M14.0 7.2a4.2 4.2 0 1 1-1.1-2.9"/><path d="M13.6 2.2v2.3h-2.3"/><text class="all" x="10" y="18.6" text-anchor="middle">ALL</text></svg>';
+function paintReadButtons(){
+  const ocrBtn = $('header [data-tip="ocr"]'), pageBtn = $('header [data-tip="reread"]');
+  if (!ocrBtn || !pageBtn) return;
+  const multi = !!chapter && chapter.labels.length > 1;
+  const allDone = multi && chapter.counts.every(c => c != null);
+  const pageDone = !!chapter && chapter.counts[index] != null;
+  ocrBtn.innerHTML = allDone ? ICON_RELOAD_ALL : ICON_PLAY_ALL;
+  ocrBtn.disabled = quiet() || !multi;
+  pageBtn.innerHTML = pageDone ? ICON_RELOAD : ICON_PLAY;
+  pageBtn.disabled = quiet();
+}
+const paintDone = () => {
+  $$('#pages figure').forEach(f => {
+    const i = +f.dataset.i;
+    f.classList.toggle('read', batch?.redo ? batch.done.has(i) : chapter?.counts[i] != null);
+  });
+  paintReadButtons();
+};
 // a new page: the scan starts again from its top
 function restartScan(){const s = $('#scan'); s.style.animation = 'none'; void s.offsetWidth; s.style.animation = ''}
 function togglePause(){
@@ -531,7 +898,9 @@ function togglePause(){
   else if (batch.latest !== null) showPage(batch.latest, true);
 }
 $('#runcard').addEventListener('click', e => {const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.run === 'pause') togglePause(); else if (b.dataset.run === 'stop') api.stop_batch()});
+  if (b.dataset.run === 'pause') togglePause();
+  else if (b.dataset.run === 'stop') api.stop_batch();
+  else if (b.dataset.run === 'stop-single' && singleRun){singleRun.stopped = true; paintSingle()}});
 
 // ------------------------------------------------------------ messages from Python
 const app = {on(event, data){
@@ -545,7 +914,7 @@ const app = {on(event, data){
   } else if (event === 'page'){
     if (!chapter) return;
     chapter.counts[data.index] = data.lines.length;
-    if (batch){batch.finished++; batch.latest = data.index; paintRun(); paintDone()}
+    if (batch){batch.finished++; batch.done.add(data.index); batch.latest = data.index; paintRun(); paintDone()}
     // the view stays on the page just read until the next one is ready; never pull text from under typing
     if (list.contains(document.activeElement)) return;
     if (data.index === index){lines = data.lines; unread = false; current = -1; paint()}
@@ -570,15 +939,20 @@ const turnNav = () => {body.classList.add('sliding'); const hidden = body.classL
 body.addEventListener('transitionend', e => {if (e.target === body) body.classList.remove('sliding')});
 const press = (selector, fn) => $(selector).onclick = fn;
 // while pages are being read the view follows them: nothing that moves or reads may be used
-const LOCKED = ['open', 'openImages', 'prev', 'next', 'pages', 'ocr', 'reread', 'reset', 'region', 'askAI', 'undo', 'redo', 'up', 'down', 'remove', 'add'];
+const LOCKED = ['open', 'openImages', 'prev', 'next', 'pages', 'ocr', 'reread', 'reset', 'region', 'askAI', 'undo', 'redo', 'editLine', 'up', 'down', 'remove', 'add'];
 function lock(){
-  const on = quiet();
-  body.classList.toggle('locked', on); body.classList.toggle('reading', on);
+  const on = quiet(), single = !!singleRun, picksMode = singleRun?.kind === 'picks';
+  body.classList.toggle('locked', on);
+  body.classList.toggle('reading', on);
+  body.classList.toggle('reading-single', single);
+  body.classList.toggle('reading-picks', picksMode);
+  $('#sleeper').classList.toggle('spinning', single);
   LOCKED.forEach(name => $$(`header [data-tip="${name}"]`).forEach(b => b.disabled = on));
   $('#pager').classList.toggle('off', on);
   if (on) marking(false);
+  $('#picks').hidden = !picks.length || single;
   $('#progress').hidden = !batch || on;
-  paintRun(); paintDone();
+  paintRun(); paintSingle(); paintDone();
   if (!on){const arc = $('#sleeper .arc'); if (arc) arc.style.strokeDasharray = `0 ${RING}`}
 }
 const opener = method => async () => {const opened = await api[method](); if (opened) openChapter(opened)};
@@ -587,7 +961,7 @@ const setTheme = name => {document.documentElement.dataset.theme = name; api.set
 const setLang = name => {lang = name; words(); api.set_setting('lang', name)};
 
 function pageGrid(){
-  if (!chapter || batch) return;
+  if (!chapter || batch || singleRun) return;
   const box = $('#grid'), holder = box.firstElementChild;
   holder.innerHTML = chapter.labels.map((name, i) => `<button data-i="${i}" ${i === index ? 'aria-current="page"' : ''}><img alt=""><span>${i+1}</span></button>`).join('');
   box.showModal(); holder.children[index]?.focus();
@@ -603,8 +977,8 @@ const ACTIONS = [
   ['gFile', 'save', 'Ctrl+S', () => save()],
   ['gFile', 'saveAs', 'Ctrl+Shift+S', () => save(true)],
   ['gFile', 'settings', 'Ctrl+,', () => openSettings(), true],
-  ['gPage', 'prev', 'Ctrl+ArrowLeft', () => showPage(index - 1)],
-  ['gPage', 'next', 'Ctrl+ArrowRight', () => showPage(index + 1)],
+  ['gPage', 'prev', 'ArrowLeft', () => showPage(index - 1)],
+  ['gPage', 'next', 'ArrowRight', () => showPage(index + 1)],
   ['gPage', 'pages', 'Ctrl+G', pageGrid],
   ['gPage', 'nav', 'Ctrl+B', turnNav],
   ['gView', 'zoomin', 'Ctrl+=', () => step(1.25)],
@@ -621,6 +995,7 @@ const ACTIONS = [
   ['gRead', 'askAI', 'F7', askAI],
   ['gEdit', 'undo', 'Ctrl+Z', undo],
   ['gEdit', 'redo', 'Ctrl+Y', redo],
+  ['gEdit', 'editLine', 'Enter', () => {if (current >= 0 && lines[current]) edit(current)}],
   ['gEdit', 'up', 'Ctrl+ArrowUp', () => moveLine(-1)],
   ['gEdit', 'down', 'Ctrl+ArrowDown', () => moveLine(1)],
   ['gEdit', 'remove', 'Ctrl+Delete', () => removeLine()],
@@ -636,7 +1011,13 @@ function toggleSeen(){
 }
 const keyOf = (name, map = keymap) => map[name] ?? ACTIONS.find(a => a[1] === name)?.[2] ?? '';
 const pretty = combo => combo.replace('ArrowLeft', '←').replace('ArrowRight', '→').replace('ArrowUp', '↑').replace('ArrowDown', '↓').replace('Delete', 'Del');
-function helpFor(name){const key = keyOf(name); return t()[name] + (key ? ` (${pretty(key)})` : '')}
+function helpFor(name){
+  const key = keyOf(name);
+  let label = t()[name];
+  if (name === 'ocr' && chapter && chapter.labels.length > 1 && chapter.counts.every(c => c != null)) label = t().ocrAgain;
+  else if (name === 'reread' && chapter && chapter.counts[index] == null) label = t().readPage;
+  return label + (key ? ` (${pretty(key)})` : '');
+}
 function comboOf(e){
   if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return '';
   let key = /^Key[A-Z]$/.test(e.code) ? e.code[3]          // the letter on the key, whatever a Vietnamese or
@@ -644,19 +1025,40 @@ function comboOf(e){
   return [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', key].filter(Boolean).join('+');
 }
 
+function setShiftMarking(on){
+  const active = !!on && !!chapter && !quiet() && !$('#ask').open && !$('#settings').open && !$('#grid').open && !$('#howto').open;
+  body.classList.toggle('shift-marking', active);
+}
+addEventListener('keyup', e => {if (e.key === 'Shift' || !e.shiftKey){setShiftMarking(false); finishShiftDraw()}});
+addEventListener('blur', () => {setShiftMarking(false); cancelShiftDraw()});
 addEventListener('keydown', e => {
+  if (e.key === 'Shift'){
+    setShiftMarking(true);
+    const typingShift = e.target.isContentEditable || !!e.target.closest?.('input, textarea, select');
+    if (!e.repeat && !e.ctrlKey && !e.altKey && !typingShift) startShiftDraw();
+  } else if (shiftDraw){
+    cancelShiftDraw();
+  }
   if (e.key === 'F5' || (e.ctrlKey && e.key.toLowerCase() === 'r') || e.key === 'F7' || e.key === 'F11') e.preventDefault();  // never reload
   if ($('#ask').open || $('#settings').open || $('#grid').open || e.isComposing) return;
   const combo = comboOf(e); if (!combo) return;
-  if (combo === 'Escape'){if (!e.target.isContentEditable) select(-1); return dropPicks()}
-  if (combo === 'Enter' && picks.length && !e.target.isContentEditable){e.preventDefault(); return readPicks()}
-  const typing = e.target.isContentEditable, home = body.classList.contains('home');
+  if (combo === 'Escape'){
+    if (e.target.isContentEditable){e.preventDefault(); return discardEdit(e.target)}
+    select(-1); return dropPicks();
+  }
+  const typing = e.target.isContentEditable || !!e.target.closest?.('input, textarea, select'), home = body.classList.contains('home');
+  if (combo === 'Space' && picks.length && !typing){e.preventDefault(); return readPicks()}
   if (typing && !e.ctrlKey && !e.altKey && !/^F\d+$/.test(combo)) return;           // that is text being typed
+  if (!typing && !home && !quiet()){
+    if (!$('#pages').contains(e.target) && (combo === 'ArrowUp' || combo === 'ArrowDown' || combo === 'Shift+ArrowUp' || combo === 'Shift+ArrowDown') && lines.length){
+      e.preventDefault(); return stepSelect(e.key === 'ArrowUp' ? -1 : 1, e.shiftKey);
+    }
+  }
   if (combo === 'Ctrl+Shift+Z'){e.preventDefault(); return redo()}
   const action = ACTIONS.find(a => keyOf(a[1]) === combo);
   if (!action || (home && !action[4])) return;
   e.preventDefault();
-  if (!(batch && !batch.paused && LOCKED.includes(action[1]))) action[3]();
+  if (!(quiet() && LOCKED.includes(action[1]))) action[3]();
 });
 
 // ------------------------------------------------------------ size of the text in the list
@@ -683,13 +1085,13 @@ const GUIDE = {
     start: () => `<h2>Bắt đầu nhanh</h2><p class="lead">Đọc một chương manga tiếng Nhật, kèm furigana, ngay trên máy bạn.</p>` +
       howStep(1, 'Mở chương', `Bấm ${kbd('open')} hoặc kéo thả thư mục (hay ảnh) vào cửa sổ.`) +
       howStep(2, 'Đọc', `${kbd('ocr')} đọc cả chương, ${kbd('reread')} đọc lại trang đang xem.`, 'Lần đầu mở, app mất vài giây để nạp model.') +
-      howStep(3, 'Soát từng trang', 'Mỗi khung chữ trên trang là một dòng, đúng thứ tự đọc. Bấm vào khung hoặc vào dòng để sửa ngay tại chỗ.', 'Cách đọc furigana viết là <code>漢字《かんじ》</code>.') +
+      howStep(3, 'Soát từng trang', `Mỗi khung chữ trên trang là một dòng, đúng thứ tự đọc. Bấm vào khung để chọn, bấm đúp (hoặc nhấn ${kbd('editLine')}) để sửa; ${caps('Enter')} lưu và quay lại chế độ chọn, ${caps('Esc')} huỷ thay đổi đang gõ.`, 'Cách đọc furigana viết là <code>漢字《かんじ》</code>.') +
       howStep(4, 'Lưu', `${kbd('save')} ghi file <code>tên-thư-mục.txt</code> vào thư mục chương (chữ thuần hoặc kèm furigana).`),
     edit: () => `<h2>Chỉnh sửa</h2><p class="lead">Mỗi dòng ứng với một khung chữ; sửa trực tiếp trong danh sách bên phải.</p>` +
-      howStep(1, 'Tách và gộp câu', `${caps('Enter')} tách câu tại con trỏ. ${caps('Backspace')} ở đầu dòng gộp dòng đó với dòng trên.`) +
-      howStep(2, 'Đổi thứ tự và xoá', `${caps('↑')} ${caps('↓')} chuyển giữa các dòng, ${kbd('up')} ${kbd('down')} dời dòng; kéo cột số cũng được. ${kbd('remove')} xoá dòng, ${kbd('undo')} / ${kbd('redo')} hoàn tác.`) +
+      howStep(1, 'Tách và gộp câu', `${caps('Shift', 'Enter')} tách câu tại con trỏ. ${caps('Backspace')} ở đầu dòng gộp dòng đó với dòng trên.`) +
+      howStep(2, 'Đổi thứ tự và xoá', `${caps('↑')} ${caps('↓')} chuyển giữa các dòng (${caps('Shift')}+bấm hoặc ${caps('Shift')}+${caps('↑')} ${caps('↓')} để chọn nhiều dòng), ${kbd('editLine')} để sửa, ${kbd('up')} ${kbd('down')} dời dòng; kéo cột số cũng được. ${kbd('remove')} xoá, ${kbd('undo')} / ${kbd('redo')} hoàn tác.`) +
       howStep(3, 'Furigana', `${kbd('furi')} bật hoặc tắt hiển thị. Khi một cách đọc ứng với nhiều chữ liền nhau, dùng <code>｜今世《こんせ》</code> để đánh dấu chỗ bắt đầu.`) +
-      howStep(4, 'Đọc thêm chỗ bị sót', `Giữ ${caps('Shift')} và kéo chuột quanh chữ (khoanh nhiều chỗ được), rồi ${caps('Enter')} để đọc. ${caps('Esc')} bỏ các khung đang chờ.`),
+      howStep(4, 'Đọc thêm chỗ bị sót', `Giữ ${caps('Shift')} và kéo chuột quanh chữ (khoanh nhiều chỗ được), rồi ${caps('Space')} để đọc. ${caps('Esc')} bỏ các khung đang chờ.`),
     keys: () => `<h2>Phím tắt hay dùng</h2><p class="lead">Đây là phím hiện tại của bạn; đổi trong Cài đặt, mục Phím tắt.</p><div class="keys2">` +
       [['Phóng to / thu nhỏ', 'lăn chuột'], ['Di chuyển trang', 'kéo chuột'], ['Vừa khung', kbd('fit')], ['Hiện / ẩn khung', kbd('boxes')],
        ['Lưới trang', kbd('pages')], ['Trang trước / sau', kbd('prev') + ' ' + kbd('next')], ['Đổi sáng / tối', kbd('theme')], ['Toàn màn hình', kbd('full')],
@@ -700,13 +1102,13 @@ const GUIDE = {
     start: () => `<h2>Quick start</h2><p class="lead">Read a chapter of Japanese manga, furigana included, on your own computer.</p>` +
       howStep(1, 'Open a chapter', `Press ${kbd('open')} or drag a folder (or images) into the window.`) +
       howStep(2, 'Read', `${kbd('ocr')} reads the whole chapter, ${kbd('reread')} reads the page you are viewing again.`, 'On first launch the app needs a few seconds to load its models.') +
-      howStep(3, 'Check each page', 'Each text box on the page is one row, in reading order. Click a box or a row to edit it in place.', 'Furigana is written <code>漢字《かんじ》</code>.') +
+      howStep(3, 'Check each page', `Each text box on the page is one row, in reading order. Click a box to select it, double-click (or press ${kbd('editLine')}) to edit; ${caps('Enter')} saves and returns to selection, ${caps('Esc')} discards unsaved typing.`, 'Furigana is written <code>漢字《かんじ》</code>.') +
       howStep(4, 'Save', `${kbd('save')} writes <code>folder-name.txt</code> into the chapter folder (plain text or with furigana).`),
     edit: () => `<h2>Editing</h2><p class="lead">One row per text box; edit directly in the list on the right.</p>` +
-      howStep(1, 'Split and join', `${caps('Enter')} splits at the cursor. ${caps('Backspace')} at the start of a row joins it to the row above.`) +
-      howStep(2, 'Reorder and delete', `${caps('↑')} ${caps('↓')} move between rows, ${kbd('up')} ${kbd('down')} move a row; dragging the number column works too. ${kbd('remove')} deletes a row, ${kbd('undo')} / ${kbd('redo')} undo and redo.`) +
+      howStep(1, 'Split and join', `${caps('Shift', 'Enter')} splits at the cursor. ${caps('Backspace')} at the start of a row joins it to the row above.`) +
+      howStep(2, 'Reorder and delete', `${caps('↑')} ${caps('↓')} move between rows (${caps('Shift')}+click or ${caps('Shift')}+${caps('↑')} ${caps('↓')} selects a range), ${kbd('editLine')} edits, ${kbd('up')} ${kbd('down')} move rows; dragging the number column works too. ${kbd('remove')} deletes, ${kbd('undo')} / ${kbd('redo')} undo and redo.`) +
       howStep(3, 'Furigana', `${kbd('furi')} shows or hides it. When one reading belongs to several consecutive characters, use <code>｜今世《こんせ》</code> to mark where the base text starts.`) +
-      howStep(4, 'Read what was missed', `Hold ${caps('Shift')} and drag around the text (as many areas as you like), then press ${caps('Enter')} to read. ${caps('Esc')} clears the pending boxes.`),
+      howStep(4, 'Read what was missed', `Hold ${caps('Shift')} and drag around the text (as many areas as you like), then press ${caps('Space')} to read. ${caps('Esc')} clears the pending boxes.`),
     keys: () => `<h2>Everyday keys</h2><p class="lead">These are your current keys; change them in Settings, under Keyboard shortcuts.</p><div class="keys2">` +
       [['Zoom', 'mouse wheel'], ['Move the page', 'drag'], ['Fit to window', kbd('fit')], ['Show / hide boxes', kbd('boxes')],
        ['Page grid', kbd('pages')], ['Previous / next page', kbd('prev') + ' ' + kbd('next')], ['Light / dark', kbd('theme')], ['Full screen', kbd('full')],
@@ -731,7 +1133,7 @@ $('#howto').addEventListener('click', e => {
 async function openSettings(first){
   const found = await api.detect_settings();
   draft = {lang, theme: document.documentElement.dataset.theme, furigana_export: furiExport, furigana_read: prefs.furigana_read,
-           sound: prefs.sound, sfx_read: prefs.sfx_read, sfx_export: prefs.sfx_export, keys: {...keymap}, detect: found, seeAll: !!prefs.seeAll, textsize: prefs.textsize, touched: false};
+           sound: prefs.sound, shift_mark: prefs.shift_mark, sfx_read: prefs.sfx_read, sfx_export: prefs.sfx_export, keys: {...keymap}, detect: found, seeAll: !!prefs.seeAll, textsize: prefs.textsize, touched: false};
   category = first || 'general'; paintSettings(); $('#settings').showModal();
   $('#settings .cats [aria-selected=true]').focus();     // not the first button, which would look picked too
 }
@@ -749,6 +1151,7 @@ function paintSettings(){
     option(w.language, dropdown('lang', draft.lang, [['vi', 'Tiếng Việt'], ['en', 'English']])) +
     option(w.themeName, dropdown('theme', draft.theme, [['dark', w.dark], ['light', w.light]])) +
     option(w.textSize, dropdown('textsize', draft.textsize, SIZES.map(s => [s, s + ' px'])), w.textNote) +
+    option(w.shiftMark, dropdown('shift_mark', draft.shift_mark, [['drag', w.shiftDrag], ['hover', w.shiftHover]]), w.shiftNote) +
     option(w.exportDefault, dropdown('furigana_export', draft.furigana_export, [[true, w.withFuri], [false, w.plain]])) +
     option(w.furiRead, check('furigana_read', draft.furigana_read), w.furiNote) +
     option(w.sfxRead, check('sfx_read', draft.sfx_read), w.sfxNote) +
@@ -815,6 +1218,7 @@ function applySettings(){
   keymap = draft.keys; api.set_setting('keys', keymap);
   prefs.furigana_read = draft.furigana_read; api.set_setting('furigana_read', draft.furigana_read);
   prefs.sound = draft.sound; api.set_setting('sound', draft.sound);
+  prefs.shift_mark = draft.shift_mark === 'hover' ? 'hover' : 'drag'; api.set_setting('shift_mark', prefs.shift_mark);
   setTextSize(draft.textsize); api.set_setting('textsize', prefs.textsize);
   for (const name of ['sfx_read', 'sfx_export']){prefs[name] = draft[name]; api.set_setting(name, draft[name])}
   furiExport = draft.furigana_export; api.set_setting('furigana_export', furiExport);
@@ -892,7 +1296,7 @@ async function start(){
   document.documentElement.dataset.theme = s.theme === 'light' ? 'light' : 'dark';
   body.style.setProperty('--navw', s.navw + 'px'); body.style.setProperty('--right', s.right + 'px');
   body.classList.toggle('nonav', s.nonav);
-  keymap = s.keys || {}; prefs = {furigana_read: s.furigana_read, sound: s.sound, sfx_read: s.sfx_read, sfx_export: s.sfx_export, sfx_open: s.sfx_open, dev: !!boot.dev, seeAll: false};
+  keymap = s.keys || {}; prefs = {furigana_read: s.furigana_read, sound: s.sound, shift_mark: s.shift_mark === 'hover' ? 'hover' : 'drag', sfx_read: s.sfx_read, sfx_export: s.sfx_export, sfx_open: s.sfx_open, dev: !!boot.dev, seeAll: false};
   setTextSize(s.textsize);
   $('[data-tip="seeBoxes"]').hidden = $('[data-tip="askAI"]').hidden = !prefs.dev;
   words();

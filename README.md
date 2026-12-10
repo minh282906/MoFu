@@ -34,7 +34,7 @@ MoFu tries another way: **specialised models running locally** for most of the w
 - **Furigana** attached to each character or word right in the line, shown as ruby in the UI, exported with or without furigana.
 - **Sound effects (SFX)** separated into their own section (green boxes), switchable on export.
 - **Spreadsheet-style editing:** one row per box, edited in place; split, merge, drag to reorder, undo.
-- **Read a missed region:** hold `Shift` and drag around it; MoFu reads it and appends the result without touching existing rows.
+- **Read a missed region:** hold `Shift` and drag around it (or press `M`), then press `Space`; MoFu reads it and appends the result without touching existing rows.
 - Read a **whole chapter** in one go, with pause/stop and a sound when it finishes. While it runs, a pink scan line sweeps down the page being read and the logo ring is the progress bar.
 - Zoom up to 500%, thumbnails, page grid, light/dark theme, **English and Vietnamese UI**, remappable shortcuts.
 - **Fully offline.** Settings and recent chapters live in `%LOCALAPPDATA%\MoFu`.
@@ -66,13 +66,13 @@ On first launch Windows may say *"Windows protected your PC"* because the progra
 ## Usage
 
 1. **Open a chapter:** `Ctrl+O`, or drag a folder/images onto the window (`Ctrl+Shift+O` for loose images).
-2. **Read:** `F5` reads the whole chapter, `F6` re-reads the current page. While a chapter is being read, page navigation is locked, and the boxes and the list stay hidden: the results appear when it finishes or when you pause.
-3. **Read an extra region:** `Shift` + drag around the missed text, then `Enter` (or the *Read selected boxes* button). `Esc` clears the pending boxes.
-4. **Edit:** click a box or a row to edit in place (the row being edited also shows the `《》` marks). `Enter` splits, `Backspace` at the start of a row merges with the row above, drag the number column to reorder, `Ctrl+Delete` removes a row, `Ctrl+Z` / `Ctrl+Y` undo/redo.
+2. **Read:** `F5` reads the whole chapter (multi-page chapters), `F6` reads or re-reads the current page. While a chapter is being read, page navigation is locked and the boxes/list stay hidden (thumbnails remain free to scroll): results appear when it finishes or when you pause.
+3. **Read an extra region:** `Shift` + drag around the missed text (or enable cursor-move Shift marking in Settings, or toggle `M`), then press `Space` (or click *Read marked areas*; you can click *Stop* while reading multiple areas). `Esc` clears the marked areas.
+4. **Edit:** click a box on the page or a row number to select (`↑` / `↓` moves between rows, `Shift` + click or `Shift` + `↑` / `↓` selects a range to move/delete together, `Ctrl` + click toggles separate rows to batch-delete); double-click or press `Enter` (or click the text) to edit in place (the row being edited also shows the `《》` marks). While editing, `Enter` saves and returns to selection, `Esc` discards unsaved typing, `Shift+Enter` splits at the cursor, and `Backspace` at the start of a row merges with the row above. `Ctrl+↑/↓` or dragging the number column reorders rows, `Delete` / `Ctrl+Delete` removes selected rows, `Ctrl+Z` / `Ctrl+Y` undo/redo.
 5. **Furigana:** the **ふり** button (key `R`) toggles the display.
 6. **Save:** `Ctrl+S` writes `<folder name>.txt` into the chapter folder (it asks plain text or with furigana). Loose images from several folders ask where to save.
 
-Also: `Ctrl+G` page grid, `Ctrl+←/→` change page, `Ctrl+wheel` list text size, `Ctrl+D` show/hide boxes, `Ctrl+T` light/dark, `F11` full screen, `Ctrl+,` Settings.
+Also: `←` / `→` change page, `Ctrl+G` page grid, `Ctrl+wheel` list text size, `B` show/hide boxes, `Ctrl+T` light/dark, `F11` full screen, `Ctrl+,` Settings.
 
 Furigana format in the file: `漢字《かんじ》`; when one reading belongs to several consecutive characters, `｜` marks where the base text begins, e.g. `｜今世《こんせ》のわたし`.
 
@@ -263,6 +263,21 @@ Python 3.11 and [uv](https://docs.astral.sh/uv/) are required.
 ```powershell
 uv sync
 uv run mofu
+```
+
+**Developer mode** (optional — **end users do not need this**; intended only for inspecting raw detector boxes, tuning detection thresholds, and running experiments):
+
+- Shows `Ctrl+D` (*Inspect*: every candidate detector box with its confidence, plus `M` / confidence tags on manually marked boxes).
+- Exposes detector parameter tuning inside **Settings**.
+
+```powershell
+$env:MOFU_DEV="1"; uv run mofu
+```
+
+To turn it back off in the same PowerShell session, clear the variable instead of setting `0`:
+
+```powershell
+Remove-Item Env:MOFU_DEV -ErrorAction SilentlyContinue; uv run mofu
 ```
 
 Models are **not** in git. Put them under `models/`:

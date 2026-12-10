@@ -223,11 +223,21 @@ def clean(reading: str, base: str = "") -> str:
     return reading if reading and KANA.match(reading) else ""
 
 
+def _read_all(read: Callable, images: list[Any]) -> list[str]:
+    """Read several independent crops in order, in parallel when read offers a .many helper."""
+    if len(images) <= 1:
+        return [read(img) for img in images]
+    many = getattr(read, "many", None)
+    return many(images) if many is not None else [read(img) for img in images]
+
+
 def _regroup(columns: list, small: list, text: str, read_column: Callable) -> tuple[list, list, list]:
     """Put right what the shapes alone got wrong, going by what is written there. Returns (columns right to left,
     their text, [(strip, number of its column)])."""
     widest = max((c[2] - c[0] for c in columns), default=0)
-    mains = [(c, read_column(c)) for c in columns]
+    read_many_cols = getattr(read_column, "many", None)
+    col_texts = read_many_cols(columns) if read_many_cols is not None and len(columns) > 1 else [read_column(c) for c in columns]
+    mains = list(zip(columns, col_texts))
     strips_ = [r for r, _ in small]
     for rect in list(strips_):                          # as wide as a column: a column, or a piece of drawing
         if widest and rect[2] - rect[0] >= 0.8 * widest:
@@ -270,8 +280,9 @@ def _doubtful(reading: str) -> bool:
 def _second_looks(page: Image.Image, rect: tuple, flat: bool, first: str, read: Callable) -> str:
     """Such a reading is taken four more ways and the majority stands (the first on a tie), so nothing changes
     unless the reader itself mostly sees something else: a printed ぴ stays ぴ."""
-    looks = [first] + [clean(read(_enlarged(page, rect, flat, size, sharp)))
-                       for size, sharp in ((64, False), (160, False), (96, True), (160, True))]
+    views = [_enlarged(page, rect, flat, size, sharp)
+             for size, sharp in ((64, False), (160, False), (96, True), (160, True))]
+    looks = [first] + [clean(r) for r in _read_all(read, views)]
     return max(looks, key=looks.count)
 
 
@@ -538,6 +549,8 @@ def spots(page: Image.Image, gray: np.ndarray, box: tuple, text: str,
         return read(page.crop(printed((c[0] - 3, c[1] - 3, c[2] + 1, c[3] + 3))))
 
     read_column.gray = seen
+    if getattr(read, "many", None) is not None:
+        read_column.many = lambda cols: _read_all(read, [page.crop(printed((c[0] - 3, c[1] - 3, c[2] + 1, c[3] + 3))) for c in cols])
     if len(columns) > 1:
         columns, parts, small = _regroup(columns, small, text, read_column)
     else:
@@ -593,6 +606,8 @@ def annotate(page: Image.Image, gray: np.ndarray, box: tuple, text: str, read: C
         return read(page.crop(printed((c[0] - 3, c[1] - 3, c[2] + 1, c[3] + 3))))
 
     read_column.gray = seen
+    if getattr(read, "many", None) is not None:
+        read_column.many = lambda cols: _read_all(read, [page.crop(printed((c[0] - 3, c[1] - 3, c[2] + 1, c[3] + 3))) for c in cols])
     if len(columns) > 1:
         columns, parts, small = _regroup(columns, small, text, read_column)
     else:
@@ -606,9 +621,10 @@ def annotate(page: Image.Image, gray: np.ndarray, box: tuple, text: str, read: C
     def in_text(i: int) -> int | None:
         return next((b + i - a for a, b, size in matched if a <= i < a + size), None)
 
+    raw_readings = _read_all(read, [_enlarged(page, printed(rect), flat) for rect, _ in small])
     found = []
-    for rect, number in small:
-        reading = clean(read(_enlarged(page, printed(rect), flat)))
+    for (rect, number), raw in zip(small, raw_readings):
+        reading = clean(raw)
         if _doubtful(reading):
             reading = _second_looks(page, printed(rect), flat, reading, read)
         part = parts[number]
@@ -623,3 +639,75 @@ def annotate(page: Image.Image, gray: np.ndarray, box: tuple, text: str, read: C
         if first is not None and last is not None and last >= first:
             found.append(((first, last + 1), rect[1], reading))
     return mark(text, found)
+
+
+def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
+                      neighbours: list[tuple] | tuple[tuple, ...] = ()) -> tuple:
+    """Grow a box on its furigana side (right for vertical text, top for horizontal) so the drawn frame
+    encloses the small readings too. Left untouched when text carries no furigana, and never crosses
+    halfway into a neighbouring text box."""
+    if not MARKED.search(text):
+        return box
+    x1, y1, x2, y2 = (int(round(v)) for v in box[:4])
+    height, width = gray.shape[:2]
+    x1, y1 = max(0, x1), max(0, y1)
+    x2, y2 = min(width, x2), min(height, y2)
+    inside = gray[y1:y2, x1:x2]
+    if not inside.size:
+        return box
+    level = int(min(205, max(140, np.percentile(inside, 75) - 45)))
+    flat = x2 - x1 > FLAT_LINE * (y2 - y1)
+    seen = np.rot90(gray, -1) if flat else gray
+    seen = np.where(seen < level, 0, 255).astype(np.uint8)
+    columns, small = strips(seen, (height - y2, x1, height - y1, x2) if flat else (x1, y1, x2, y2))
+
+    def printed(r: tuple) -> tuple:
+        return (r[1], height - r[2], r[3], height - r[0]) if flat else r
+
+    candidates = [printed(r) for r, _ in small] + [printed(c) for c in columns]
+    pad = 2
+    if not flat:
+        limit = width
+        for other in neighbours:
+            ox1, oy1, ox2, oy2 = other[:4]
+            if ox1 >= x2 - 2 and min(y2, oy2) > max(y1, oy1):
+                limit = min(limit, int((x2 + ox1) / 2))
+        reach = max((r[2] for r in candidates if r[2] <= limit + pad), default=x2)
+        if not small and reach <= x2:
+            # A tight 1-column box (e.g. two large kanji) has w ≈ x2 - x1, so strips() filters its own glyphs out.
+            # Scan the narrow margin right of x2 for the separated furigana band.
+            span = min(limit, x2 + max(12, int(0.65 * (x2 - x1))))
+            if span > x2:
+                band = gray[max(0, y1 - 2):min(height, y2 + 2), x2:span] < level
+                if (gray[y1:y2, x1:x2] < 128).mean() > 0.55:
+                    band = ~band
+                ink_cols = band.any(axis=0)
+                runs = _runs(ink_cols, 1)
+                if runs:
+                    # Skip strokes touching x2 (tail of main kanji) if separated from a small furigana band
+                    pick = runs[1] if len(runs) > 1 and runs[0][0] == 0 and runs[0][1] <= 3 else runs[0]
+                    if pick[1] < span - x2 or pick[1] - pick[0] <= int(0.55 * (x2 - x1)):
+                        reach = max(reach, x2 + pick[1])
+        new_x2 = min(limit, max(x2, reach + pad)) if reach > x2 else x2
+        new_y1, new_y2 = y1, y2
+        for r, _ in small:
+            pr = printed(r)
+            if pr[2] <= limit + pad and pr[0] >= x1 - pad:
+                new_y1 = max(0, min(new_y1, pr[1] - pad))
+                new_y2 = min(height, max(new_y2, pr[3] + pad))
+        return (x1, new_y1, new_x2, new_y2, *box[4:])
+    else:
+        limit = 0
+        for other in neighbours:
+            ox1, oy1, ox2, oy2 = other[:4]
+            if oy2 <= y1 + 2 and min(x2, ox2) > max(x1, ox1):
+                limit = max(limit, int((y1 + oy2) / 2))
+        reach = min((r[1] for r in candidates if r[1] >= limit - pad), default=y1)
+        new_y1 = max(limit, min(y1, reach - pad)) if reach < y1 else y1
+        new_x1, new_x2 = x1, x2
+        for r, _ in small:
+            pr = printed(r)
+            if pr[1] >= limit - pad and pr[3] <= y2 + pad:
+                new_x1 = max(0, min(new_x1, pr[0] - pad))
+                new_x2 = min(width, max(new_x2, pr[2] + pad))
+        return (new_x1, new_y1, new_x2, y2, *box[4:])
