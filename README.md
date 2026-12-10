@@ -258,7 +258,7 @@ Where the models are still **limited**, as seen while combining them:
 
 ## Run from source
 
-Python 3.11 and [uv](https://docs.astral.sh/uv/) are required.
+**Python `>= 3.11`** and [uv](https://docs.astral.sh/uv/) are required.
 
 ```powershell
 uv sync
