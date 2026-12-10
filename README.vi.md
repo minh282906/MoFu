@@ -4,7 +4,7 @@
 
 Đọc chữ và **furigana** của manga tiếng Nhật ngay trên máy: không tài khoản, không API key, không gửi ảnh đi đâu. Mở một thư mục chương, bấm đọc, nhận từng câu thoại theo đúng thứ tự kèm furigana đúng chỗ (`漢字《かんじ》`), SFX ở mục riêng, rồi chỉnh tay ngay trên danh sách và xuất ra `.txt`.
 
-https://github.com/user-attachments/assets/2b705d0e-69c3-40ac-80b0-42973990102a
+https://github.com/user-attachments/assets/149dd450-056c-475f-8391-ab0f429abe33
 
 > **Trạng thái:** bản thử nghiệm `0.1.0`, làm trong vài ngày, đã chạy tốt trên một máy (RTX 3070 Laptop). Chưa thử trên máy khác. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
 
