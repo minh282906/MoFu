@@ -4,7 +4,7 @@
 
 Read the text and the **furigana** of Japanese manga entirely on your own computer: no account, no API key, nothing is sent anywhere. Open a chapter folder, press read, and get every line of dialogue in reading order with its furigana attached to the right characters (`漢字《かんじ》`), sound effects in their own section, then fix mistakes by hand in the list and export to `.txt`.
 
-https://github.com/user-attachments/assets/18812d23-a3d3-4986-9fe2-eb6020c177fa
+https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
 > **Status:** experimental release `0.1.0`, built in a few days and tested on a single machine (RTX 3070 Laptop). Not yet tried on other computers. See [Known limitations](#known-limitations) for what is still weak.
 
