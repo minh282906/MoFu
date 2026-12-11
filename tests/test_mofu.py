@@ -111,6 +111,18 @@ class TestChapter(_Case):
         self.assertIsNone(chapter.default_export())
 
 
+class TestOpenInBrowser(unittest.TestCase):
+    def test_starts_browser_mode_and_closes_the_window(self):
+        api = Api(Library(Path(tempfile.mkdtemp())), mock.Mock(furigana=False, sfx=False))
+        api._window = mock.Mock()
+        with mock.patch("subprocess.Popen") as popen, mock.patch("threading.Timer") as timer:
+            api.open_in_browser()
+        command = popen.call_args.args[0]
+        self.assertEqual(command[-2:], ["mofu", "--browser"][-2:])
+        self.assertIn("--browser", command)
+        timer.assert_called_once_with(0.5, api._window.destroy)
+
+
 class TestLoops(unittest.TestCase):
     def test_a_decoder_stuck_in_a_loop_is_told_from_a_real_laugh_or_rumble(self) -> None:
         from mofu.core.local_ocr import looped

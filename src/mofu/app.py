@@ -6,6 +6,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -94,6 +95,16 @@ class Api:
         return {"boxes": [{"box": [i["box"][1] * 1000 / height, i["box"][0] * 1000 / width,
                                    i["box"][3] * 1000 / height, i["box"][2] * 1000 / width],
                            "conf": i["conf"], "state": i["state"], "sfx": i.get("sfx", False)} for i in found]}
+
+    def open_in_browser(self) -> None:
+        """Hand over to the browser mode: start it as a second program, then close this window so that only one
+        of the two works on the chapters and settings."""
+        command = [sys.executable, "--browser"] if getattr(sys, "frozen", False) else [sys.executable, "-m", "mofu", "--browser"]
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        subprocess.Popen(command, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if self._window is not None:
+            threading.Timer(0.5, self._window.destroy).start()          # after this call has answered the page
 
     def full_screen(self) -> None:
         """F11, both ways. Leaving it, the window library forgets that the window was maximised."""

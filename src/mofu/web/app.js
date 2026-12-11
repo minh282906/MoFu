@@ -16,7 +16,7 @@ const TEXT = {
     search:'Tìm phím tắt…', resetAll:'Đặt lại tất cả', none:'chưa đặt', press:'Nhấn phím…', apply:'OK',
     gFile:'Tệp', gPage:'Trang', gView:'Xem', gRead:'Đọc chữ', gEdit:'Sửa câu', noOriginal:'Trang này chưa được máy đọc.',
     textSize:'Cỡ chữ trong danh sách', textNote:'Hoặc giữ Ctrl rồi lăn chuột trên danh sách.', shiftMark:'Khoanh vùng bằng Shift', shiftDrag:'Giữ Shift + kéo chuột', shiftHover:'Giữ Shift và rê chuột (không cần ấn chuột)', shiftNote:'Đưa trỏ lên ảnh trước khi nhấn Shift nếu dùng chế độ rê chuột.', sfxRead:'Đọc SFX (thử nghiệm)', sfxNote:'Tiếng động vẽ trên tranh, liệt kê riêng ở cuối.', sfxExport:'Ghi SFX vào file khi lưu',
-    boxes:'Ẩn / hiện khung chữ', furi:'Ẩn / hiện furigana', lang:'Switch to English', theme:'Đổi sáng / tối', full:'Toàn màn hình',
+    boxes:'Ẩn / hiện khung chữ', furi:'Ẩn / hiện furigana', lang:'Switch to English', theme:'Đổi sáng / tối', full:'Toàn màn hình', webmode:'Mở trong trình duyệt (dùng được tiện ích như Yomitan)',
     split:'Kéo để đổi bề ngang, bấm đúp để về mặc định', row:'Kéo để đổi thứ tự, Del để xoá', home:'Về màn hình chính',
     pause:'Tạm dừng / chạy tiếp', stop:'Dừng',
     elapsed:'Đã chạy', remaining:'Còn lại (ước tính)', speed:'Tốc độ', perMin: n => `${n} trang/phút`, failedPages:'Trang lỗi',
@@ -47,7 +47,7 @@ const TEXT = {
     search:'Search a shortcut…', resetAll:'Reset all', none:'not set', press:'Press keys…', apply:'OK',
     gFile:'File', gPage:'Pages', gView:'View', gRead:'Reading', gEdit:'Lines', noOriginal:'This page has not been read yet.',
     textSize:'Text size in the list', textNote:'Or hold Ctrl and scroll over the list.', shiftMark:'Shift area marking', shiftDrag:'Hold Shift + drag mouse', shiftHover:'Hold Shift and move cursor (no mouse button)', shiftNote:'Place the cursor over the page before pressing Shift in cursor-move mode.', sfxRead:'Read sound effects (experimental)', sfxNote:'Lettering drawn into the art, listed apart at the end.', sfxExport:'Write sound effects when saving',
-    boxes:'Show or hide text boxes', furi:'Show or hide furigana', lang:'Chuyển sang tiếng Việt', theme:'Light or dark', full:'Full screen',
+    boxes:'Show or hide text boxes', furi:'Show or hide furigana', lang:'Chuyển sang tiếng Việt', theme:'Light or dark', full:'Full screen', webmode:'Open in your browser (extensions like Yomitan work there)',
     split:'Drag to resize, double-click to reset', row:'Drag to reorder, Del to delete', home:'Back to start',
     pause:'Pause or resume', stop:'Stop',
     elapsed:'Elapsed', remaining:'Remaining (estimate)', speed:'Speed', perMin: n => `${n} pages/min`, failedPages:'Failed pages',
@@ -1268,6 +1268,7 @@ function applySettings(){
 }
 
 press('#gohome', goHome);
+press('#webmode', () => api.open_in_browser());
 press('#picks .read', readPicks);
 press('#picks .drop', dropPicks);
 press('#openFolder', opener('open_folder'));

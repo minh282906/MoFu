@@ -71,7 +71,8 @@ footer{grid-column:1/-1;display:flex;align-items:center;gap:20px;padding:0 10px;
 #home{display:none;grid-column:1/-1;grid-row:2/-1;min-height:0;grid-template-columns:230px 1fr}
 body.home #home{display:grid}
 body.home nav,body.home #navsplit,body.home main,body.home #picks,body.home #split,body.home aside,body.home footer,
-body.home header>:not(.grow):not(#lang):not(#theme){display:none}
+body.home header>:not(.grow):not(#webmode):not(#lang):not(#theme){display:none}
+:root[data-mode=browser] #webmode{display:none!important}
 #home .side{background:var(--panel);border-right:1px solid var(--line);padding:20px 16px;display:flex;flex-direction:column;gap:6px}
 #home button{border:0;border-radius:3px;background:none;text-align:left;height:32px;padding:0 12px}
 #home button:hover{background:var(--hover)}

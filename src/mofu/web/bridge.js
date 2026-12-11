@@ -3,6 +3,7 @@
 (() => {
   const key = new URLSearchParams(location.search).get('k');
   if (!key || !location.protocol.startsWith('http')) return;
+  document.documentElement.dataset.mode = 'browser';   // the button that opens this mode has no use here
 
   const call = async (name, args) => {
     const answer = await fetch('/api/' + name, {method: 'POST', body: JSON.stringify(args),

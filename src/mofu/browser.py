@@ -48,6 +48,9 @@ class BrowserApi(Api):
         self._asked.put((kind, name, answer))
         return answer.get()
 
+    def open_in_browser(self) -> None:
+        """Already there."""
+
     def _disconnect(self) -> None:
         for listener in list(self._listeners):
             listener.put(None)

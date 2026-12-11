@@ -8,6 +8,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 from mofu.browser import BrowserApi, make_server
 from mofu.core.library import Library
@@ -49,6 +50,11 @@ class TestServer(unittest.TestCase):
     def test_serves_the_page(self):
         with urllib.request.urlopen(self.base + "/index.html?k=secret", timeout=10) as answer:
             self.assertIn(b"bridge.js", answer.read())
+
+    def test_the_browser_does_not_start_another_copy(self):
+        with mock.patch("subprocess.Popen") as popen:
+            self.post("open_in_browser")
+        popen.assert_not_called()
 
     def test_the_tab_has_the_logo(self):
         with urllib.request.urlopen(self.base + "/mofu.ico", timeout=10) as answer:
