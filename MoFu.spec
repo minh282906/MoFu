@@ -17,7 +17,7 @@ a = Analysis(
     datas=datas,
     hiddenimports=hiddenimports,
     runtime_hooks=["installer/rthook_onnxruntime.py"],
-    excludes=["torch", "ultralytics", "matplotlib", "customtkinter", "tkinter", "google", "tkinterdnd2", "pytest"],
+    excludes=["torch", "ultralytics", "matplotlib", "customtkinter", "google", "tkinterdnd2", "pytest"],
     noarchive=False,
 )
 pyz = PYZ(a.pure)

@@ -1,0 +1,95 @@
+"""Browser mode: the page is served to this computer's browser, and only that page may call the Api."""
+
+import json
+import shutil
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from mofu.browser import BrowserApi, make_server
+from mofu.core.library import Library
+
+
+class _Engine:
+    furigana = sfx = False
+    settings = None
+
+    def release_furigana(self):
+        pass
+
+
+class TestServer(unittest.TestCase):
+    def setUp(self):
+        data = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, data, True)
+        self.api = BrowserApi(Library(data), _Engine())
+        self.server = make_server(self.api, "secret", 0)
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.addCleanup(self.api._disconnect)
+
+    def post(self, name, args=(), key="secret", host=None):
+        headers = {"X-MoFu-Key": key, "Content-Type": "application/json"}
+        if host:
+            headers["Host"] = host
+        request = urllib.request.Request(f"{self.base}/api/{name}", json.dumps(list(args)).encode(), headers)
+        with urllib.request.urlopen(request, timeout=10) as answer:
+            return json.load(answer)
+
+    def refused(self, *args, **kwargs):
+        with self.assertRaises(urllib.error.HTTPError) as caught:
+            self.post(*args, **kwargs)
+        return caught.exception.code
+
+    def test_serves_the_page(self):
+        with urllib.request.urlopen(self.base + "/index.html?k=secret", timeout=10) as answer:
+            self.assertIn(b"bridge.js", answer.read())
+
+    def test_the_tab_has_the_logo(self):
+        with urllib.request.urlopen(self.base + "/mofu.ico", timeout=10) as answer:
+            self.assertEqual(answer.headers["Content-Type"], "image/x-icon")
+        self.assertIn('href="mofu.ico"', (Path(__file__).parents[1] / "src/mofu/web/index.html").read_text("utf-8"))
+
+    def test_serves_nothing_outside_the_web_folder(self):
+        with self.assertRaises(urllib.error.HTTPError):
+            urllib.request.urlopen(self.base + "/..%2f..%2fapp.py", timeout=10)
+
+    def test_calls_the_api(self):
+        self.post("set_setting", ["theme", "dark"])
+        self.assertEqual(self.post("boot")["settings"]["theme"], "dark")
+
+    def test_refuses_without_the_key(self):
+        self.assertEqual(self.refused("boot", key="guess"), 403)
+
+    def test_refuses_another_host_name(self):
+        # a web page whose domain was pointed at 127.0.0.1 would arrive under its own name
+        self.assertEqual(self.refused("boot", host="evil.example"), 403)
+
+    def test_only_public_methods(self):
+        for name in ("_apply", "_ask", "_disconnect", "__init__", "nothing"):
+            self.assertEqual(self.refused(name), 404, name)
+
+    def test_events_reach_the_page(self):
+        stream = urllib.request.urlopen(self.base + "/events?k=secret", timeout=10)
+        self.addCleanup(stream.close)
+        self.assertEqual(stream.readline(), b": ready\n")
+        stream.readline()
+        self.api._send("progress", {"done": 1})
+        self.assertEqual(json.loads(stream.readline()[len(b"data: "):]), ["progress", {"done": 1}])
+
+    def test_dialogs_are_the_given_ones(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.api._ask = lambda kind, name="": [str(folder)]
+        self.assertIsNone(self.post("open_folder"))          # an empty folder holds no pages
+        self.api._ask = lambda kind, name="": []
+        self.assertIsNone(self.post("open_images"))
+
+
+if __name__ == "__main__":
+    unittest.main()

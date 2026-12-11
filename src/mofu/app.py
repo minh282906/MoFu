@@ -140,15 +140,28 @@ class Api:
                             "read": item["read"], "total": len(item["files"]), "when": item["when"]})
         return entries
 
+    def _ask(self, kind: str, name: str = "") -> list[str]:
+        """The system's file dialog: kind is "folder", "images" or "save" (name: suggested file). [] = cancelled."""
+        if kind == "folder":
+            chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER)
+        elif kind == "images":
+            pattern = ";".join(f"*{e}" for e in sorted(EXTENSIONS))
+            chosen = self._window.create_file_dialog(
+                webview.FileDialog.OPEN, allow_multiple=True, file_types=(f"Images ({pattern})",))
+        else:
+            chosen = self._window.create_file_dialog(
+                webview.FileDialog.SAVE, save_filename=name, file_types=("Text (*.txt)",))
+        if not chosen:
+            return []
+        return [chosen] if isinstance(chosen, str) else list(chosen)
+
     def open_folder(self) -> dict | None:
-        chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER)
-        return self.open_paths(list(chosen)) if chosen else None
+        chosen = self._ask("folder")
+        return self.open_paths(chosen) if chosen else None
 
     def open_images(self) -> dict | None:
-        pattern = ";".join(f"*{e}" for e in sorted(EXTENSIONS))
-        chosen = self._window.create_file_dialog(
-            webview.FileDialog.OPEN, allow_multiple=True, file_types=(f"Images ({pattern})",))
-        return self.open_paths(list(chosen)) if chosen else None
+        chosen = self._ask("images")
+        return self.open_paths(chosen) if chosen else None
 
     def open_paths(self, paths: list[str]) -> dict | None:
         files = find_pages(paths)
@@ -308,11 +321,10 @@ class Api:
         self._library.set("furigana_export", bool(furigana))
         target = None if save_as else chapter.default_export()
         if target is None:
-            chosen = self._window.create_file_dialog(
-                webview.FileDialog.SAVE, save_filename=f"{chapter.name}.txt", file_types=("Text (*.txt)",))
+            chosen = self._ask("save", f"{chapter.name}.txt")
             if not chosen:
                 return {"cancelled": True}
-            target = Path(chosen if isinstance(chosen, str) else chosen[0])
+            target = Path(chosen[0])
         elif target.exists() and target not in self._written and not overwrite:
             return {"exists": target.name}
         try:
@@ -360,6 +372,11 @@ def create(api: Api, **options):
 def main() -> None:
     if sys.platform == "win32":            # its own taskbar button, not grouped under Python
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MoFu.App")
+    if "--browser" in sys.argv[1:]:        # the same app shown in the web browser, so its extensions work
+        from mofu import browser
+
+        browser.main()
+        return
     api = Api()
     create(api)
     webview.start()
