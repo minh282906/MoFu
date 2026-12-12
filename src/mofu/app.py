@@ -9,15 +9,16 @@ import os
 import subprocess
 import sys
 import threading
+import webbrowser
 from pathlib import Path
 
 import webview
 from webview.dom import DOMEventHandler
 
-from mofu import single
+from mofu import __version__, single, update
 from mofu.core.detectors import DetectSettings
 from mofu.core.images import EXTENSIONS, data_url, find_pages, load_rgb_image
-from mofu.core.library import Chapter, Library, write_atomic
+from mofu.core.library import PROJECT_SUFFIX, Chapter, Library, page_hash, project_pages, write_atomic
 from mofu.core.local_ocr import LocalOcr
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -60,6 +61,8 @@ class Api:
         self._full = self._maximised = False
         self._chapter: Chapter | None = None
         self._covers: dict[str, str] = {}
+        self._release: dict | None = None                # the newer version found by the last check
+        self._updating = threading.Lock()
         self._written: set[Path] = set()                 # export files this run may overwrite without asking
         self._lock = threading.Lock()
         self._model = {"state": "idle", "detail": ""}
@@ -164,12 +167,12 @@ class Api:
         if kind == "folder":
             chosen = self._window.create_file_dialog(webview.FileDialog.FOLDER)
         elif kind == "images":
-            pattern = ";".join(f"*{e}" for e in sorted(EXTENSIONS))
+            pattern = ";".join(f"*{e}" for e in sorted(EXTENSIONS | {PROJECT_SUFFIX}))
             chosen = self._window.create_file_dialog(
-                webview.FileDialog.OPEN, allow_multiple=True, file_types=(f"Images ({pattern})",))
+                webview.FileDialog.OPEN, allow_multiple=True, file_types=(f"Images and MoFu projects ({pattern})",))
         else:
-            chosen = self._window.create_file_dialog(
-                webview.FileDialog.SAVE, save_filename=name, file_types=("Text (*.txt)",))
+            kinds = (f"MoFu project (*{PROJECT_SUFFIX})",) if kind == "project" else ("Text (*.txt)",)
+            chosen = self._window.create_file_dialog(webview.FileDialog.SAVE, save_filename=name, file_types=kinds)
         if not chosen:
             return []
         return [chosen] if isinstance(chosen, str) else list(chosen)
@@ -182,7 +185,27 @@ class Api:
         chosen = self._ask("images")
         return self.open_paths(chosen) if chosen else None
 
+    def _open_project(self, project: Path) -> dict | None:
+        """The pages a project file lists, found beside it by name or, renamed, by what they are."""
+        listed = project_pages(project)
+        by_hash = None
+        files = []
+        for page in listed:
+            file = (project.parent / page["file"]).resolve()
+            if not file.is_file():
+                if by_hash is None:
+                    by_hash = {page_hash(f): f for f in find_pages([project.parent])}
+                file = by_hash.get(page.get("hash"))
+            if file and file.suffix.lower() in EXTENSIONS:
+                files.append(file)
+        if not files:
+            return None
+        return self._use(self._library.chapter(files, project.parent.resolve()))
+
     def open_paths(self, paths: list[str]) -> dict | None:
+        for path in paths:
+            if str(path).lower().endswith(PROJECT_SUFFIX) and Path(path).is_file():
+                return self._open_project(Path(path))
         files = find_pages(paths)
         if not files:
             return None
@@ -200,6 +223,8 @@ class Api:
     def _use(self, chapter: Chapter) -> dict:
         self.stop_batch()
         self._chapter = chapter
+        if chapter.pages:
+            chapter.save()                                   # also notes what the pages are, to find them if moved
         self._library.remember(chapter)
         return {"name": chapter.name, "labels": chapter.labels(), "page": min(chapter.page, len(chapter.files) - 1),
                 "counts": [len(chapter.pages[i]) if i in chapter.pages else None for i in range(len(chapter.files))]}
@@ -334,7 +359,75 @@ class Api:
         self._stop.set()
         self._go.set()
 
+    # ---------------------------------------------------------------- versions
+    def app_info(self) -> dict:
+        return {"version": __version__, "can_install": self._can_install()}
+
+    def _can_install(self) -> bool:
+        return sys.platform == "win32" and bool(getattr(sys, "frozen", False))
+
+    def check_update(self) -> dict:
+        """{"version": the newer one or "", "package": it can be installed from here, "size"} or {"error"}."""
+        try:
+            self._release = update.check(__version__)
+        except (OSError, ValueError) as exc:
+            return {"error": str(exc)}
+        release = self._release or {}
+        return {"version": release.get("version", ""), "size": release.get("size", 0),
+                "package": bool(release.get("package")) and self._can_install()}
+
+    def open_release_page(self) -> None:
+        page = (self._release or {}).get("page") or update.OFFICIAL
+        if page.startswith(update.OFFICIAL):
+            webbrowser.open(page)
+
+    def install_update(self) -> dict:
+        """Fetch the newer version found by check_update, start its installer and close. Progress is sent as
+        "update" events."""
+        if not self._release or not self._release.get("package") or not self._can_install():
+            return {"error": "No update to install."}
+        if not self._updating.acquire(blocking=False):
+            return {"error": "Already downloading."}
+        try:
+            seen = [-1]
+
+            def progress(done: int, total: int) -> None:
+                percent = done * 100 // total if total else 0
+                if percent != seen[0]:
+                    seen[0] = percent
+                    self._send("update", {"percent": percent})
+
+            package = update.download(self._release, progress=progress)
+            self.stop_batch()
+            update.install(package, Path(sys.executable).resolve().parent)
+        except (OSError, ValueError) as exc:
+            return {"error": str(exc)}
+        finally:
+            self._updating.release()
+        self._quit()
+        return {"started": True}
+
+    def _quit(self) -> None:
+        if self._window is not None:
+            threading.Timer(0.5, self._window.destroy).start()          # after this call has answered the page
+
     # ---------------------------------------------------------------- export
+    def save_project(self, save_as: bool = False) -> dict:
+        """The chapter's text in a file beside its pages, which travels with them and is read back on opening."""
+        chapter = self._chapter
+        target = None if save_as else chapter.project_target()
+        if target is None:
+            chosen = self._ask("project", f"{chapter.name}{PROJECT_SUFFIX}")
+            if not chosen:
+                return {"cancelled": True}
+            target = Path(chosen[0])
+        try:
+            with self._lock:
+                chapter.save_project(target)
+        except (OSError, ValueError) as exc:
+            return {"error": str(exc)}
+        return {"saved": str(target)}
+
     def save_text(self, furigana: bool, overwrite: bool = False, save_as: bool = False) -> dict:
         chapter = self._chapter
         self._library.set("furigana_export", bool(furigana))

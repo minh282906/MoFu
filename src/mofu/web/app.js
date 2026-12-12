@@ -9,6 +9,7 @@ const TEXT = {
     undo:'Hoàn tác', redo:'Làm lại', editLine:'Sửa câu đang chọn', up:'Đưa câu lên', down:'Đưa câu xuống', remove:'Xoá câu', add:'Thêm câu',
     general:'Chung', detect:'Dò khung', shortcuts:'Phím tắt', language:'Ngôn ngữ', themeName:'Giao diện', dark:'Tối', light:'Sáng',
     exportDefault:'Kiểu chữ khi lưu', furiRead:'Đọc furigana', furiNote:'Tắt đi thì đọc nhanh hơn và đỡ tốn khoảng 2,5 GB bộ nhớ.',
+    oneClick:'Bấm một lần để sửa', oneClickNote:'Cho người soát chữ. Tắt thì bấm một lần chỉ chọn dòng, giữ nguyên tô màu của tiện ích; bấm đúp mới sửa.',
     sound:'Âm báo khi đọc xong mà app không ở trước', detector:'Model dò khung', conf:'Ngưỡng tin cậy',
     conf2:'Ngưỡng của model bổ sung', sfx_conf:'Ngưỡng tin cậy của SFX', iou:'Ngưỡng chồng nhau (iou)', imgsz:'Cỡ ảnh đưa vào model', pad_cap:'Nới mảnh ảnh khi đọc',
     tighten:'Co khung sát chữ', recommended:'Giá trị đề xuất', seeAll:'Hiện mọi khung kèm độ tin cậy', seeBoxes:'Xem mọi khung kèm độ tin cậy', askAI:'Debug: AI online đọc lại khung đang chọn (gửi mảnh ảnh đi)', pickLine:'Chọn một khung trước',
@@ -28,9 +29,13 @@ const TEXT = {
     loading:'Đang nạp model…', ready: d => 'Model sẵn sàng · ' + d, failed:'Không nạp được model (bấm để xem)',
     reading:'Đang đọc…', unread:'Trang này chưa đọc. Nhấn F6 để đọc trang, F5 để đọc cả chương.', nothing:'Không thấy chữ nào.',
     noImages:'Không tìm thấy ảnh nào ở đó.', progress: (p, i, n) => `Đang đọc trang ${p} (${i}/${n})`, paused:'Tạm dừng',
-    done:'Đã đọc xong.', stopped:'Đã dừng. Phần đã đọc được giữ lại.', pageFailed: p => `Không đọc được trang ${p}.`,
+    done:'Đã đọc xong.', copied:'Đã copy câu.', stopped:'Đã dừng. Phần đã đọc được giữ lại.', pageFailed: p => `Không đọc được trang ${p}.`,
     allReadTitle:'Cả chương đã đọc rồi', allRead:'Đọc lại sẽ thay các chỗ bạn đã sửa.', again:'Đọc lại tất cả', cancel:'Huỷ', ok:'Đóng',
-    saveTitle:'Lưu ra file .txt', saveBody:'Chọn kiểu chữ trong file.', withFuri:'Kèm furigana', plain:'Chữ thuần',
+    saveTitle:'Lưu', saveBody:'File .txt để dịch, hoặc file dự án (.mofu) nằm cạnh ảnh: chuyển thư mục hay chép sang máy khác rồi mở lại vẫn còn chữ.', project:'Dự án (.mofu)',
+    version: v => `Phiên bản ${v}`, checkUpdate:'Kiểm tra cập nhật', autoCheck:'Tự tìm bản mới khi mở app', autoCheckNote:'Chỉ hỏi GitHub danh sách bản phát hành; không gửi ảnh hay chữ nào.',
+    checking:'Đang kiểm tra…', upToDate: v => `Đang dùng bản mới nhất (${v}).`, newTitle: v => `Có bản ${v}`,
+    newInstall: mb => `Tải ${mb} MB rồi tự cài, MoFu sẽ đóng và mở lại. Model giữ nguyên, không tải lại.`, newPage:'Bản này cần tải từ trang phát hành.',
+    updateNow:'Cập nhật', openPage:'Mở trang tải', later:'Để sau', downloading: p => `Đang tải bản mới… ${p}%`, withFuri:'Kèm furigana', plain:'Chữ thuần',
     existsTitle:'File đã có sẵn', exists: f => `${f} đã có trong thư mục chương.`, overwrite:'Ghi đè', saved: p => 'Đã lưu: ' + p,
     error:'Có lỗi', guideBody:'1. Mở thư mục một chương.\n2. Nhấn F5 để đọc cả chương.\n3. Soát từng trang: mỗi khung là một dòng. Cách đọc viết là 漢字《かんじ》.\n   Shift+Enter tách câu, Backspace ở đầu dòng gộp với câu trên, ↑ ↓ đổi dòng.\n4. Lăn chuột để phóng, kéo để di chuyển trang, Shift + kéo để khoanh vùng (khoanh nhiều chỗ được), rồi Space để đọc.\n5. Nhấn Ctrl+S để lưu.'},
   en: {nav:'Show or hide pages', open:'Open a chapter folder', save:'Save text as .txt',
@@ -40,6 +45,7 @@ const TEXT = {
     undo:'Undo', redo:'Redo', editLine:'Edit selected line', up:'Move line up', down:'Move line down', remove:'Delete line', add:'Add line',
     general:'General', detect:'Detection', shortcuts:'Keyboard shortcuts', language:'Language', themeName:'Appearance', dark:'Dark', light:'Light',
     exportDefault:'Text style when saving', furiRead:'Read furigana', furiNote:'Off: faster, and about 2.5 GB less memory.',
+    oneClick:'Edit with one click', oneClickNote:'For proofreading. When off, one click only selects a line and keeps extension colours; double-click to edit.',
     sound:'Sound when reading finishes in the background', detector:'Detection model', conf:'Confidence threshold',
     conf2:'Second model threshold', sfx_conf:'Sound effect threshold', iou:'Overlap threshold (iou)', imgsz:'Image size for the model', pad_cap:'Crop padding for reading',
     tighten:'Shrink boxes onto lettering', recommended:'Recommended values', seeAll:'Show every box with its confidence', seeBoxes:'Show every box with its confidence', askAI:'Debug: an online AI reads the selected box (sends that crop)', pickLine:'Select a box first',
@@ -59,9 +65,13 @@ const TEXT = {
     loading:'Loading models…', ready: d => 'Models ready · ' + d, failed:'Models failed to load (click for details)',
     reading:'Reading…', unread:'This page has not been read. Press F6 to read it, F5 for the whole chapter.', nothing:'No text found.',
     noImages:'No images found there.', progress: (p, i, n) => `Reading page ${p} (${i}/${n})`, paused:'Paused',
-    done:'Done.', stopped:'Stopped. What was read is kept.', pageFailed: p => `Could not read page ${p}.`,
+    done:'Done.', copied:'Line copied.', stopped:'Stopped. What was read is kept.', pageFailed: p => `Could not read page ${p}.`,
     allReadTitle:'The whole chapter has been read', allRead:'Reading again replaces your corrections.', again:'Read all again', cancel:'Cancel', ok:'Close',
-    saveTitle:'Save as .txt', saveBody:'Choose how the text is written.', withFuri:'With furigana', plain:'Plain text',
+    saveTitle:'Save', saveBody:'A .txt file for translating, or a project file (.mofu) kept beside the pages: move the folder or copy it to another computer and the text is still there.', project:'Project (.mofu)',
+    version: v => `Version ${v}`, checkUpdate:'Check for updates', autoCheck:'Look for a new version at start', autoCheckNote:'Only asks GitHub for the list of releases; no picture or text is sent.',
+    checking:'Checking…', upToDate: v => `You have the newest version (${v}).`, newTitle: v => `Version ${v} is out`,
+    newInstall: mb => `Downloads ${mb} MB and installs it; MoFu closes and opens again. The models stay, they are not downloaded again.`, newPage:'This one has to be downloaded from the release page.',
+    updateNow:'Update', openPage:'Open the download page', later:'Later', downloading: p => `Downloading the new version… ${p}%`, withFuri:'With furigana', plain:'Plain text',
     existsTitle:'File already exists', exists: f => `${f} is already in the chapter folder.`, overwrite:'Overwrite', saved: p => 'Saved: ' + p,
     error:'Something went wrong', guideBody:'1. Open a chapter folder.\n2. Press F5 to read the whole chapter.\n3. Check each page: one line per box. Readings are written 漢字《かんじ》.\n   Shift+Enter splits a line, Backspace at its start joins it to the one above, ↑ ↓ move.\n4. Wheel zooms, drag moves the page, Shift + drag marks areas (as many as you like), Space reads them.\n5. Press Ctrl+S to save.'}};
 
@@ -228,9 +238,14 @@ function paintBoxes(){
 // dialogue is numbered 1, 2, 3; sound effects, kept after it, S1, S2
 const label = i => lines[i].sfx ? 'S' + (i - lines.findIndex(l => l.sfx) + 1) : i + 1;
 const rowOf = i => list.querySelector(`li[data-i="${i}"]`);
+// In the browser a line is read before it is edited: extensions (Yomitan, Jiten) work on it and text is selected
+// in it, so one click leaves it as it is; a double click or Enter opens it. In the app window one click edits.
+// Proofreaders who work in the browser can turn one-click editing back on in Settings.
+const inBrowser = () => document.documentElement.dataset.mode === 'browser';
+const reading = () => inBrowser() && !prefs.one_click_edit;
 function paint(){
   const row = (line, i) => `<li data-i="${i}" class="${line.sfx ? 'sfx' : ''}"><span class="n" tabindex="0" data-tip="row">${label(i)}</span>
-    <div class="t" lang="ja" contenteditable="${quiet() ? 'false' : 'plaintext-only'}" spellcheck="false">${ruby(line.s)}</div></li>`;
+    <div class="t" lang="ja" contenteditable="${quiet() || reading() ? 'false' : 'plaintext-only'}" spellcheck="false">${ruby(line.s)}</div></li>`;
   const first = lines.findIndex(l => l.sfx), talk = first < 0 ? lines.length : first;
   let html = lines.slice(0, talk).map(row).join('');
   if (first >= 0) html += `<li class="sfxhead"><button aria-expanded="${!!prefs.sfx_open}"><span class="i">${prefs.sfx_open ? '\uE70D' : '\uE76C'}</span>SFX <small>${lines.length - first}</small></button></li>`
@@ -285,6 +300,7 @@ function togglePick(i, reveal){
 function edit(i, at){
   if (lines[i]?.sfx && !prefs.sfx_open) openEffects(true);
   const field = rowOf(i)?.querySelector('.t'); if (!field) return;
+  if (reading()) field.contentEditable = 'plaintext-only';
   field.focus({preventScroll:true});
   const text = lines[i].s; field.textContent = text;
   const range = document.createRange(), node = field.firstChild || field;
@@ -425,7 +441,19 @@ list.addEventListener('focusin', e => {const li = e.target.closest('li[data-i]')
 list.addEventListener('focusout', e => {if (!e.target.matches('.t')) return;
   const idx = +e.target.closest('li').dataset.i;
   if (editOrigin && editOrigin.i === idx) editOrigin = null;
-  const line = lines[idx]; if (line) e.target.innerHTML = ruby(line.s)});
+  const line = lines[idx]; if (line) e.target.innerHTML = ruby(line.s);
+  if (reading()) e.target.contentEditable = 'false'});
+list.addEventListener('click', e => {
+  const field = e.target.closest('.t');
+  if (!reading() || !field || field.isContentEditable || e.shiftKey || e.ctrlKey || e.metaKey) return;
+  select(+field.closest('li').dataset.i);
+});
+list.addEventListener('dblclick', e => {
+  const field = e.target.closest('.t');
+  if (!reading() || quiet() || !field || field.isContentEditable) return;
+  getSelection().removeAllRanges();
+  edit(+field.closest('li').dataset.i);
+});
 list.addEventListener('beforeinput', e => {
   if (e.target.matches('.t') && (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph')) e.preventDefault();
 });
@@ -463,8 +491,22 @@ list.addEventListener('keydown', e => {
     e.preventDefault(); const joint = lines[i - 1].s.length;
     rearrange(() => {lines[i - 1] = {...lines[i - 1], s: lines[i - 1].s + text, box: union(lines[i - 1].box, lines[i].box)}; lines.splice(i, 1); current = i - 1}, joint);
   } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown'){
-    e.preventDefault(); const to = i + (e.key === 'ArrowUp' ? -1 : 1); if (lines[to]){e.target.blur(); edit(to, at)}
+    // stopped here: the line left behind is no longer editable, and the window's handler would move once more
+    e.preventDefault(); e.stopPropagation(); const to = i + (e.key === 'ArrowUp' ? -1 : 1); if (lines[to]){e.target.blur(); edit(to, at)}
   }
+});
+// right click on a line copies it as plain text, without the furigana marks, ready to look up. In a line being
+// typed in (or with some text selected) the browser's own menu stays, for cut and paste.
+const rowToCopy = e => {
+  const row = e.target.closest('li[data-i]');
+  return row && !row.querySelector('.t:focus') && getSelection().isCollapsed ? row : null;
+};
+list.addEventListener('mousedown', e => {if (e.button === 2 && rowToCopy(e)) e.preventDefault()});   // no editing on the way
+list.addEventListener('contextmenu', async e => {
+  const row = rowToCopy(e); if (!row) return;
+  e.preventDefault();
+  await navigator.clipboard.writeText(lines[+row.dataset.i].s.replace(/｜([^《｜]+)《[^》]*》/g, '$1'));
+  toast(t().copied);
 });
 // instant drag-to-reorder via Pointer Events + Shift-click range selection
 list.addEventListener('pointerdown', e => {
@@ -846,13 +888,36 @@ async function readChapter(){
   $('#pause .i').textContent = '';
 }
 
+// ------------------------------------------------------------ new versions
+let appVersion = '';
+async function lookForUpdate(asked){
+  if (asked) toast(t().checking);
+  const found = await api.check_update();
+  if (found.error){if (asked) tell(t().error, found.error); return}
+  if (!found.version){if (asked) toast(t().upToDate(appVersion)); return}
+  if (!asked && found.version === prefs.update_skipped) return;      // said "later" to this one already
+  const yes = await ask(t().newTitle(found.version), found.package ? t().newInstall(Math.max(1, Math.round(found.size / 1e6))) : t().newPage,
+    [[t().later, false], [found.package ? t().updateNow : t().openPage, true, true]]);
+  if (!yes){prefs.update_skipped = found.version; api.set_setting('update_skipped', found.version); return}
+  if (!found.package) return api.open_release_page();
+  toast(t().downloading(0));
+  const done = await api.install_update();
+  if (done.error) tell(t().error, done.error);
+}
+
 // ------------------------------------------------------------ saving
 async function save(saveAs){
   if (!chapter) return;
   document.activeElement?.blur(); await flush();
   const furigana = await ask(t().saveTitle, t().saveBody,
-    [[t().cancel, null], [t().plain, false, !furiExport], [t().withFuri, true, furiExport]]);
+    [[t().cancel, null], [t().project, 'project'], [t().plain, false, !furiExport], [t().withFuri, true, furiExport]]);
   if (furigana === null) return;
+  if (furigana === 'project'){
+    const kept = await api.save_project(saveAs === true);
+    if (kept.error) return tell(t().error, kept.error);
+    if (kept.saved) toast(t().saved(kept.saved));
+    return;
+  }
   furiExport = furigana;
   let result = await api.save_text(furigana, false, saveAs === true);
   if (result.exists){
@@ -941,6 +1006,7 @@ $('#runcard').addEventListener('click', e => {const b = e.target.closest('button
 // ------------------------------------------------------------ messages from Python
 const app = {on(event, data){
   if (event === 'model'){model = data; paintStatus()}
+  else if (event === 'update') toast(t().downloading(data.percent));
   else if (event === 'opened') openChapter(data);
   else if (event === 'progress'){
     $('#progress').hidden = false; batch = batch || newBatch(undefined); startTimer(); batch.total = data.total; lock();
@@ -1169,7 +1235,7 @@ $('#howto').addEventListener('click', e => {
 async function openSettings(first){
   const found = await api.detect_settings();
   draft = {lang, theme: document.documentElement.dataset.theme, furigana_export: furiExport, furigana_read: prefs.furigana_read,
-           sound: prefs.sound, shift_mark: prefs.shift_mark, sfx_read: prefs.sfx_read, sfx_export: prefs.sfx_export, keys: {...keymap}, detect: found, seeAll: !!prefs.seeAll, textsize: prefs.textsize, touched: false};
+           sound: prefs.sound, one_click_edit: prefs.one_click_edit, update_check: prefs.update_check, shift_mark: prefs.shift_mark, sfx_read: prefs.sfx_read, sfx_export: prefs.sfx_export, keys: {...keymap}, detect: found, seeAll: !!prefs.seeAll, textsize: prefs.textsize, touched: false};
   category = first || 'general'; paintSettings(); $('#settings').showModal();
   $('#settings .cats [aria-selected=true]').focus();     // not the first button, which would look picked too
 }
@@ -1192,7 +1258,11 @@ function paintSettings(){
     option(w.furiRead, check('furigana_read', draft.furigana_read), w.furiNote) +
     option(w.sfxRead, check('sfx_read', draft.sfx_read), w.sfxNote) +
     option(w.sfxExport, check('sfx_export', draft.sfx_export)) +
-    option(w.sound, check('sound', draft.sound));
+    option(w.sound, check('sound', draft.sound)) +
+    // the app window always edits on one click: the choice only means something in the browser
+    (inBrowser() ? option(w.oneClick, check('one_click_edit', draft.one_click_edit), w.oneClickNote) : '') +
+    option(w.autoCheck, check('update_check', draft.update_check), w.autoCheckNote) +
+    option(w.version(appVersion), `<button data-act="checkupdate">${w.checkUpdate}</button>`);
   else if (category === 'detect') pane.innerHTML =
     option(w.detector, `<select data-det="detector">${[['yolo+ogkalu', 'YOLO + ogkalu'], ['yolo', 'YOLO'], ['ogkalu', 'ogkalu']].map(([v, l]) => `<option value="${v}" ${d.detector === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`) +
     option(w.conf, number('conf', d.conf)) + option(w.conf2, number('conf2', d.conf2)) + option(w.sfx_conf, number('sfx_conf', d.sfx_conf)) + option(w.iou, number('iou', d.iou)) +
@@ -1224,6 +1294,7 @@ $('#settings').addEventListener('click', async e => {
   else if (b.dataset.clear){draft.keys[b.dataset.clear] = ''; paintKeys()}
   else if (b.dataset.act === 'resetkeys'){draft.keys = {}; paintKeys()}
   else if (b.dataset.act === 'recommended'){draft.detect = await api.detect_settings(draft.detect.detector); draft.touched = true; paintSettings()}
+  else if (b.dataset.act === 'checkupdate'){$('#settings').close(); lookForUpdate(true)}
   else if (b.dataset.act === 'cancel') $('#settings').close();
   else if (b.dataset.act === 'ok') applySettings();
 });
@@ -1254,6 +1325,8 @@ function applySettings(){
   keymap = draft.keys; api.set_setting('keys', keymap);
   prefs.furigana_read = draft.furigana_read; api.set_setting('furigana_read', draft.furigana_read);
   prefs.sound = draft.sound; api.set_setting('sound', draft.sound);
+  prefs.update_check = draft.update_check; api.set_setting('update_check', draft.update_check);
+  if (prefs.one_click_edit !== draft.one_click_edit){prefs.one_click_edit = draft.one_click_edit; api.set_setting('one_click_edit', draft.one_click_edit); if (chapter) paint()}
   prefs.shift_mark = draft.shift_mark === 'hover' ? 'hover' : 'drag'; api.set_setting('shift_mark', prefs.shift_mark);
   setTextSize(draft.textsize); api.set_setting('textsize', prefs.textsize);
   for (const name of ['sfx_read', 'sfx_export']){prefs[name] = draft[name]; api.set_setting(name, draft[name])}
@@ -1345,10 +1418,11 @@ async function start(){
   document.documentElement.dataset.theme = s.theme === 'light' ? 'light' : 'dark';
   body.style.setProperty('--navw', s.navw + 'px'); body.style.setProperty('--right', s.right + 'px');
   body.classList.toggle('nonav', s.nonav);
-  keymap = s.keys || {}; prefs = {furigana_read: s.furigana_read, sound: s.sound, shift_mark: s.shift_mark === 'hover' ? 'hover' : 'drag', sfx_read: s.sfx_read, sfx_export: s.sfx_export, sfx_open: s.sfx_open, dev: !!boot.dev, seeAll: false};
+  keymap = s.keys || {}; prefs = {furigana_read: s.furigana_read, sound: s.sound, one_click_edit: s.one_click_edit, update_check: s.update_check, update_skipped: s.update_skipped, shift_mark: s.shift_mark === 'hover' ? 'hover' : 'drag', sfx_read: s.sfx_read, sfx_export: s.sfx_export, sfx_open: s.sfx_open, dev: !!boot.dev, seeAll: false};
   setTextSize(s.textsize);
   $('[data-tip="seeBoxes"]').hidden = $('[data-tip="askAI"]').hidden = !prefs.dev;
   words();
   if (model.state !== 'ready') api.load_models();
+  api.app_info().then(info => {appVersion = info.version; if (prefs.update_check) lookForUpdate(false)});
 }
 window.addEventListener('pywebviewready', start);

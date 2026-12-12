@@ -27,6 +27,7 @@ from PIL import Image, ImageTk
 from mofu import single
 from mofu.app import ICON, WEB, Api, start_again
 from mofu.core.images import EXTENSIONS
+from mofu.core.library import PROJECT_SUFFIX
 
 HOST = "mofu.localhost" # the browser itself takes any *.localhost name to this computer
 PORT = 47615            # the same every time when free, so the browser keeps its per-site choices for MoFu
@@ -58,6 +59,7 @@ class BrowserApi(Api):
         self._listeners: set[queue.Queue] = set()
         self._asked: queue.Queue = queue.Queue()       # dialogs wanted by the page, for the window's thread
         self._looks = threading.Event()                # the page changed language or theme: the window follows
+        self._closing = threading.Event()              # an update is taking over: the program ends
         super().__init__(*args, **kwargs)
 
     def set_setting(self, name: str, value) -> None:
@@ -76,6 +78,9 @@ class BrowserApi(Api):
 
     def open_in_browser(self) -> None:
         """Already there."""
+
+    def _quit(self) -> None:
+        self._closing.set()
 
     def _retire(self) -> None:
         """A newer tab has come: tell the others, and end their streams."""
@@ -273,9 +278,12 @@ def main() -> None:
     refresh()
     window.deiconify()
 
-    pictures = " ".join(f"*{e}" for e in sorted(EXTENSIONS))
+    pictures = " ".join(f"*{e}" for e in sorted(EXTENSIONS | {PROJECT_SUFFIX}))
 
     def dialogs() -> None:                           # also the window's watch on the page's language and theme
+        if api._closing.is_set():
+            window.destroy()
+            return
         if api._looks.is_set() or bool(api._listeners) != shown[0]:
             refresh()
         try:
@@ -290,10 +298,11 @@ def main() -> None:
             if kind == "folder":
                 chosen = filedialog.askdirectory(parent=window, mustexist=True)
             elif kind == "images":
-                chosen = filedialog.askopenfilenames(parent=window, filetypes=[("Images", pictures)])
+                chosen = filedialog.askopenfilenames(parent=window, filetypes=[("Images and MoFu projects", pictures)])
             else:
-                chosen = filedialog.asksaveasfilename(parent=window, initialfile=name, defaultextension=".txt",
-                                                      filetypes=[("Text", "*.txt")])
+                ending, label = (PROJECT_SUFFIX, "MoFu project") if kind == "project" else (".txt", "Text")
+                chosen = filedialog.asksaveasfilename(parent=window, initialfile=name, defaultextension=ending,
+                                                      filetypes=[(label, "*" + ending)])
             answer.put([chosen] if isinstance(chosen, str) and chosen else list(chosen or []))
         except Exception:
             answer.put([])

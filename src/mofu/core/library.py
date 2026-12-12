@@ -14,8 +14,10 @@ from mofu.core.markup import strip_ruby
 
 RECENT_LIMIT = 12
 DEFAULTS = {"lang": "vi", "theme": "dark", "navw": 140, "right": 400, "nonav": False, "furigana_export": True,
-            "furigana_read": True, "sound": True, "shift_mark": "drag",
-            "sfx_read": True, "sfx_export": True, "sfx_open": True, "textsize": 21, "keys": {}, "detect": {}}
+            "furigana_read": True, "sound": True, "shift_mark": "drag", "one_click_edit": False,
+            "sfx_read": True, "sfx_export": True, "sfx_open": True, "textsize": 21, "keys": {}, "detect": {},
+            "update_check": True, "update_skipped": ""}
+PROJECT_SUFFIX = ".mofu"    # a chapter's text in a file that lies beside its pages and travels with them
 
 
 def data_dir() -> Path:
@@ -49,6 +51,28 @@ def _write(path: Path, value) -> None:
     write_atomic(path, json.dumps(value, ensure_ascii=False))
 
 
+_HASHES: dict[tuple, str] = {}
+
+
+def page_hash(path: Path) -> str:
+    """What a page is, wherever it lies: the sha1 of its file ("" when it cannot be read)."""
+    try:
+        stat = path.stat()
+        key = (str(path), stat.st_size, stat.st_mtime_ns)
+        if key not in _HASHES:
+            _HASHES[key] = hashlib.sha1(path.read_bytes()).hexdigest()
+        return _HASHES[key]
+    except OSError:
+        return ""
+
+
+def project_pages(project: Path) -> list[dict]:
+    """[{"file": path relative to the project file, "hash", "lines", "original"}] of a project file, [] if it is none."""
+    data = _read(project, {})
+    pages = data.get("pages") if data.get("mofu") else None
+    return [p for p in pages if isinstance(p, dict) and isinstance(p.get("file"), str)] if isinstance(pages, list) else []
+
+
 class Chapter:
     """The pages opened together and the lines read on each: {"s": text with furigana, "box": [y1, x1, y2, x2]
     on a 0..1000 scale}. A page not read yet has no entry."""
@@ -59,11 +83,68 @@ class Chapter:
         self.name = folder.name if folder else (files[0].parent.name if files else "")
         self.key = hashlib.sha1("\n".join(map(str, files)).encode()).hexdigest()[:16]
         self.store = store
-        saved = _read(store / "chapters" / f"{self.key}.json", {})
+        record = store / "chapters" / f"{self.key}.json"
+        saved = _read(record, {})
         self.pages: dict[int, list[dict]] = {int(k): v for k, v in saved.get("pages", {}).items()}
         self.page = int(saved.get("page", 0))
         # what the reader gave, so a page can be put back after editing
         self.original: dict[int, list[dict]] = {int(k): v for k, v in saved.get("original", {}).items()}
+        self.project = self._find_project()
+        # a project file wins when it is newer than what this computer remembers (brought from elsewhere, say)
+        if self.project and (not saved or self.project.stat().st_mtime > record.stat().st_mtime):
+            self._take({p["hash"]: p for p in project_pages(self.project) if p.get("hash")})
+        elif not saved:
+            self._take(self._remembered())                     # the same pages under another name or folder
+
+    def _find_project(self) -> Path | None:
+        """A project file beside the pages that lists at least one of them."""
+        folders = {f.parent for f in self.files}
+        if self.folder:
+            folders.add(self.folder)
+        here = {f.name for f in self.files}
+        for folder in sorted(folders):
+            for project in sorted(folder.glob(f"*{PROJECT_SUFFIX}")):
+                if any(Path(p["file"]).name in here for p in project_pages(project)):
+                    return project
+        return None
+
+    def _remembered(self) -> dict[str, dict]:
+        """Pages read before, by what they are: from every chapter this computer remembers, newest first."""
+        found: dict[str, dict] = {}
+        records = sorted((self.store / "chapters").glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for record in records:
+            data = _read(record, {})
+            for index, digest in data.get("hashes", {}).items():
+                if digest and digest not in found and index in data.get("pages", {}):
+                    found[digest] = {"lines": data["pages"][index], "original": data.get("original", {}).get(index)}
+        return found
+
+    def _take(self, known: dict[str, dict]) -> None:
+        """Give each of these pages what is known about the same picture."""
+        if not known:
+            return
+        for index, file in enumerate(self.files):
+            entry = known.get(page_hash(file))
+            if entry and isinstance(entry.get("lines"), list):
+                self.pages[index] = entry["lines"]
+                if isinstance(entry.get("original"), list):
+                    self.original[index] = entry["original"]
+
+    def project_target(self) -> Path | None:
+        """Where the project file goes without asking: beside the pages, as the text export does."""
+        text = self.default_export()
+        return self.project or (text.with_suffix(PROJECT_SUFFIX) if text else None)
+
+    def save_project(self, target: Path) -> None:
+        pages = []
+        for index, file in enumerate(self.files):
+            entry = {"file": Path(os.path.relpath(file, target.parent)).as_posix(), "hash": page_hash(file)}
+            if index in self.pages:
+                entry["lines"] = self.pages[index]
+                entry["original"] = self.original.get(index)
+            pages.append(entry)
+        write_atomic(target, json.dumps({"mofu": 1, "name": self.name, "pages": pages}, ensure_ascii=False))
+        self.project = target
 
     def labels(self) -> list[str]:
         """File names, with their folder when the pages come from more than one."""
@@ -83,8 +164,14 @@ class Chapter:
         return True
 
     def save(self) -> None:
+        if self.project and self.project.is_file():            # keep the file beside the pages up to date
+            try:
+                self.save_project(self.project)
+            except (OSError, ValueError):
+                pass                                           # a folder that cannot be written to
         _write(self.store / "chapters" / f"{self.key}.json",
-               {"pages": self.pages, "page": self.page, "original": self.original})
+               {"pages": self.pages, "page": self.page, "original": self.original,
+                "hashes": {k: page_hash(self.files[k]) for k in self.pages if 0 <= k < len(self.files)}})
 
     def export_text(self, furigana: bool, sfx: bool = True) -> str:
         blocks = []
@@ -104,6 +191,11 @@ class Chapter:
         return folder / f"{folder.name or 'MoFu'}.txt" if folder else None
 
 
+# The page calls on its own threads, several at once (OK in Settings saves every setting together). A change reads the
+# file, alters it and writes it back, so without this lock each one would undo the others.
+_CHANGING = threading.RLock()
+
+
 class Library:
     def __init__(self, store: Path | None = None) -> None:
         self.store = store or data_dir()
@@ -113,7 +205,8 @@ class Library:
 
     def set(self, name: str, value) -> None:
         if name in DEFAULTS and isinstance(value, type(DEFAULTS[name])):
-            _write(self.store / "settings.json", {**self.settings(), name: value})
+            with _CHANGING:
+                _write(self.store / "settings.json", {**self.settings(), name: value})
 
     def recent(self) -> list[dict]:
         """Newest first, leaving out chapters whose files have gone."""
@@ -123,8 +216,9 @@ class Library:
         entry = {"key": chapter.key, "name": chapter.name, "files": [str(f) for f in chapter.files],
                  "folder": str(chapter.folder) if chapter.folder else "", "read": len(chapter.pages),
                  "when": time.time()}
-        others = [r for r in self.recent() if r.get("key") != chapter.key]
-        _write(self.store / "recent.json", [entry, *others][:RECENT_LIMIT])
+        with _CHANGING:
+            others = [r for r in self.recent() if r.get("key") != chapter.key]
+            _write(self.store / "recent.json", [entry, *others][:RECENT_LIMIT])
 
     def chapter(self, files: list[Path], folder: Path | None) -> Chapter:
         return Chapter(files, folder, self.store)

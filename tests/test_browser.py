@@ -90,6 +90,11 @@ class TestServer(unittest.TestCase):
             self.post("set_setting", [name, value])
             self.assertTrue(self.api._looks.is_set(), name)
 
+    def test_one_click_editing_is_off_until_chosen(self):
+        self.assertIs(self.post("boot")["settings"]["one_click_edit"], False)
+        self.post("set_setting", ["one_click_edit", True])
+        self.assertIs(self.post("boot")["settings"]["one_click_edit"], True)
+
     def test_only_public_methods(self):
         for name in ("_apply", "_ask", "_disconnect", "__init__", "nothing"):
             self.assertEqual(self.refused(name), 404, name)

@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0"
+  #define MyAppVersion "0.1.1"
 #endif
 
 [Setup]
@@ -17,7 +17,13 @@ Compression=lzma2/fast
 SolidCompression=no
 WizardStyle=modern
 OutputDir=..\dist
+; ISCC /DUpdateOnly builds the small update: the program without the models, run over an existing folder
+#ifdef UpdateOnly
+OutputBaseFilename=MoFu-Update-{#MyAppVersion}
+Uninstallable=no
+#else
 OutputBaseFilename=MoFu-Setup-{#MyAppVersion}
+#endif
 SetupIconFile=..\src\mofu\web\mofu.ico
 UninstallDisplayIcon={app}\MoFu.exe
 CloseApplications=force
@@ -27,21 +33,40 @@ DiskSpanning=no
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+#ifndef UpdateOnly
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+#endif
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
+#ifdef UpdateOnly
+Source: "..\dist\MoFu\*"; DestDir: "{app}"; Excludes: "\models"; Flags: ignoreversion recursesubdirs createallsubdirs
+#else
 Source: "..\dist\MoFu\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
 
+; files an update added are not in the installer's own list of what to remove
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
+
+#ifndef UpdateOnly
 [Icons]
 Name: "{autoprograms}\MoFu"; Filename: "{app}\MoFu.exe"
 Name: "{autodesktop}\MoFu"; Filename: "{app}\MoFu.exe"; Tasks: desktopicon
 
+#endif
+
 [Run]
+#ifdef UpdateOnly
+; started again even when the update ran silently; --takeover: wait for the old program to be gone
+Filename: "{app}\MoFu.exe"; Parameters: "--takeover"; Flags: nowait
+#else
 Filename: "{app}\MoFu.exe"; Description: "{cm:LaunchProgram,MoFu}"; Flags: nowait postinstall skipifsilent
+#endif
 
 [Code]
 // The window is a web page shown by Microsoft's WebView2, which Windows 10/11 normally already has.
@@ -54,6 +79,16 @@ begin
   if Result then
     Result := (version <> '') and (version <> '0.0.0.0');
 end;
+
+#ifdef UpdateOnly
+// only over a MoFu that is already there with its models
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not FileExists(ExpandConstant('{app}\MoFu.exe')) or not DirExists(ExpandConstant('{app}\models')) then
+    Result := 'This update is for an existing MoFu folder, and there is none here. Download the full installer instead.';
+end;
+#endif
 
 function InitializeSetup(): Boolean;
 begin

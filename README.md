@@ -6,7 +6,7 @@ Read the text and the **furigana** of Japanese manga entirely on your own comput
 
 https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
-> **Status:** experimental release `0.1.0`, built in a few days and tested on a single machine (RTX 3070 Laptop). Not yet tried on other computers. See [Known limitations](#known-limitations) for what is still weak.
+> **Status:** experimental release `0.1.1`, built in a few days and tested on a single machine (RTX 3070 Laptop). Not yet tried on other computers. See [Known limitations](#known-limitations) for what is still weak.
 
 ## Contents
 
@@ -37,7 +37,8 @@ MoFu tries another way: **specialised models running locally** for most of the w
 - **Read a missed region:** hold `Shift` and drag around it (or press `M`), then press `Space`; MoFu reads it and appends the result without touching existing rows.
 - Read a **whole chapter** in one go, with pause/stop and a sound when it finishes. While it runs, a pink scan line sweeps down the page being read and the logo ring is the progress bar.
 - Zoom up to 500%, thumbnails, page grid, light/dark theme, **English and Vietnamese UI**, remappable shortcuts.
-- **Fully offline.** Settings and recent chapters live in `%LOCALAPPDATA%\MoFu`.
+- **Reads entirely on your computer.** Settings and recent chapters live in `%LOCALAPPDATA%\MoFu`. The one thing that uses the network is looking for a new version: at start the app asks GitHub for the list of releases (no picture or text is sent); it can be turned off in Settings.
+- **Project files** (`.mofu`) lie beside the pages: move the folder or copy it to another computer and the text is still there.
 
 ## Install
 
@@ -48,9 +49,9 @@ MoFu tries another way: **specialised models running locally** for most of the w
 | Memory (RAM + free virtual memory) | about 2.5 GB for text only; **about 5.5 GB with furigana** | 8 GB free or more |
 | Graphics card | optional | NVIDIA/AMD discrete, 4 GB VRAM or more |
 
-**Option 1, zip (no install):** extract `MoFu-0.1.0-win64.zip` somewhere (keep the `models` folder next to `MoFu.exe`) and run `MoFu.exe`.
+**Option 1, zip (no install):** extract `MoFu-0.1.1-win64.zip` somewhere (keep the `models` folder next to `MoFu.exe`) and run `MoFu.exe`.
 
-**Option 2, installer:** run `MoFu-Setup-0.1.0.exe`. No administrator rights needed.
+**Option 2, installer:** run `MoFu-Setup-0.1.1.exe`. No administrator rights needed.
 
 Both files are on the repository's **Releases** page (they are far too big for git: about 1.4 GB each, because they include the models).
 
@@ -70,9 +71,10 @@ On first launch Windows may say *"Windows protected your PC"* because the progra
 3. **Read an extra region:** `Shift` + drag around the missed text (or enable cursor-move Shift marking in Settings, or toggle `M`), then press `Space` (or click *Read marked areas*; you can click *Stop* while reading multiple areas). `Esc` clears the marked areas.
 4. **Edit:** click a box on the page or a row number to select (`↑` / `↓` moves between rows, `Shift` + click or `Shift` + `↑` / `↓` selects a range to move/delete together, `Ctrl` + click toggles separate rows to batch-delete); double-click or press `Enter` (or click the text) to edit in place (the row being edited also shows the `《》` marks). While editing, `Enter` saves and returns to selection, `Esc` discards unsaved typing, `Shift+Enter` splits at the cursor, and `Backspace` at the start of a row merges with the row above. `Ctrl+↑/↓` or dragging the number column reorders rows, `Delete` / `Ctrl+Delete` removes selected rows, `Ctrl+Z` / `Ctrl+Y` undo/redo.
 5. **Furigana:** the **ふり** button (key `R`) toggles the display.
-6. **Save:** `Ctrl+S` writes `<folder name>.txt` into the chapter folder (it asks plain text or with furigana). Loose images from several folders ask where to save.
+6. **Save:** `Ctrl+S` writes `<folder name>.txt` into the chapter folder (it asks plain text or with furigana). Loose images from several folders ask where to save. The same dialog offers **Project (.mofu)**: a file beside the pages that keeps what was read and edited and stays up to date from then on. Pages already read are also recognised by their content, even after renaming or moving.
+7. **Updates:** when there is a new version the app says so once at start (after *Later* it does not mention that one again); the version and a check button are in **Settings → General**. The update package holds only the program (about 100 MB); the models stay.
 
-Also: `←` / `→` change page, `Ctrl+G` page grid, `Ctrl+wheel` list text size, `B` show/hide boxes, `Ctrl+T` light/dark, `F11` full screen, `Ctrl+,` Settings.
+Also: **right-click** a line to copy it as plain text (without `｜《》`), `←` / `→` change page, `Ctrl+G` page grid, `Ctrl+wheel` list text size, `B` show/hide boxes, `Ctrl+T` light/dark, `F11` full screen, `Ctrl+,` Settings.
 
 Furigana format in the file: `漢字《かんじ》`; when one reading belongs to several consecutive characters, `｜` marks where the base text begins, e.g. `｜今世《こんせ》のわたし`.
 
@@ -82,7 +84,7 @@ Furigana format in the file: `漢字《かんじ》`; when one reading belongs t
 
 1. Install Yomitan in your default browser (Chrome, Edge or Firefox) and import at least one dictionary.
 2. In MoFu, press the **globe icon** on the toolbar. The page opens at `mofu.localhost`, together with a small window that can take you back to the app window; closing that window quits MoFu.
-3. Hold `Shift` and point at the text in the **right-hand column**.
+3. Hold `Shift` and point at the text in the **right-hand column**. In the browser one click only selects a line (so you can select text and look it up); **double-click** it or press `Enter` to edit. To proofread with one click instead, turn on **Settings → General → Edit with one click** (shown only in the browser).
 
 The models still run in MoFu on your computer, and the page can only be reached from that computer. For flashcards, add [Anki](https://apps.ankiweb.net/) with the AnkiConnect add-on and turn on *Anki integration* in Yomitan's settings ([guide](https://yomitan.wiki/anki/)). Dropping folders does not work in this mode; use the open button.
 
@@ -305,10 +307,12 @@ Package:
 ```powershell
 uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
 uv run python installer/bundle_models.py
-uv run python installer/make_zip.py 0.1.0
+uv run python installer/make_zip.py 0.1.1
+# update package without the models: ISCC /DUpdateOnly /DMyAppVersion=0.1.1 installer\MoFu.iss
+# (upload MoFu-Update-<version>.exe and list its checksum in the release's SHA256SUMS.txt)
 ```
 
-`bundle_models.py` copies exactly the models that are needed and replaces the old C++ runtime that ships with Python 3.11 with the newer one from Windows (the old one makes `onnxruntime` crash). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.0 installer\MoFu.iss`.
+`bundle_models.py` copies exactly the models that are needed and replaces the old C++ runtime that ships with Python 3.11 with the newer one from Windows (the old one makes `onnxruntime` crash). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.1 installer\MoFu.iss`.
 
 Tests: `uv run python -m unittest tests.test_mofu`.
 

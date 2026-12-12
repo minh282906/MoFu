@@ -664,6 +664,56 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestMovedChapters(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.pages = self.root / "chapter"
+        self.pages.mkdir()
+        for n, shade in ((1, 10), (2, 20)):
+            Image.new("L", (8, 8), shade).save(self.pages / f"{n}.png")
+
+    def open(self, folder, store="data"):
+        return Library(self.root / store).chapter(sorted(folder.glob("*.png")), folder)
+
+    def test_text_follows_the_pictures_to_another_folder(self):
+        chapter = self.open(self.pages)
+        chapter.pages[1] = [{"s": "二", "box": [1, 2, 3, 4]}]
+        chapter.save()
+        moved = self.pages.rename(self.root / "elsewhere")
+        (moved / "1.png").rename(moved / "cover.png")            # renaming changes nothing either
+        again = self.open(moved)
+        self.assertEqual(list(again.pages), [again.files.index(moved / "2.png")])
+
+    def test_a_project_file_carries_the_text_to_another_computer(self):
+        chapter = self.open(self.pages)
+        chapter.pages[0] = [{"s": "一", "box": [1, 2, 3, 4]}]
+        chapter.save_project(chapter.project_target())
+        moved = self.pages.rename(self.root / "usb")
+        other = self.open(moved, store="other-computer")
+        self.assertEqual(other.pages[0][0]["s"], "一")
+        other.pages[0][0]["s"] = "壱"                           # and it is kept up to date from then on
+        other.save()
+        third = self.open(moved, store="third")
+        self.assertEqual(third.pages[0][0]["s"], "壱")
+
+
+class TestSettingsSavedTogether(unittest.TestCase):
+    def test_no_change_undoes_another(self):
+        changes = {"lang": "en", "theme": "light", "textsize": 24, "sound": False, "shift_mark": "hover",
+                   "sfx_read": False, "sfx_export": False, "furigana_read": False, "one_click_edit": True}
+        for _ in range(10):
+            data = Path(tempfile.mkdtemp())
+            self.addCleanup(shutil.rmtree, data, True)
+            library = Library(data)
+            threads = [threading.Thread(target=library.set, args=item) for item in changes.items()]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual({name: library.settings()[name] for name in changes}, changes)
+
+
 class TestOneAtATime(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows only")
     def test_a_second_program_is_refused_until_the_first_ends(self):

@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
-> **Trạng thái:** bản thử nghiệm `0.1.0`, làm trong vài ngày, đã chạy tốt trên một máy (RTX 3070 Laptop). Chưa thử trên máy khác. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
+> **Trạng thái:** bản thử nghiệm `0.1.1`, làm trong vài ngày, đã chạy tốt trên một máy (RTX 3070 Laptop). Chưa thử trên máy khác. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
 
 ## Mục lục
 
@@ -39,7 +39,8 @@ MoFu thử một hướng khác: **model chuyên biệt chạy trên máy** cho 
 - **Đọc thêm vùng bị sót:** giữ `Shift` và kéo chuột quanh vùng (hoặc bấm `M`), rồi nhấn `Space`; app đọc và thêm vào cuối danh sách (không đụng các dòng cũ).
 - Đọc **cả chương** theo lô, có tạm dừng/dừng, báo bằng âm thanh khi xong. Lúc đang đọc, vệt quét hồng chạy trên trang đang đọc và vòng logo là thanh tiến trình.
 - Zoom đến 500%, ảnh thu nhỏ, lưới trang, giao diện sáng/tối, **tiếng Việt và tiếng Anh**, phím tắt đổi được.
-- **Hoàn toàn offline.** Dữ liệu (cài đặt, chương gần đây) ở `%LOCALAPPDATA%\MoFu`.
+- **Đọc hoàn toàn trên máy.** Dữ liệu (cài đặt, chương gần đây) ở `%LOCALAPPDATA%\MoFu`. Việc duy nhất cần mạng là tìm bản mới: khi mở, app hỏi GitHub danh sách bản phát hành (không gửi ảnh hay chữ nào); tắt được trong Cài đặt.
+- **Lưu dự án** (`.mofu`) nằm cạnh ảnh: chuyển thư mục hay chép sang máy khác rồi mở lại vẫn còn chữ.
 
 ## Cài đặt
 
@@ -50,9 +51,9 @@ MoFu thử một hướng khác: **model chuyên biệt chạy trên máy** cho 
 | Bộ nhớ (RAM + bộ nhớ ảo trống) | khoảng 2,5 GB khi chỉ đọc chữ; **khoảng 5,5 GB khi đọc cả furigana** | 8 GB trống trở lên |
 | Card đồ hoạ | không bắt buộc | NVIDIA/AMD rời, từ 4 GB VRAM |
 
-**Cách 1 - file nén (không cần cài):** giải nén `MoFu-0.1.0-win64.zip` vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
+**Cách 1 - file nén (không cần cài):** giải nén `MoFu-0.1.1-win64.zip` vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
 
-**Cách 2 - trình cài đặt:** chạy `MoFu-Setup-0.1.0.exe`. Không cần quyền quản trị.
+**Cách 2 - trình cài đặt:** chạy `MoFu-Setup-0.1.1.exe`. Không cần quyền quản trị.
 
 Hai file nằm ở mục **Releases** của repo (quá nặng để để trong git: khoảng 1,4 GB mỗi file, vì kèm model).
 
@@ -72,9 +73,10 @@ Lần đầu mở, Windows có thể báo *"Windows protected your PC"* vì chư
 3. **Đọc thêm một vùng:** `Shift` + kéo chuột quanh chữ bị sót (có thể bật kiểu rê chuột trong Cài đặt hoặc bấm `M`), rồi nhấn `Space` (hoặc nút *Đọc các khung đã chọn*; có nút *Dừng* khi đọc nhiều khung). `Esc` xoá toàn bộ khung đang chọn.
 4. **Chỉnh tay:** bấm khung trên trang hoặc bấm số thứ tự để chọn dòng (`↑` / `↓` chuyển dòng, `Shift` + bấm hoặc `Shift` + `↑` / `↓` chọn cả dải để dời/xoá cùng lúc, `Ctrl` + bấm chọn nhiều dòng rời để xoá hàng loạt); bấm đúp, nhấn `Enter` hoặc bấm thẳng vào chữ để sửa tại chỗ (dòng đang sửa hiện cả `《》`). Khi đang sửa, `Enter` lưu và thoát về chế độ chọn, `Esc` huỷ phần vừa gõ, `Shift+Enter` tách câu tại vị trí trỏ, `Backspace` ở đầu dòng gộp với dòng trên. `Ctrl+↑/↓` hoặc kéo cột số để đổi thứ tự; `Delete` / `Ctrl+Delete` xoá các dòng đang chọn; `Ctrl+Z` / `Ctrl+Y` hoàn tác / làm lại.
 5. **Furigana:** nút **ふり** (phím `R`) bật/tắt hiển thị.
-6. **Lưu:** `Ctrl+S` ghi `<tên thư mục>.txt` vào thư mục chương (app hỏi chữ thuần hay kèm furigana). Mở ảnh lẻ từ nhiều thư mục thì hỏi nơi lưu.
+6. **Lưu:** `Ctrl+S` ghi `<tên thư mục>.txt` vào thư mục chương (app hỏi chữ thuần hay kèm furigana). Mở ảnh lẻ từ nhiều thư mục thì hỏi nơi lưu. Trong hộp lưu còn có **Dự án (.mofu)**: file nằm cạnh ảnh, giữ chữ đã đọc và đã sửa, tự cập nhật từ đó về sau. App cũng tự nhận lại trang đã đọc theo nội dung ảnh, dù bạn đổi tên hay chuyển thư mục.
+7. **Cập nhật:** có bản mới thì app báo một lần khi mở (bấm *Để sau* thì không báo lại bản đó); xem phiên bản và kiểm tra lại trong **Cài đặt → Chung**. Gói cập nhật chỉ chứa phần app (khoảng 100 MB), model giữ nguyên.
 
-Khác: `←` / `→` chuyển trang, `Ctrl+G` lưới trang, `Ctrl+lăn chuột` đổi cỡ chữ danh sách, `B` hiện/ẩn khung, `Ctrl+T` đổi sáng/tối, `F11` toàn màn hình, `Ctrl+,` Cài đặt.
+Khác: **chuột phải** vào một dòng để copy câu đó ở dạng chữ thường (không kèm `｜《》`), `←` / `→` chuyển trang, `Ctrl+G` lưới trang, `Ctrl+lăn chuột` đổi cỡ chữ danh sách, `B` hiện/ẩn khung, `Ctrl+T` đổi sáng/tối, `F11` toàn màn hình, `Ctrl+,` Cài đặt.
 
 Định dạng furigana trong file: `漢字《かんじ》`; khi cách đọc ứng với nhiều chữ liền nhau dùng `｜` đánh dấu đầu chữ gốc, ví dụ `｜今世《こんせ》のわたし`.
 
@@ -84,7 +86,7 @@ Khác: `←` / `→` chuyển trang, `Ctrl+G` lưới trang, `Ctrl+lăn chuột`
 
 1. Cài Yomitan cho Chrome, Edge hoặc Firefox (trình duyệt mặc định của máy) và nhập ít nhất một từ điển.
 2. Trong MoFu bấm **biểu tượng quả địa cầu** trên thanh công cụ. Trang mở ở `mofu.localhost`, kèm một cửa sổ nhỏ có nút về cửa sổ app; đóng cửa sổ nhỏ là tắt MoFu.
-3. Giữ `Shift` và rê chuột lên chữ ở **cột bên phải**.
+3. Giữ `Shift` và rê chuột lên chữ ở **cột bên phải**. Trong trình duyệt, bấm một lần chỉ chọn dòng (để bôi đen, tra từ); muốn sửa thì **bấm đúp** hoặc nhấn `Enter`. Người soát chữ muốn bấm một lần là sửa ngay thì bật **Cài đặt → Chung → Bấm một lần để sửa** (mục này chỉ hiện khi đang mở trong trình duyệt).
 
 Model vẫn chạy trong MoFu trên máy bạn, trang chỉ truy cập được từ chính máy đó. Muốn tạo thẻ ghi nhớ thì cài thêm [Anki](https://apps.ankiweb.net/) và tiện ích AnkiConnect, rồi bật *Anki integration* trong cài đặt Yomitan ([hướng dẫn](https://yomitan.wiki/anki/)). Kéo thả thư mục không dùng được trong chế độ này, hãy dùng nút mở thư mục.
 
@@ -307,10 +309,12 @@ Model **không** nằm trong git. Đặt vào thư mục `models/`:
 ```powershell
 uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
 uv run python installer/bundle_models.py
-uv run python installer/make_zip.py 0.1.0
+uv run python installer/make_zip.py 0.1.1
+# gói cập nhật không kèm model: ISCC /DUpdateOnly /DMyAppVersion=0.1.1 installer\MoFu.iss
+# (đưa cả MoFu-Update-<bản>.exe và mã của nó trong SHA256SUMS.txt lên Release)
 ```
 
-`bundle_models.py` chép đúng các model cần và thay bộ thư viện C++ cũ đi kèm Python 3.11 bằng bản mới của Windows (bản cũ làm `onnxruntime` sập). Trình cài đặt dùng [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.0 installer\MoFu.iss`.
+`bundle_models.py` chép đúng các model cần và thay bộ thư viện C++ cũ đi kèm Python 3.11 bằng bản mới của Windows (bản cũ làm `onnxruntime` sập). Trình cài đặt dùng [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.1 installer\MoFu.iss`.
 
 Kiểm thử: `uv run python -m unittest tests.test_mofu`.
 
