@@ -15,9 +15,10 @@ from mofu.core.markup import strip_ruby
 RECENT_LIMIT = 12
 DEFAULTS = {"lang": "vi", "theme": "dark", "navw": 140, "right": 400, "nonav": False, "furigana_export": True,
             "furigana_read": True, "sound": True, "shift_mark": "drag", "one_click_edit": False,
-            "sfx_read": True, "sfx_export": True, "sfx_open": True, "textsize": 21, "keys": {}, "detect": {},
+            "sfx_read": True, "sfx_export": True, "sfx_open": True, "note_export": True, "notes_all": False, "textsize": 21, "keys": {}, "detect": {},
             "update_check": True, "update_skipped": ""}
-PROJECT_SUFFIX = ".mofu"    # a chapter's text in a file that lies beside its pages and travels with them
+PROJECT_SUFFIX = ".mofu"
+DROPPED = "dropped"                    # in the data folder: copies of files dropped on the browser (core/dropped.py)    # a chapter's text in a file that lies beside its pages and travels with them
 
 
 def data_dir() -> Path:
@@ -73,6 +74,38 @@ def project_pages(project: Path) -> list[dict]:
     return [p for p in pages if isinstance(p, dict) and isinstance(p.get("file"), str)] if isinstance(pages, list) else []
 
 
+def _overlap(a: list | None, b: list | None) -> float:
+    """How much of the smaller of two boxes [y1, x1, y2, x2] the other covers."""
+    if not a or not b:
+        return 0.0
+    height, width = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return height * width / smaller if height > 0 and width > 0 and smaller > 0 else 0.0
+
+
+def carry_notes(old: list[dict], new: list[dict]) -> list[dict]:
+    """new, with the notes of old on the lines that now stand where theirs stood. Reading again must never lose
+    what a person wrote: a noted line that nothing stands on is kept as it was, at the end of its kind."""
+    result = [dict(line) for line in new]
+    for line in old:
+        note = line.get("note")
+        if not note:
+            continue
+        best, share = None, 0.5
+        for candidate in result:
+            covered = _overlap(line.get("box"), candidate.get("box"))
+            if covered > share:
+                best, share = candidate, covered
+        if best is None:
+            best = next((c for c in result if c["s"] == line["s"] and not c.get("note")), None)
+        if best is None:
+            talk = next((i for i, c in enumerate(result) if c.get("sfx")), len(result))
+            result.insert(len(result) if line.get("sfx") else talk, dict(line))
+        else:
+            best["note"] = f'{best["note"]}\n{note}' if best.get("note") else note
+    return result
+
+
 class Chapter:
     """The pages opened together and the lines read on each: {"s": text with furigana, "box": [y1, x1, y2, x2]
     on a 0..1000 scale}. A page not read yet has no entry."""
@@ -89,12 +122,15 @@ class Chapter:
         self.page = int(saved.get("page", 0))
         # what the reader gave, so a page can be put back after editing
         self.original: dict[int, list[dict]] = {int(k): v for k, v in saved.get("original", {}).items()}
+        self.copied = any(f.is_relative_to(store / DROPPED) for f in files[:1])     # dropped on the browser
         self.project = self._find_project()
         # a project file wins when it is newer than what this computer remembers (brought from elsewhere, say)
         if self.project and (not saved or self.project.stat().st_mtime > record.stat().st_mtime):
             self._take({p["hash"]: p for p in project_pages(self.project) if p.get("hash")})
         elif not saved:
             self._take(self._remembered())                     # the same pages under another name or folder
+        if self.copied:
+            self.project = None                                # writing into a copy would help nobody
 
     def _find_project(self) -> Path | None:
         """A project file beside the pages that lists at least one of them."""
@@ -173,17 +209,21 @@ class Chapter:
                {"pages": self.pages, "page": self.page, "original": self.original,
                 "hashes": {k: page_hash(self.files[k]) for k in self.pages if 0 <= k < len(self.files)}})
 
-    def export_text(self, furigana: bool, sfx: bool = True) -> str:
+    def export_text(self, furigana: bool, sfx: bool = True, notes: bool = True) -> str:
         blocks = []
         for index, label in enumerate(self.labels()):
             lines = [("SFX: " if line.get("sfx") else "") + (line["s"] if furigana else strip_ruby(line["s"]))
+                     + ("\n  → " + line["note"].replace("\n", "\n    ") if notes and line.get("note") else "")
                      for line in self.pages.get(index, []) if sfx or not line.get("sfx")]
             blocks.append("\n".join([f"/{label}", *lines]))
         return "\n\n\n".join(blocks) + "\n"
 
     def default_export(self) -> Path | None:
         """Where the text goes without asking: the folder that was opened, or the one folder every opened
-        image is in. Pages from several folders have no single place, so the user is asked."""
+        image is in. Pages from several folders have no single place, and copies of dropped files no useful one:
+        then the user is asked."""
+        if self.copied:
+            return None
         folder = self.folder
         if folder is None:
             parents = {f.parent for f in self.files}

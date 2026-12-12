@@ -425,8 +425,11 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
             else:
                 whole.append([start, end, reading, len(reading) == 1])
         found = [((s, e), k, r) for k, (s, e, r, _) in enumerate(whole)]
-        # what the strips saw where nothing listed went
+        # What the strips saw where nothing listed went. When the furigana model listed nothing at all, a strip's
+        # word alone is not believed against the dictionary: edges and lines beside lettering get read as kana.
         for (x, y), seen in marked:
+            if not words and _unusual(text, (x, y), seen):
+                continue
             if KANJI.search(text[x:y]) and not any(s < y and x < e for (s, e), _, _ in found):
                 found.append(((x, y), len(found), seen))
         return mark(text, _believable(text, found, evidence, again))

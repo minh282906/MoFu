@@ -37,9 +37,13 @@ const FURIGANA = (() => {
     }
     return chars.length > 1 ? from(0, 0) : null;
   }
+  // A reading over a whole word is spread across it, as the page prints it, so that it is seen to belong to all of
+  // the word (透桜子《とおこ》). Not over Latin letters, and not when it is longer than the word has room for (two kana
+  // to a character): the word's own characters would be pushed apart.
+  const spread = (base, reading) => !/[A-Za-zＡ-Ｚａ-ｚ]/.test(base) && [...reading].length <= 2 * [...base].length;
   function html(base, reading){
     const parts = split(base, reading);
-    if (!parts) return `<ruby>${base}<rt>${reading}</rt></ruby>`;
+    if (!parts) return `<ruby${spread(base, reading) ? ' class="whole"' : ''}>${base}<rt>${reading}</rt></ruby>`;
     return `<ruby>${[...base].map((c, i) => `${c}<rt>${parts[i]}</rt>`).join('')}</ruby>`;
   }
   return {split, html};

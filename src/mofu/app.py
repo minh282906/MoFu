@@ -18,7 +18,7 @@ from webview.dom import DOMEventHandler
 from mofu import __version__, single, update
 from mofu.core.detectors import DetectSettings
 from mofu.core.images import EXTENSIONS, MAX_PAGES, data_url, find_pages, load_rgb_image
-from mofu.core.library import PROJECT_SUFFIX, Chapter, Library, page_hash, project_pages, write_atomic
+from mofu.core.library import PROJECT_SUFFIX, Chapter, Library, carry_notes, page_hash, project_pages, write_atomic
 from mofu.core.local_ocr import LocalOcr
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -27,9 +27,11 @@ PAGE_HEIGHT = 2200      # enough to zoom in on; boxes are relative, so the size 
 THUMB_HEIGHT = 340
 
 
-def _line(text: str, box, sfx, manual: bool = False, conf: float | None = None) -> dict:
-    """A line as it is kept; only sound effects and hand-marked boxes carry extra flags."""
+def _line(text: str, box, sfx, manual: bool = False, conf: float | None = None, note: str = "") -> dict:
+    """A line as it is kept; only sound effects, hand-marked boxes and noted lines carry extra fields."""
     item: dict = {"s": text, "box": box}
+    if note:
+        item["note"] = note
     if sfx:
         item["sfx"] = True
     if manual:
@@ -245,13 +247,16 @@ class Api:
         return {"image": data_url(image, PAGE_HEIGHT, 90), "size": image.size, "lines": chapter.pages.get(index)}
 
     def original(self, index: int) -> list[dict] | None:
-        return self._chapter.original.get(index)
+        original = self._chapter.original.get(index)
+        if original is None:
+            return None
+        return carry_notes(self._chapter.pages.get(index, []), original)
 
     def set_lines(self, index: int, lines: list[dict]) -> None:
         """What the user typed, reordered or deleted."""
         with self._lock:
             self._chapter.pages[index] = [
-                _line(str(x["s"]), x["box"], x.get("sfx"), bool(x.get("manual")), x.get("conf"))
+                _line(str(x["s"]), x["box"], x.get("sfx"), bool(x.get("manual")), x.get("conf"), str(x.get("note") or ""))
                 for x in lines
             ]
             self._chapter.save()
@@ -273,12 +278,15 @@ class Api:
             return {"labels": self._chapter.labels(), "counts": counts,
                     "page": min(int(index), len(self._chapter.files) - 1)}
 
-    def _keep(self, chapter: Chapter, index: int, lines: list[dict]) -> None:
+    def _keep(self, chapter: Chapter, index: int, lines: list[dict]) -> list[dict]:
+        """Keep what was just read; returns it with the notes the page already had."""
         with self._lock:
-            chapter.pages[index] = lines
+            noted = carry_notes(chapter.pages.get(index, []), lines)
+            chapter.pages[index] = noted
             chapter.original[index] = lines
             chapter.save()
             self._library.remember(chapter)
+        return noted
 
     def read_page(self, index: int) -> dict:
         chapter = self._chapter
@@ -286,9 +294,7 @@ class Api:
             items = self._engine.read_page(chapter.files[index])
         except Exception as exc:
             return {"error": str(exc)}
-        lines = _lines(items)
-        self._keep(chapter, index, lines)
-        return {"lines": lines}
+        return {"lines": self._keep(chapter, index, _lines(items))}
 
     def read_region(self, index: int, region: list[float]) -> dict:
         """Read a hand-drawn area (x1, y1, x2, y2 as shares of the page) and return its lines."""
@@ -351,7 +357,7 @@ class Api:
             lines = _lines(items)
             if self._stop.is_set() or chapter is not self._chapter:
                 break
-            self._keep(chapter, index, lines)
+            lines = self._keep(chapter, index, lines)
             self._send("page", {"index": index, "lines": lines})
         self._send("finished", {"failed": failed, "stopped": self._stop.is_set()})
 
@@ -443,7 +449,8 @@ class Api:
         elif target.exists() and target not in self._written and not overwrite:
             return {"exists": target.name}
         try:
-            write_atomic(target, chapter.export_text(furigana, self._library.settings()["sfx_export"]))
+            settings = self._library.settings()
+            write_atomic(target, chapter.export_text(furigana, settings["sfx_export"], settings["note_export"]))
         except OSError as exc:
             return {"error": str(exc)}
         self._written.add(target)

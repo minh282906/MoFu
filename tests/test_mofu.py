@@ -20,6 +20,7 @@ from mofu.core import ruby
 from mofu.core.detectors import tighten_to_ink
 from mofu.core.furi_model import pick_device
 from mofu.core.images import find_pages
+from mofu.core.library import carry_notes
 from mofu.core.library import Library
 from mofu.core.local_ocr import LocalOcr, NotEnoughMemoryError, agreed, check_memory, merge_effects, split_lumps, weak_effect
 
@@ -676,6 +677,45 @@ class TestLongChapters(unittest.TestCase):
         self.assertNotIn("left_out", opened)
         with mock.patch("mofu.app.MAX_PAGES", 300):
             self.assertEqual(api.open_paths([str(pages)])["left_out"], 50)
+
+
+class TestNothingListed(unittest.TestCase):
+    def attach(self, text, seen):
+        return ruby.attach(text, [], lambda: seen, places=lambda: [(0, 1)])
+
+    def test_a_word_from_the_strips_alone_is_not_believed_against_the_dictionary(self):
+        # the edges of a sash read as kana, where the page prints no reading at all
+        self.assertEqual(self.attach("害虫駆除班", "｜害虫駆除班《ハハド》"), "害虫駆除班")
+
+    def test_one_the_dictionary_knows_is_kept(self):
+        self.assertEqual(self.attach("害虫", "｜害虫《がいちゅう》"), "｜害虫《がいちゅう》")
+
+
+class TestNotes(unittest.TestCase):
+    old = [{"s": "a", "box": [0, 0, 100, 100], "note": "mine"}]
+
+    def test_reading_again_keeps_the_note_on_the_line_now_there(self):
+        read = [{"s": "b", "box": [500, 500, 600, 600]}, {"s": "a2", "box": [5, 0, 100, 110]}]
+        self.assertEqual([x.get("note") for x in carry_notes(self.old, read)], [None, "mine"])
+        self.assertNotIn("note", read[1])                        # what the machine read stays as it was
+
+    def test_a_note_with_no_line_left_is_kept_with_its_own(self):
+        read = [{"s": "b", "box": [500, 500, 600, 600]}, {"s": "boom", "box": None, "sfx": True}]
+        self.assertEqual([x["s"] for x in carry_notes(self.old, read)], ["b", "a", "boom"])
+
+    def test_notes_are_kept_and_written_under_their_lines(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        Image.new("L", (8, 8), 0).save(root / "1.png")
+        api = Api(Library(root / "data"), mock.Mock(furigana=False, sfx=False))
+        api.open_paths([str(root / "1.png")])
+        api.set_lines(0, [{"s": "a", "box": None, "note": "chu thich"}, {"s": "b", "box": None, "note": ""}])
+        chapter = api._chapter
+        self.assertEqual(chapter.pages[0], [{"s": "a", "box": None, "note": "chu thich"}, {"s": "b", "box": None}])
+        self.assertIn("a\n  → chu thich\nb", chapter.export_text(True))
+        self.assertNotIn("chu thich", chapter.export_text(True, notes=False))
+        api.set_lines(0, [{"s": "a", "box": None, "note": "dong 1\ndong 2"}])
+        self.assertIn("a\n  → dong 1\n    dong 2", chapter.export_text(True))
 
 
 if __name__ == "__main__":

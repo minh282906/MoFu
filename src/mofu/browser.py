@@ -26,6 +26,7 @@ from PIL import Image, ImageTk
 
 from mofu import single
 from mofu.app import ICON, WEB, Api, start_again
+from mofu.core import dropped
 from mofu.core.images import EXTENSIONS
 from mofu.core.library import PROJECT_SUFFIX
 
@@ -78,6 +79,14 @@ class BrowserApi(Api):
 
     def open_in_browser(self) -> None:
         """Already there."""
+
+    def open_dropped(self, token: str) -> dict | None:
+        """Open what was dropped on the page; its files were sent to /drop first."""
+        paths, copied = dropped.settle(self._library.store, token, self._library.recent())
+        opened = self.open_paths([str(p) for p in paths]) if paths else None
+        if opened:
+            opened["copied"] = copied
+        return opened
 
     def _quit(self) -> None:
         self._closing.set()
@@ -136,9 +145,12 @@ def make_server(api: BrowserApi, key: str, port: int) -> http.server.ThreadingHT
         def do_POST(self) -> None:
             if not self._keyed(self.headers.get("X-MoFu-Key", "")):
                 return self._answer(403)
-            name = urlsplit(self.path).path.removeprefix("/api/")
-            method = None if name.startswith("_") else getattr(api, name, None)
+            address = urlsplit(self.path)
             length = int(self.headers.get("Content-Length") or 0)
+            if address.path == "/drop":
+                return self._drop(parse_qs(address.query), length)
+            name = address.path.removeprefix("/api/")
+            method = None if name.startswith("_") else getattr(api, name, None)
             if not callable(method) or length > LARGEST_CALL:
                 return self._answer(404)
             try:
@@ -147,6 +159,15 @@ def make_server(api: BrowserApi, key: str, port: int) -> http.server.ThreadingHT
             except Exception as exc:
                 return self._answer(500, str(exc).encode("utf-8", "replace"))
             self._answer(200, body, "application/json")
+
+        def _drop(self, query: dict, length: int) -> None:
+            """One dropped file, as raw bytes: ?t=<which drop>&p=<its path inside what was dropped>."""
+            try:
+                dropped.receive(api._library.store, query.get("t", [""])[0], query.get("p", [""])[0], self.rfile, length)
+            except (OSError, ValueError) as exc:
+                self.close_connection = True                # what was not read must not be taken for a new request
+                return self._answer(400, str(exc).encode("utf-8", "replace"))
+            self._answer(200)
 
         def _events(self, given: str) -> None:
             if not self._keyed(given):

@@ -22,8 +22,44 @@
   window.pywebview = {api: new Proxy({}, {get: (_, name) =>
     name === 'then' ? undefined : local[name] || ((...args) => call(name, args))})};
 
-  // a browser does not say where a dropped file lies; without this it would leave MoFu to show the picture
-  addEventListener('drop', e => {if (e.dataTransfer.types.includes('Files')) e.preventDefault()});
+  // A browser does not say where a dropped file lies, only what is in it: the files are sent to MoFu, which finds
+  // the originals when it knows their folder and keeps copies otherwise (core/dropped.py).
+  const OPENS = /\.(png|jpe?g|webp|bmp|tiff?|mofu)$/i;
+  const inside = async (entry, path, found) => {
+    if (entry.isFile){
+      if (OPENS.test(entry.name)) found.push([path + entry.name, await new Promise((ok, no) => entry.file(ok, no))]);
+      return;
+    }
+    const reader = entry.createReader();
+    for (;;){                                                // a folder is listed a batch at a time
+      const batch = await new Promise((ok, no) => reader.readEntries(ok, no));
+      if (!batch.length) return;
+      for (const child of batch) await inside(child, path + entry.name + '/', found);
+    }
+  };
+  let sending = false;
+  addEventListener('drop', async e => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();                                      // or the browser leaves MoFu to show the picture
+    // the entries have to be taken before anything is awaited: afterwards the drop is empty
+    const entries = [...e.dataTransfer.items].map(item => item.webkitGetAsEntry?.()).filter(Boolean);
+    if (sending || !entries.length || window.app.busy()) return;
+    sending = true;
+    try {
+      const found = [];
+      for (const entry of entries) await inside(entry, '', found);
+      const token = Math.random().toString(36).slice(2, 12) + Date.now().toString(36);
+      for (const [n, [path, file]] of found.entries()){
+        window.app.on('dropping', {done: n + 1, total: found.length});
+        const answer = await fetch('/drop?t=' + token + '&p=' + encodeURIComponent(path),
+          {method: 'POST', body: file, headers: {'X-MoFu-Key': key}});
+        if (!answer.ok) throw new Error(await answer.text() || answer.status);
+      }
+      window.app.on('opened', found.length ? await call('open_dropped', [token]) : null);
+    } catch (error){
+      window.app.on('drop-failed', String(error.message || error));
+    } finally {sending = false}
+  });
 
   // MoFu has left this tab (back to its window, or quit). A browser only lets a page close its own tab in some
   // cases, so a cover stays behind in the others: the page under it can do nothing any more.

@@ -13,7 +13,7 @@ button,select{font:inherit;color:inherit}
 :focus-visible{outline:1px solid var(--accent)}
 .i{font:normal 18px/20px "Segoe Fluent Icons","Segoe MDL2 Assets"}
 /* kana stay together over the middle of their word, instead of being spread across it */
-ruby{ruby-align:center}rt{font-size:.5em;user-select:none}.nofuri rt{visibility:hidden}
+ruby{ruby-align:center}ruby.whole{ruby-align:space-around}rt{font-size:.5em;user-select:none}.nofuri rt{visibility:hidden}
 
 header{grid-column:1/-1;display:flex;align-items:center;gap:1px;padding:0 8px;background:var(--chrome);border-bottom:1px solid var(--line);white-space:nowrap}
 header button{width:40px;height:40px;padding:0;border:0;border-radius:3px;background:none;display:flex;align-items:center;justify-content:center}
@@ -58,6 +58,14 @@ aside{display:flex;flex-direction:column;min-height:0;min-width:0}
 #list li.on{background:var(--sel);color:var(--sel-ink)}#list li.on .n{color:inherit}
 /* the row being typed in shows the markup, in a field like any text box */
 .t:focus{background:var(--panel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
+/* a translation or note under its line: there when written, or, empty, on the chosen line and with the button */
+#list li .n{grid-row:1/span 2}
+.note{grid-column:2;margin:-3px 12px 9px;padding:1px 8px;border-left:2px solid var(--accent);font:max(12px,calc(var(--textsize,21px)*.68))/1.6 "Segoe UI",sans-serif;
+  min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;cursor:text;outline:none}
+.note:empty::before{content:attr(data-ph);color:var(--dim);opacity:.7}
+.note:empty{border-left-color:var(--soft);display:none}
+#list li.on .note:empty,body.notes #list .note:empty,.note:empty:focus{display:block}
+.note:focus{background:var(--panel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
 #list li.over{box-shadow:inset 0 2px 0 var(--accent)}
 #list li.over-after{box-shadow:inset 0 -2px 0 var(--accent)}
 #list li.dragging{opacity:.45}
@@ -94,6 +102,8 @@ body.home header>:not(.grow):not(#webmode):not(#lang):not(#theme){display:none}
 #home #recent button:hover{background:none}
 #recent .cover{height:232px;background:var(--panel);display:flex;align-items:center;justify-content:center;border:1px solid var(--soft)}
 #recent button:hover .cover{border-color:var(--accent)}
+body.dragging-files #home button{pointer-events:none}
+body.dragging-files #recent button:hover .cover{border-color:var(--soft)}
 #recent img{max-width:160px;max-height:208px;background:#fff}
 #recent b{font-weight:400;margin-top:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #recent small{color:var(--dim);font-size:11px}
@@ -149,7 +159,10 @@ dialog button.main{background:var(--accent);color:var(--field);border-color:var(
   animation:toast-in .18s ease-out}
 :root[data-theme=light] #toast{box-shadow:0 8px 24px #1c1a1f29}
 @keyframes toast-in{from{opacity:0;transform:translate(-50%,-6px)}to{opacity:1;transform:translate(-50%,0)}}
+/* beside the pointer: left and top are set by the script, so it must not be centred on them */
+#toast.at{transform:none;animation:none;pointer-events:none}
 #drop{cursor:default}
+:root[data-mode=browser] #drop{cursor:pointer}:root[data-mode=browser] #drop:hover{background:var(--hover);color:var(--ink)}
 
 /* ---- viewing ---- */
 main{cursor:default}
