@@ -6,7 +6,7 @@ Read the text and the **furigana** of Japanese manga entirely on your own comput
 
 https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
-> **Status:** experimental release `0.1.2`, built in a few days and tested on a single machine (RTX 3070 Laptop). Not yet tried on other computers. See [Known limitations](#known-limitations) for what is still weak.
+> **Status:** experimental release `0.1.3`, built in a few days and tested on a single machine (RTX 3070 Laptop). Not yet tried on other computers. See [Known limitations](#known-limitations) for what is still weak.
 
 ## Contents
 
@@ -49,9 +49,9 @@ MoFu tries another way: **specialised models running locally** for most of the w
 | Memory (RAM + free virtual memory) | about 2.5 GB for text only; **about 5.5 GB with furigana** | 8 GB free or more |
 | Graphics card | optional | NVIDIA/AMD discrete, 4 GB VRAM or more |
 
-**Option 1, zip (no install):** extract `MoFu-0.1.2-win64.zip` somewhere (keep the `models` folder next to `MoFu.exe`) and run `MoFu.exe`.
+**Option 1, zip (no install):** extract `MoFu-0.1.3-win64.zip` somewhere (keep the `models` folder next to `MoFu.exe`) and run `MoFu.exe`.
 
-**Option 2, installer:** run `MoFu-Setup-0.1.2.exe`. No administrator rights needed.
+**Option 2, installer:** run `MoFu-Setup-0.1.3.exe`. No administrator rights needed.
 
 Both files are on the repository's **Releases** page (they are far too big for git: about 1.4 GB each, because they include the models).
 
@@ -73,7 +73,7 @@ On first launch Windows may say *"Windows protected your PC"* because the progra
 5. **Furigana:** the **ふり** button (key `R`) toggles the display.
    - **Translations and notes:** type one under any line (the empty field shows on the chosen line; Shift+Enter for a new line; the note button on the toolbar opens it on every line). Notes stay with their lines, survive reading the page again, and are written to .mofu and .txt. MoFu does not translate by itself.
 6. **Save:** `Ctrl+S` writes `<folder name>.txt` into the chapter folder (it asks plain text or with furigana). Loose images from several folders ask where to save. The same dialog offers **Project (.mofu)**: a file beside the pages that keeps what was read and edited and stays up to date from then on. Pages already read are also recognised by their content, even after renaming or moving.
-7. **Updates:** when there is a new version the app says so once at start (after *Later* it does not mention that one again); the version and a check button are in **Settings → General**. The update package holds only the program (about 100 MB); the models stay.
+7. **Updates:** when there is a new version the app says so once at start (after *Later* it does not mention that one again); the version and a check button are under **Version** on the start screen, which keeps a dot while there is a newer one. The update package holds only the program (about 100 MB); the models stay.
 
 Also: **right-click** a line to copy it as plain text (without `｜《》`), `←` / `→` change page, `Ctrl+G` page grid, `Ctrl+wheel` list text size, `B` show/hide boxes, `Ctrl+T` light/dark, `F11` full screen, `Ctrl+,` Settings.
 
@@ -308,12 +308,12 @@ Package:
 ```powershell
 uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
 uv run python installer/bundle_models.py
-uv run python installer/make_zip.py 0.1.2
-# update package without the models: ISCC /DUpdateOnly /DMyAppVersion=0.1.2 installer\MoFu.iss
+uv run python installer/make_zip.py 0.1.3
+# update package without the models: ISCC /DUpdateOnly /DMyAppVersion=0.1.3 installer\MoFu.iss
 # (upload MoFu-Update-<version>.exe and list its checksum in the release's SHA256SUMS.txt)
 ```
 
-`bundle_models.py` copies exactly the models that are needed and replaces the old C++ runtime that ships with Python 3.11 with the newer one from Windows (the old one makes `onnxruntime` crash). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.2 installer\MoFu.iss`.
+`bundle_models.py` copies exactly the models that are needed and replaces the old C++ runtime that ships with Python 3.11 with the newer one from Windows (the old one makes `onnxruntime` crash). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.3 installer\MoFu.iss`.
 
 Tests: `uv run python -m unittest tests.test_mofu`.
 

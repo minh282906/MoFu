@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
-> **Trạng thái:** bản thử nghiệm `0.1.2`, làm trong vài ngày, đã chạy tốt trên một máy (RTX 3070 Laptop). Chưa thử trên máy khác. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
+> **Trạng thái:** bản thử nghiệm `0.1.3`, làm trong vài ngày, đã chạy tốt trên một máy (RTX 3070 Laptop). Chưa thử trên máy khác. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
 
 ## Mục lục
 
@@ -51,9 +51,9 @@ MoFu thử một hướng khác: **model chuyên biệt chạy trên máy** cho 
 | Bộ nhớ (RAM + bộ nhớ ảo trống) | khoảng 2,5 GB khi chỉ đọc chữ; **khoảng 5,5 GB khi đọc cả furigana** | 8 GB trống trở lên |
 | Card đồ hoạ | không bắt buộc | NVIDIA/AMD rời, từ 4 GB VRAM |
 
-**Cách 1 - file nén (không cần cài):** giải nén `MoFu-0.1.2-win64.zip` vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
+**Cách 1 - file nén (không cần cài):** giải nén `MoFu-0.1.3-win64.zip` vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
 
-**Cách 2 - trình cài đặt:** chạy `MoFu-Setup-0.1.2.exe`. Không cần quyền quản trị.
+**Cách 2 - trình cài đặt:** chạy `MoFu-Setup-0.1.3.exe`. Không cần quyền quản trị.
 
 Hai file nằm ở mục **Releases** của repo (quá nặng để để trong git: khoảng 1,4 GB mỗi file, vì kèm model).
 
@@ -75,7 +75,7 @@ Lần đầu mở, Windows có thể báo *"Windows protected your PC"* vì chư
 5. **Furigana:** nút **ふり** (phím `R`) bật/tắt hiển thị.
    - **Dịch và ghi chú:** dưới mỗi câu có thể gõ bản dịch hoặc ghi chú (chọn câu là thấy ô trống; Shift+Enter xuống dòng; nút ghi chú trên thanh công cụ mở ô cho mọi câu). Ghi chú lưu cùng câu, đọc lại trang vẫn còn, có trong .mofu và file .txt. MoFu không tự dịch.
 6. **Lưu:** `Ctrl+S` ghi `<tên thư mục>.txt` vào thư mục chương (app hỏi chữ thuần hay kèm furigana). Mở ảnh lẻ từ nhiều thư mục thì hỏi nơi lưu. Trong hộp lưu còn có **Dự án (.mofu)**: file nằm cạnh ảnh, giữ chữ đã đọc và đã sửa, tự cập nhật từ đó về sau. App cũng tự nhận lại trang đã đọc theo nội dung ảnh, dù bạn đổi tên hay chuyển thư mục.
-7. **Cập nhật:** có bản mới thì app báo một lần khi mở (bấm *Để sau* thì không báo lại bản đó); xem phiên bản và kiểm tra lại trong **Cài đặt → Chung**. Gói cập nhật chỉ chứa phần app (khoảng 100 MB), model giữ nguyên.
+7. **Cập nhật:** có bản mới thì app báo một lần khi mở (bấm *Để sau* thì không báo lại bản đó); xem phiên bản và kiểm tra lại ở mục **Phiên bản** trên màn hình đầu, mục này có chấm khi còn bản mới. Gói cập nhật chỉ chứa phần app (khoảng 100 MB), model giữ nguyên.
 
 Khác: **chuột phải** vào một dòng để copy câu đó ở dạng chữ thường (không kèm `｜《》`), `←` / `→` chuyển trang, `Ctrl+G` lưới trang, `Ctrl+lăn chuột` đổi cỡ chữ danh sách, `B` hiện/ẩn khung, `Ctrl+T` đổi sáng/tối, `F11` toàn màn hình, `Ctrl+,` Cài đặt.
 
@@ -310,12 +310,12 @@ Model **không** nằm trong git. Đặt vào thư mục `models/`:
 ```powershell
 uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
 uv run python installer/bundle_models.py
-uv run python installer/make_zip.py 0.1.2
-# gói cập nhật không kèm model: ISCC /DUpdateOnly /DMyAppVersion=0.1.2 installer\MoFu.iss
+uv run python installer/make_zip.py 0.1.3
+# gói cập nhật không kèm model: ISCC /DUpdateOnly /DMyAppVersion=0.1.3 installer\MoFu.iss
 # (đưa cả MoFu-Update-<bản>.exe và mã của nó trong SHA256SUMS.txt lên Release)
 ```
 
-`bundle_models.py` chép đúng các model cần và thay bộ thư viện C++ cũ đi kèm Python 3.11 bằng bản mới của Windows (bản cũ làm `onnxruntime` sập). Trình cài đặt dùng [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.2 installer\MoFu.iss`.
+`bundle_models.py` chép đúng các model cần và thay bộ thư viện C++ cũ đi kèm Python 3.11 bằng bản mới của Windows (bản cũ làm `onnxruntime` sập). Trình cài đặt dùng [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.3 installer\MoFu.iss`.
 
 Kiểm thử: `uv run python -m unittest tests.test_mofu`.
 

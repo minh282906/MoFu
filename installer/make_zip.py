@@ -4,7 +4,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-version = sys.argv[1] if len(sys.argv) > 1 else "0.1.2"
+version = sys.argv[1] if len(sys.argv) > 1 else "0.1.3"
 source = ROOT / "dist" / "MoFu"
 target = ROOT / "dist" / f"MoFu-{version}-win64.zip"
 files = [p for p in sorted(source.rglob("*")) if p.is_file()]

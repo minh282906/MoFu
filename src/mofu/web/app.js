@@ -34,9 +34,9 @@ const TEXT = {
     done:'Đã đọc xong.', copied:'Đã copy câu.', stopped:'Đã dừng. Phần đã đọc được giữ lại.', pageFailed: p => `Không đọc được trang ${p}.`,
     allReadTitle:'Cả chương đã đọc rồi', allRead:'Đọc lại sẽ thay các chỗ bạn đã sửa.', again:'Đọc lại tất cả', cancel:'Huỷ', ok:'Đóng',
     saveTitle:'Lưu', saveBody:'File .txt để dịch, hoặc file dự án (.mofu) nằm cạnh ảnh: chuyển thư mục hay chép sang máy khác rồi mở lại vẫn còn chữ.', project:'Dự án (.mofu)',
-    version: v => `Phiên bản ${v}`, checkUpdate:'Kiểm tra cập nhật', autoCheck:'Tự tìm bản mới khi mở app', autoCheckNote:'Chỉ hỏi GitHub danh sách bản phát hành; không gửi ảnh hay chữ nào.',
-    checking:'Đang kiểm tra…', upToDate: v => `Đang dùng bản mới nhất (${v}).`, newTitle: v => `Có bản ${v}`,
-    newInstall: mb => `Tải ${mb} MB rồi tự cài, MoFu sẽ đóng và mở lại. Model giữ nguyên, không tải lại.`, newPage:'Bản này cần tải từ trang phát hành.',
+    about:'Phiên bản', newest:'Đây là bản mới nhất.', unchecked:'Chưa kiểm tra bản mới.', checkFailed:'Không kiểm tra được.', checkUpdate:'Kiểm tra cập nhật', autoCheck:'Tự tìm bản mới khi mở app', autoCheckNote:'Chỉ hỏi GitHub danh sách bản phát hành; không gửi ảnh hay chữ nào.',
+    checking:'Đang kiểm tra…', whatsNew: v => `Có gì mới trong ${v} ↗`,
+    keepNote:'Model giữ nguyên. MoFu sẽ đóng rồi mở lại.', newPage:'Bản này cần tải từ trang phát hành.',
     leftOut: n => `Chương quá dài: ${n} trang cuối chưa được mở.`,
     updateNow:'Cập nhật', openPage:'Mở trang tải', later:'Để sau', downloading: p => `Đang tải bản mới… ${p}%`, withFuri:'Kèm furigana', plain:'Chữ thuần',
     existsTitle:'File đã có sẵn', exists: f => `${f} đã có trong thư mục chương.`, overwrite:'Ghi đè', saved: p => 'Đã lưu: ' + p,
@@ -73,9 +73,9 @@ const TEXT = {
     done:'Done.', copied:'Line copied.', stopped:'Stopped. What was read is kept.', pageFailed: p => `Could not read page ${p}.`,
     allReadTitle:'The whole chapter has been read', allRead:'Reading again replaces your corrections.', again:'Read all again', cancel:'Cancel', ok:'Close',
     saveTitle:'Save', saveBody:'A .txt file for translating, or a project file (.mofu) kept beside the pages: move the folder or copy it to another computer and the text is still there.', project:'Project (.mofu)',
-    version: v => `Version ${v}`, checkUpdate:'Check for updates', autoCheck:'Look for a new version at start', autoCheckNote:'Only asks GitHub for the list of releases; no picture or text is sent.',
-    checking:'Checking…', upToDate: v => `You have the newest version (${v}).`, newTitle: v => `Version ${v} is out`,
-    newInstall: mb => `Downloads ${mb} MB and installs it; MoFu closes and opens again. The models stay, they are not downloaded again.`, newPage:'This one has to be downloaded from the release page.',
+    about:'Version', newest:'This is the newest version.', unchecked:'Not checked yet.', checkFailed:'Could not check.', checkUpdate:'Check for updates', autoCheck:'Look for a new version at start', autoCheckNote:'Only asks GitHub for the list of releases; no picture or text is sent.',
+    checking:'Checking…', whatsNew: v => `What is new in ${v} ↗`,
+    keepNote:'The models stay. MoFu closes and opens again.', newPage:'This one has to be downloaded from the release page.',
     leftOut: n => `Too many pages: the last ${n} were not opened.`,
     updateNow:'Update', openPage:'Open the download page', later:'Later', downloading: p => `Downloading the new version… ${p}%`, withFuri:'With furigana', plain:'Plain text',
     existsTitle:'File already exists', exists: f => `${f} is already in the chapter folder.`, overwrite:'Overwrite', saved: p => 'Saved: ' + p,
@@ -104,6 +104,9 @@ function toast(message, at){const el = $('#toast'); el.hidden = true; void el.of
   el.style.left = at ? Math.max(8, Math.min(at.clientX + 14, innerWidth - el.offsetWidth - 8)) + 'px' : '';
   el.style.top = at ? Math.max(8, Math.min(at.clientY + 14, innerHeight - el.offsetHeight - 8)) + 'px' : '';
   clearTimeout(toast.timer); toast.timer = setTimeout(() => el.hidden = true, at ? 1400 : 3200)}
+// a count that goes up: the words change in place, since showing the box again would make it blink
+function progress(message){const el = $('#toast'); if (el.hidden || el.classList.contains('at')) toast(message);
+  el.textContent = message; clearTimeout(toast.timer); toast.timer = setTimeout(() => el.hidden = true, 10000)}
 function ask(title, message, buttons){
   const d = $('#ask'); d.querySelector('h3').textContent = title; d.querySelector('p').textContent = message;
   return new Promise(done => {
@@ -122,7 +125,7 @@ function words(){
   $$('[data-t]').forEach(e => e.textContent = w[e.dataset.t]);
   if (inBrowser()) $('#drop').textContent = w.dropBrowser;      // the box is a button there
   $('#lang').textContent = lang.toUpperCase();
-  paintRecent(); paintStatus(); paintNotes(); buildRun();
+  paintRecent(); paintStatus(); paintNotes(); buildRun(); paintVersion();
 }
 function paintStatus(){
   const w = t(), m = $('#model');
@@ -734,7 +737,7 @@ function cancelShiftDraw(){
 }
 function startShiftDraw(){
   if (shiftDraw || prefs.shift_mark !== 'hover' || !chapter || quiet() || !onSheet(lastPointer)) return;
-  if ($('#ask').open || $('#settings').open || $('#grid').open || $('#howto').open) return;
+  if ($('dialog[open]')) return;
   const from = shareOf(lastPointer), mark = document.createElement('div');
   mark.id = 'marquee';
   sheet.append(mark);
@@ -934,20 +937,55 @@ async function readChapter(){
 
 // ------------------------------------------------------------ new versions
 let appVersion = '';
+// newer: what was found; state: '' not looked yet, 'checking', 'same', or what went wrong
+const release = {newer: null, state: '', installing: false};
 async function lookForUpdate(asked){
-  if (asked) toast(t().checking);
+  if (release.state === 'checking') return;
+  release.state = 'checking'; paintVersion();
   const found = await api.check_update();
-  if (found.error){if (asked) tell(t().error, found.error); return}
-  if (!found.version){if (asked) toast(t().upToDate(appVersion)); return}
-  if (!asked && found.version === prefs.update_skipped) return;      // said "later" to this one already
-  const yes = await ask(t().newTitle(found.version), found.package ? t().newInstall(Math.max(1, Math.round(found.size / 1e6))) : t().newPage,
-    [[t().later, false], [found.package ? t().updateNow : t().openPage, true, true]]);
-  if (!yes){prefs.update_skipped = found.version; api.set_setting('update_skipped', found.version); return}
-  if (!found.package) return api.open_release_page();
-  toast(t().downloading(0));
+  release.state = found.error ? found.error : found.version ? '' : 'same';
+  if (!found.error) release.newer = found.version ? found : null;
+  paintVersion();
+  // at start, a new version shows itself once; "later" leaves only the dot beside the menu entry
+  if (!asked && release.newer && release.newer.version !== prefs.update_skipped && !$('dialog[open]')) openVersion();
+}
+
+function paintVersion(){
+  const w = t(), {newer, state} = release, failed = !['', 'same', 'checking'].includes(state), d = $('#about');
+  $('#ver small').textContent = appVersion; $('#ver i').hidden = !newer;
+  // the number in use, large; with a newer one, where it would go
+  const num = d.querySelector('.num');
+  if (newer){const old = document.createElement('span'); old.textContent = appVersion + ' → '; num.replaceChildren(old, newer.version)}
+  else num.textContent = appVersion;
+  d.querySelector('p').textContent = newer ? (newer.package ? w.keepNote : w.newPage) : state === 'checking' ? w.checking :
+    state === 'same' ? w.newest : failed ? `${w.checkFailed} ${state}` : w.unchecked;
+  $('#whatsNew').hidden = !newer?.package; if (newer) $('#whatsNew').textContent = w.whatsNew(newer.version);
+  $('#autoCheck').checked = !!prefs.update_check; $('#autoCheck').parentElement.title = w.autoCheckNote;
+  const button = (label, main, act) => {const b = document.createElement('button'); b.textContent = label;
+    if (main) b.className = 'main'; b.onclick = act; return b};
+  const go = button(newer ? (newer.package ? w.updateNow : w.openPage) : w.checkUpdate, true,
+    newer ? installUpdate : () => lookForUpdate(true));
+  go.disabled = state === 'checking' || release.installing;
+  d.querySelector('.actions').replaceChildren(button(newer ? w.later : w.ok, false, newer ? later : () => d.close()), go);
+}
+
+function openVersion(){paintVersion(); $('#about').showModal(); $('#about .main').focus()}
+function later(){
+  if (release.newer){prefs.update_skipped = release.newer.version; api.set_setting('update_skipped', release.newer.version)}
+  $('#about').close();
+}
+async function installUpdate(){
+  $('#about').close();
+  if (!release.newer.package) return api.open_release_page();
+  release.installing = true; progress(t().downloading(0));
   const done = await api.install_update();
+  release.installing = false;
   if (done.error) tell(t().error, done.error);
 }
+$('#ver').onclick = openVersion;
+$('#whatsNew').onclick = () => api.open_release_page();
+$('#about').oncancel = later;                                                  // Esc says "later" too
+$('#autoCheck').onchange = e => {prefs.update_check = e.target.checked; api.set_setting('update_check', prefs.update_check)};
 
 // ------------------------------------------------------------ saving
 async function save(saveAs){
@@ -1049,10 +1087,10 @@ $('#runcard').addEventListener('click', e => {const b = e.target.closest('button
 
 // ------------------------------------------------------------ messages from Python
 const app = {busy: () => !!(batch || singleRun), on(event, data){
-  if (event === 'dropping') return toast(t().dropping(data.done, data.total));
+  if (event === 'dropping') return progress(t().dropping(data.done, data.total));
   if (event === 'drop-failed') return tell(t().error, data);
   if (event === 'model'){model = data; paintStatus()}
-  else if (event === 'update') toast(t().downloading(data.percent));
+  else if (event === 'update') progress(t().downloading(data.percent));
   else if (event === 'opened') openChapter(data);
   else if (event === 'progress'){
     $('#progress').hidden = false; batch = batch || newBatch(undefined); startTimer(); batch.total = data.total; lock();
@@ -1182,7 +1220,7 @@ function comboOf(e){
 }
 
 function setShiftMarking(on){
-  const active = !!on && !!chapter && !quiet() && !$('#ask').open && !$('#settings').open && !$('#grid').open && !$('#howto').open;
+  const active = !!on && !!chapter && !quiet() && !$('dialog[open]');
   body.classList.toggle('shift-marking', active);
 }
 addEventListener('keyup', e => {if (e.key === 'Shift' || !e.shiftKey){setShiftMarking(false); finishShiftDraw()}});
@@ -1196,7 +1234,7 @@ addEventListener('keydown', e => {
     cancelShiftDraw();
   }
   if (e.key === 'F5' || (e.ctrlKey && e.key.toLowerCase() === 'r') || e.key === 'F7' || e.key === 'F11') e.preventDefault();  // never reload
-  if ($('#ask').open || $('#settings').open || $('#grid').open || e.isComposing) return;
+  if ($('#ask').open || $('#settings').open || $('#grid').open || $('#about').open || e.isComposing) return;
   const combo = comboOf(e); if (!combo) return;
   if (combo === 'Escape'){
     if (e.target.isContentEditable){e.preventDefault(); return discardEdit(e.target)}
@@ -1295,7 +1333,7 @@ $('#howto').addEventListener('click', e => {
 async function openSettings(first){
   const found = await api.detect_settings();
   draft = {lang, theme: document.documentElement.dataset.theme, furigana_export: furiExport, furigana_read: prefs.furigana_read,
-           sound: prefs.sound, one_click_edit: prefs.one_click_edit, update_check: prefs.update_check, shift_mark: prefs.shift_mark, sfx_read: prefs.sfx_read, sfx_export: prefs.sfx_export, note_export: prefs.note_export, keys: {...keymap}, detect: found, seeAll: !!prefs.seeAll, textsize: prefs.textsize, touched: false};
+           sound: prefs.sound, one_click_edit: prefs.one_click_edit, shift_mark: prefs.shift_mark, sfx_read: prefs.sfx_read, sfx_export: prefs.sfx_export, note_export: prefs.note_export, keys: {...keymap}, detect: found, seeAll: !!prefs.seeAll, textsize: prefs.textsize, touched: false};
   category = first || 'general'; paintSettings(); $('#settings').showModal();
   $('#settings .cats [aria-selected=true]').focus();     // not the first button, which would look picked too
 }
@@ -1321,9 +1359,7 @@ function paintSettings(){
     option(w.noteExport, check('note_export', draft.note_export)) +
     option(w.sound, check('sound', draft.sound)) +
     // the app window always edits on one click: the choice only means something in the browser
-    (inBrowser() ? option(w.oneClick, check('one_click_edit', draft.one_click_edit), w.oneClickNote) : '') +
-    option(w.autoCheck, check('update_check', draft.update_check), w.autoCheckNote) +
-    option(w.version(appVersion), `<button data-act="checkupdate">${w.checkUpdate}</button>`);
+    (inBrowser() ? option(w.oneClick, check('one_click_edit', draft.one_click_edit), w.oneClickNote) : '');
   else if (category === 'detect') pane.innerHTML =
     option(w.detector, `<select data-det="detector">${[['yolo+ogkalu', 'YOLO + ogkalu'], ['yolo', 'YOLO'], ['ogkalu', 'ogkalu']].map(([v, l]) => `<option value="${v}" ${d.detector === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`) +
     option(w.conf, number('conf', d.conf)) + option(w.conf2, number('conf2', d.conf2)) + option(w.sfx_conf, number('sfx_conf', d.sfx_conf)) + option(w.iou, number('iou', d.iou)) +
@@ -1355,7 +1391,6 @@ $('#settings').addEventListener('click', async e => {
   else if (b.dataset.clear){draft.keys[b.dataset.clear] = ''; paintKeys()}
   else if (b.dataset.act === 'resetkeys'){draft.keys = {}; paintKeys()}
   else if (b.dataset.act === 'recommended'){draft.detect = await api.detect_settings(draft.detect.detector); draft.touched = true; paintSettings()}
-  else if (b.dataset.act === 'checkupdate'){$('#settings').close(); lookForUpdate(true)}
   else if (b.dataset.act === 'cancel') $('#settings').close();
   else if (b.dataset.act === 'ok') applySettings();
 });
@@ -1386,7 +1421,6 @@ function applySettings(){
   keymap = draft.keys; api.set_setting('keys', keymap);
   prefs.furigana_read = draft.furigana_read; api.set_setting('furigana_read', draft.furigana_read);
   prefs.sound = draft.sound; api.set_setting('sound', draft.sound);
-  prefs.update_check = draft.update_check; api.set_setting('update_check', draft.update_check);
   if (prefs.one_click_edit !== draft.one_click_edit){prefs.one_click_edit = draft.one_click_edit; api.set_setting('one_click_edit', draft.one_click_edit); if (chapter) paint()}
   prefs.shift_mark = draft.shift_mark === 'hover' ? 'hover' : 'drag'; api.set_setting('shift_mark', prefs.shift_mark);
   setTextSize(draft.textsize); api.set_setting('textsize', prefs.textsize);
@@ -1487,6 +1521,6 @@ async function start(){
   $('[data-tip="seeBoxes"]').hidden = $('[data-tip="askAI"]').hidden = !prefs.dev;
   words();
   if (model.state !== 'ready') api.load_models();
-  api.app_info().then(info => {appVersion = info.version; if (prefs.update_check) lookForUpdate(false)});
+  api.app_info().then(info => {appVersion = info.version; paintVersion(); if (prefs.update_check) lookForUpdate(false)});
 }
 window.addEventListener('pywebviewready', start);

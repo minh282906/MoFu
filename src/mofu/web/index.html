@@ -47,6 +47,7 @@
     <hr>
     <button id="keys" data-t="settings"></button>
     <button id="guide" data-t="guide"></button>
+    <button id="ver"><span data-t="about"></span><i hidden></i><small></small></button>
   </div>
   <div id="mark" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><circle cx="128" cy="128" r="122" fill="#18161b" stroke="#ff7d9c" stroke-width="11"/><g transform="translate(32 106) scale(0.9)" fill="none" stroke="#f7f3f9" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12 L20 21"/><path d="M5 38 L16 47"/><path d="M6 91 L21 64"/><path d="M44 7 H84 V33 H44 Z"/><path d="M44 20 H84"/><path d="M35 43 H93 V60 H35 Z"/><path d="M54 43 V60"/><path d="M74 43 V60"/><path d="M40 70 H79 C72 82 55 92 33 96"/><path d="M47 75 C58 86 74 93 96 95"/></g><g transform="translate(132 106) scale(0.9)" fill="none" stroke="#f7f3f9" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 28 H34"/><path d="M21 7 V86 C21 93 17 95 10 91"/><path d="M4 67 L34 53"/><path d="M45 11 H93"/><path d="M49 11 V46 C49 70 45 84 36 95"/><path d="M61 31 H87"/><path d="M52 48 H96"/><path d="M64 48 V93 L77 84"/><path d="M91 58 L78 69"/><path d="M70 62 C76 77 84 88 94 93"/></g><g transform="translate(55 56) scale(1.05)" fill="none" stroke="#ff7d9c" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4 C15 18 12 30 20 36 C28 42 37 34 32 24"/><path d="M8 13 H29"/><path d="M8 24 H28"/></g><g transform="translate(157 56) scale(1.05)" fill="none" stroke="#ff7d9c" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3 C20 4 23 6 24 9"/><path d="M21 13 C14 18 17 21 23 25 C29 30 28 37 19 37 C17 37 15 36 14 34"/><path d="M10 24 C9 29 6 33 3 36"/><path d="M30 23 C34 26 36 30 38 34"/></g></svg></div>
   <div class="body">
@@ -63,6 +64,14 @@
   <span class="grow"></span><span id="model"></span>
 </footer>
 <dialog id="ask"><h3></h3><p></p><div class="actions"></div></dialog>
+<dialog id="about">
+  <h3 data-t="about"></h3>
+  <div class="num"></div>
+  <p></p>
+  <button class="link" id="whatsNew"></button>
+  <label><input type="checkbox" id="autoCheck"><span data-t="autoCheck"></span></label>
+  <div class="actions"></div>
+</dialog>
 <div id="toast" hidden></div>
 <div id="tip" role="tooltip"></div>
 <dialog id="grid"><div></div></dialog>
