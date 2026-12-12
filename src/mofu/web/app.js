@@ -127,7 +127,15 @@ function words(){
   $('#lang').textContent = lang.toUpperCase();
   paintRecent(); paintStatus(); paintNotes(); buildRun(); paintVersion();
 }
+// furigana: shown or hidden is the reader's choice, and it can only be made on a page that has some
+let furiShown = true;
+function paintFuri(){
+  const has = lines.some(l => ruby(l.s).includes('<ruby')), button = $('#furi');
+  button.disabled = !has; button.setAttribute('aria-pressed', has && furiShown);
+  $('aside').classList.toggle('nofuri', !furiShown);
+}
 function paintStatus(){
+  paintFuri();
   const w = t(), m = $('#model');
   m.textContent = model.state === 'loading' ? w.loading : model.state === 'error' ? w.failed : '';
   m.classList.toggle('error', model.state === 'error');
@@ -337,7 +345,7 @@ function changed(){
     ...(l.conf != null ? {conf: l.conf} : {}),
     ...(l.note ? {note: l.note} : {}),
   }))};
-  chapter.counts[index] = lines.length; clearTimeout(timer); timer = setTimeout(flush, 400);
+  chapter.counts[index] = lines.length; clearTimeout(timer); timer = setTimeout(flush, 400); paintFuri();
 }
 async function flush(){
   clearTimeout(timer);
@@ -1178,7 +1186,7 @@ const ACTIONS = [
   ['gView', 'zoomout', 'Ctrl+-', () => step(.8)],
   ['gView', 'fit', 'Ctrl+0', fitPage],
   ['gView', 'boxes', 'B', () => flip($('#boxes'), on => sheet.classList.toggle('noboxes', !on))],
-  ['gView', 'furi', 'R', () => flip($('#furi'), on => $('aside').classList.toggle('nofuri', !on))],
+  ['gView', 'furi', 'R', () => {if (!$('#furi').disabled){furiShown = !furiShown; paintFuri()}}],
   ['gView', 'notes', '', () => flip($('#notes'), showNotes)],
   ['gView', 'seeBoxes', 'Ctrl+D', toggleSeen],
   ['gView', 'full', 'F11', () => api.full_screen(), true],

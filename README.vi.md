@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
-> **Trạng thái:** bản thử nghiệm `0.1.3`, làm trong vài ngày, đã chạy tốt trên một máy (RTX 3070 Laptop). Chưa thử trên máy khác. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
+> **Trạng thái:** bản thử nghiệm `0.1.4`, làm trong vài ngày, đã chạy tốt trên một máy (RTX 3070 Laptop). Chưa thử trên máy khác. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
 
 ## Mục lục
 
@@ -51,9 +51,9 @@ MoFu thử một hướng khác: **model chuyên biệt chạy trên máy** cho 
 | Bộ nhớ (RAM + bộ nhớ ảo trống) | khoảng 2,5 GB khi chỉ đọc chữ; **khoảng 5,5 GB khi đọc cả furigana** | 8 GB trống trở lên |
 | Card đồ hoạ | không bắt buộc | NVIDIA/AMD rời, từ 4 GB VRAM |
 
-**Cách 1 - file nén (không cần cài):** giải nén `MoFu-0.1.3-win64.zip` vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
+**Cách 1 - file nén (không cần cài):** giải nén `MoFu-0.1.4-win64.zip` vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
 
-**Cách 2 - trình cài đặt:** chạy `MoFu-Setup-0.1.3.exe`. Không cần quyền quản trị.
+**Cách 2 - trình cài đặt:** chạy `MoFu-Setup-0.1.4.exe`. Không cần quyền quản trị.
 
 Hai file nằm ở mục **Releases** của repo (quá nặng để để trong git: khoảng 1,4 GB mỗi file, vì kèm model).
 
@@ -310,12 +310,12 @@ Model **không** nằm trong git. Đặt vào thư mục `models/`:
 ```powershell
 uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
 uv run python installer/bundle_models.py
-uv run python installer/make_zip.py 0.1.3
-# gói cập nhật không kèm model: ISCC /DUpdateOnly /DMyAppVersion=0.1.3 installer\MoFu.iss
+uv run python installer/make_zip.py 0.1.4
+# gói cập nhật không kèm model: ISCC /DUpdateOnly /DMyAppVersion=0.1.4 installer\MoFu.iss
 # (đưa cả MoFu-Update-<bản>.exe và mã của nó trong SHA256SUMS.txt lên Release)
 ```
 
-`bundle_models.py` chép đúng các model cần và thay bộ thư viện C++ cũ đi kèm Python 3.11 bằng bản mới của Windows (bản cũ làm `onnxruntime` sập). Trình cài đặt dùng [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.3 installer\MoFu.iss`.
+`bundle_models.py` chép đúng các model cần và thay bộ thư viện C++ cũ đi kèm Python 3.11 bằng bản mới của Windows (bản cũ làm `onnxruntime` sập). Trình cài đặt dùng [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.4 installer\MoFu.iss`.
 
 Kiểm thử: `uv run python -m unittest tests.test_mofu`.
 

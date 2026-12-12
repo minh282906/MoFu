@@ -647,9 +647,11 @@ def annotate(page: Image.Image, gray: np.ndarray, box: tuple, text: str, read: C
 def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
                       neighbours: list[tuple] | tuple[tuple, ...] = ()) -> tuple:
     """Grow a box on its furigana side (right for vertical text, top for horizontal) so the drawn frame
-    encloses the small readings too. Left untouched when text carries no furigana, and never crosses
-    halfway into a neighbouring text box."""
-    if not MARKED.search(text):
+    encloses the small readings too, whether or not they were read: only the small print measured beside the
+    columns counts. Never crosses halfway into a neighbouring text box. Left untouched when text has neither a
+    reading nor a kanji to carry one; a horizontal line is only grown when text does carry readings."""
+    marked = MARKED.search(text) is not None
+    if not marked and not KANJI.search(text):
         return box
     x1, y1, x2, y2 = (int(round(v)) for v in box[:4])
     height, width = gray.shape[:2]
@@ -660,6 +662,8 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
         return box
     level = int(min(205, max(140, np.percentile(inside, 75) - 45)))
     flat = x2 - x1 > FLAT_LINE * (y2 - y1)
+    if flat and not marked:
+        return box
     seen = np.rot90(gray, -1) if flat else gray
     seen = np.where(seen < level, 0, 255).astype(np.uint8)
     columns, small = strips(seen, (height - y2, x1, height - y1, x2) if flat else (x1, y1, x2, y2))
@@ -667,7 +671,6 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
     def printed(r: tuple) -> tuple:
         return (r[1], height - r[2], r[3], height - r[0]) if flat else r
 
-    candidates = [printed(r) for r, _ in small] + [printed(c) for c in columns]
     pad = 2
     if not flat:
         limit = width
@@ -675,8 +678,9 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
             ox1, oy1, ox2, oy2 = other[:4]
             if ox1 >= x2 - 2 and min(y2, oy2) > max(y1, oy1):
                 limit = min(limit, int((x2 + ox1) / 2))
-        reach = max((r[2] for r in candidates if r[2] <= limit + pad), default=x2)
-        if not small and reach <= x2:
+        # some room past the measured edge: a kana's voicing marks can fall outside it
+        reach = max((r[2] + max(pad, (r[2] - r[0]) // 4) for r, _ in small if r[2] <= limit + pad), default=x2)
+        if marked and not columns:
             # A tight 1-column box (e.g. two large kanji) has w ≈ x2 - x1, so strips() filters its own glyphs out.
             # Scan the narrow margin right of x2 for the separated furigana band.
             span = min(limit, x2 + max(12, int(0.65 * (x2 - x1))))
@@ -690,8 +694,8 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
                     # Skip strokes touching x2 (tail of main kanji) if separated from a small furigana band
                     pick = runs[1] if len(runs) > 1 and runs[0][0] == 0 and runs[0][1] <= 3 else runs[0]
                     if pick[1] < span - x2 or pick[1] - pick[0] <= int(0.55 * (x2 - x1)):
-                        reach = max(reach, x2 + pick[1])
-        new_x2 = min(limit, max(x2, reach + pad)) if reach > x2 else x2
+                        reach = max(reach, x2 + pick[1] + pad)
+        new_x2 = min(limit, max(x2, reach)) if reach > x2 else x2
         new_y1, new_y2 = y1, y2
         for r, _ in small:
             pr = printed(r)
@@ -705,6 +709,7 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
             ox1, oy1, ox2, oy2 = other[:4]
             if oy2 <= y1 + 2 and min(x2, ox2) > max(x1, ox1):
                 limit = max(limit, int((y1 + oy2) / 2))
+        candidates = [printed(r) for r, _ in small] + [printed(c) for c in columns]
         reach = min((r[1] for r in candidates if r[1] >= limit - pad), default=y1)
         new_y1 = max(limit, min(y1, reach - pad)) if reach < y1 else y1
         new_x1, new_x2 = x1, x2

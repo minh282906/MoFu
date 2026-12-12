@@ -54,6 +54,7 @@ DETECTOR_FILE = "manga-text.onnx"   # exported from the detector's best.pt; acce
 STRIDE = 32                    # the detector wants both sides in steps of this
 OCR_FOLDER = "hayai-onnx"
 READER_PRECISION = "int8"      # what the model's author ships for processors
+REGION_MIN_SIDE = 320          # a marked area is shown to the detector no smaller than this
 FURIGANA_IDLE_SECONDS = 180    # without reading for this long, the furigana model gives its 2 GB back
 COMMIT_NEEDED_GB = 2.0         # measured: 1.1 GB while reading, a short rise to 1.8 while loading
 CARD_NEEDS_GB = 1.0            # measured: what the detectors take on top of that when on a graphics card
@@ -806,12 +807,10 @@ class LocalOcr:
             if any(c.isalpha() for c in text) and not weak_effect(text, sure[box]):
                 found.append((text, box, True))
         for index, future in pending:           # the furigana of each block, in the order they were asked for
-            annotated = future.result()
-            found[index][0] = annotated
-            found[index][1] = ruby.box_with_furigana(
-                gray, found[index][1], annotated,
-                [b for b in boxes if b != found[index][1]],
-            )
+            found[index][0] = future.result()
+        for entry in found:                     # speech boxes take in the small print beside them, read or not
+            if isinstance(entry, list):
+                entry[1] = ruby.box_with_furigana(gray, entry[1], entry[0], [b for b in boxes if b != entry[1]])
         return self._join_letters(image, [tuple(entry) for entry in found])
 
     def _join_letters(self, image: Image.Image, found: list[tuple]) -> list[tuple]:
@@ -884,7 +883,15 @@ class LocalOcr:
         crop = page.crop(region)
         crop_gray = np.asarray(crop.convert("L"), dtype=np.uint8)
         used = self.settings
-        found_raw = self._read_blocks(crop)
+        # The detector sees a marked area at the scale it sees the whole page at. Blown up to the full size,
+        # lettering is far larger than any it knows, and only scraps of a block are found.
+        scaled = used.imgsz * max(crop.size) / max(page.size)
+        size = min(used.imgsz, max(REGION_MIN_SIDE, -(-int(scaled) // 32) * 32))
+        self.settings = replace(used, imgsz=size)
+        try:
+            found_raw = self._read_blocks(crop)
+        finally:
+            self.settings = used
         found: list[tuple[str, tuple, bool]] = []
         for text, box, sfx in found_raw:
             kept = self._region_text_ok(crop, crop_gray, box, text, from_detector=True)
@@ -901,7 +908,7 @@ class LocalOcr:
             return []
         crop_confs: list[float | None] = [None] * len(found)
         floor = 0.01 if used.detector.startswith("yolo") else 0.05
-        crop_cands = [c for c in self._candidates(crop, floor, used) if c[4] > floor]
+        crop_cands = [c for c in self._candidates(crop, floor, replace(used, imgsz=size)) if c[4] > floor]
         for i, (_, box, _) in enumerate(found):
             best_conf = max(
                 (c[4] for c in crop_cands

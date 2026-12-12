@@ -570,8 +570,9 @@ class TestFurigana(unittest.TestCase):
         for y in range(130, 190, 20):
             gray[y:y + 15, 118:136] = 0                             # vertical furigana on the right
         box = (40, 18, 110, 302)
-        # untouched when there is no furigana in text
-        self.assertEqual(ruby.box_with_furigana(gray, box, "欲しいもの"), box)
+        # untouched when text has no kanji to carry a reading; with one, grown even though nothing was read
+        self.assertEqual(ruby.box_with_furigana(gray, box, "ほしいもの"), box)
+        self.assertGreaterEqual(ruby.box_with_furigana(gray, box, "欲しいもの")[2], 136)
         grown = ruby.box_with_furigana(gray, box, "｜欲《ほ》しいもの")
         self.assertGreaterEqual(grown[2], 136)
         # never crosses halfway into a neighbour on the right
