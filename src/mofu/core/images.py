@@ -11,7 +11,7 @@ from typing import Iterable
 from PIL import Image, ImageOps
 
 EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif"}
-MAX_PAGES = 200
+MAX_PAGES = 2000       # a whole volume or several; only against a whole disk dropped by mistake
 
 
 def natural_key(path: Path) -> list:
@@ -19,7 +19,7 @@ def natural_key(path: Path) -> list:
     return [[int(x) if x.isdigit() else x.lower() for x in re.split(r"(\d+)", part)] for part in path.parts]
 
 
-def find_pages(paths: Iterable[str | Path]) -> list[Path]:
+def find_pages(paths: Iterable[str | Path], limit: int | None = MAX_PAGES) -> list[Path]:
     """The images among paths and inside the folders among them, in reading order, without repeats."""
     found: dict[Path, None] = {}
     for entry in map(Path, paths):
@@ -27,7 +27,7 @@ def find_pages(paths: Iterable[str | Path]) -> list[Path]:
         for path in candidates:
             if path.is_file() and path.suffix.lower() in EXTENSIONS:
                 found[path.resolve()] = None
-    return sorted(found, key=natural_key)[:MAX_PAGES]
+    return sorted(found, key=natural_key)[:limit]
 
 
 def load_rgb_image(path: Path | str) -> Image.Image:

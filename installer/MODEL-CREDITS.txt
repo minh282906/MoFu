@@ -1,0 +1,40 @@
+MoFu - models and data it ships with
+====================================
+
+MoFu's own source code: MIT, see licenses/MoFu-LICENSE.txt. https://github.com/minh282906/MoFu
+
+The models in the "models" folder are the work of others and keep their own licences. Because one of them is for
+non-commercial use only, MoFu with its models is for non-commercial use only.
+
+1. Manga text detector (models/detector/manga-text.onnx)
+   manga-text-detector-v0 by lordtrilink
+   https://huggingface.co/lordtrilink/manga-text-detector-v0
+   Licence: CC BY-NC-SA 4.0  https://creativecommons.org/licenses/by-nc-sa/4.0/
+   Changed: exported from the PyTorch weights to ONNX. The exported file is shared under the same licence.
+
+2. Text and bubble detector (models/ogkalu)
+   comic-text-and-bubble-detector by ogkalu
+   https://huggingface.co/ogkalu/comic-text-and-bubble-detector
+   Licence: Apache-2.0, see licenses/Apache-2.0.txt
+
+3. Text recognition (models/hayai-onnx)
+   hayai-ocr v2.7, ONNX int8 export by JustANormalTinkerer
+   https://huggingface.co/JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx
+   Licence: Apache-2.0, see licenses/Apache-2.0.txt
+
+4. Furigana reading (models/paddleocr-vl-manga)
+   PaddleOCR-VL 1.8 manga fine-tune by sorryhyun (from PaddleOCR-VL by PaddlePaddle), GGUF quantisation by rroke
+   https://huggingface.co/sorryhyun/paddleocr-vl-1.8-manga-ft
+   https://huggingface.co/rroke/PaddleOCR-VL-1.8-manga-ft-GGUF
+   Licence: Apache-2.0, see licenses/Apache-2.0.txt
+
+5. llama.cpp server (models/llama)
+   https://github.com/ggml-org/llama.cpp
+   Licence: MIT, see licenses/llama.cpp-LICENSE.txt
+   Its OpenMP library has its own licence: models/llama/LICENSE-LLVM-OpenMP
+
+6. Kanji readings used to place furigana
+   KANJIDIC2, (c) Electronic Dictionary Research and Development Group
+   https://www.edrdg.org/wiki/index.php/KANJIDIC_Project
+   Licence: CC BY-SA 4.0  https://creativecommons.org/licenses/by-sa/4.0/
+   Changed: only the readings of each kanji are kept.

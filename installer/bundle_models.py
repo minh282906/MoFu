@@ -36,8 +36,19 @@ def newer_runtime() -> None:
             print("runtime updated:", name)
 
 
+def credits() -> None:
+    """Who made what is shipped, and under which licence: beside the program, so every package carries it."""
+    folder = TARGET.parent / "licenses"
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "installer" / "MODEL-CREDITS.txt", TARGET.parent / "MODEL-CREDITS.txt")
+    shutil.copy2(ROOT / "LICENSE", folder / "MoFu-LICENSE.txt")
+    for licence in (ROOT / "installer" / "licenses").iterdir():
+        shutil.copy2(licence, folder / licence.name)
+
+
 def main() -> None:
     newer_runtime()
+    credits()
     total = 0
     for relative in FILES:
         source = SOURCE / relative

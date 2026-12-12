@@ -660,6 +660,24 @@ class TestRegionFiltering(unittest.TestCase):
         self.assertEqual(ocr._region_text_ok(crop, gray, (0, 0, 100, 100), "え", from_detector=False), "え")
 
 
+class TestLongChapters(unittest.TestCase):
+    def test_a_volume_opens_whole_and_a_cut_is_announced(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        pages = root / "volume"
+        pages.mkdir()
+        one = root / "one.png"
+        Image.new("L", (4, 4), 0).save(one)
+        for n in range(350):
+            shutil.copy(one, pages / f"{n}.png")
+        api = Api(Library(root / "data"), mock.Mock(furigana=False, sfx=False))
+        opened = api.open_paths([str(pages)])
+        self.assertEqual(len(opened["labels"]), 350)
+        self.assertNotIn("left_out", opened)
+        with mock.patch("mofu.app.MAX_PAGES", 300):
+            self.assertEqual(api.open_paths([str(pages)])["left_out"], 50)
+
+
 if __name__ == "__main__":
     unittest.main()
 

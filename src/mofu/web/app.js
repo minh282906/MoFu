@@ -35,6 +35,7 @@ const TEXT = {
     version: v => `Phiên bản ${v}`, checkUpdate:'Kiểm tra cập nhật', autoCheck:'Tự tìm bản mới khi mở app', autoCheckNote:'Chỉ hỏi GitHub danh sách bản phát hành; không gửi ảnh hay chữ nào.',
     checking:'Đang kiểm tra…', upToDate: v => `Đang dùng bản mới nhất (${v}).`, newTitle: v => `Có bản ${v}`,
     newInstall: mb => `Tải ${mb} MB rồi tự cài, MoFu sẽ đóng và mở lại. Model giữ nguyên, không tải lại.`, newPage:'Bản này cần tải từ trang phát hành.',
+    leftOut: n => `Chương quá dài: ${n} trang cuối chưa được mở.`,
     updateNow:'Cập nhật', openPage:'Mở trang tải', later:'Để sau', downloading: p => `Đang tải bản mới… ${p}%`, withFuri:'Kèm furigana', plain:'Chữ thuần',
     existsTitle:'File đã có sẵn', exists: f => `${f} đã có trong thư mục chương.`, overwrite:'Ghi đè', saved: p => 'Đã lưu: ' + p,
     error:'Có lỗi', guideBody:'1. Mở thư mục một chương.\n2. Nhấn F5 để đọc cả chương.\n3. Soát từng trang: mỗi khung là một dòng. Cách đọc viết là 漢字《かんじ》.\n   Shift+Enter tách câu, Backspace ở đầu dòng gộp với câu trên, ↑ ↓ đổi dòng.\n4. Lăn chuột để phóng, kéo để di chuyển trang, Shift + kéo để khoanh vùng (khoanh nhiều chỗ được), rồi Space để đọc.\n5. Nhấn Ctrl+S để lưu.'},
@@ -71,6 +72,7 @@ const TEXT = {
     version: v => `Version ${v}`, checkUpdate:'Check for updates', autoCheck:'Look for a new version at start', autoCheckNote:'Only asks GitHub for the list of releases; no picture or text is sent.',
     checking:'Checking…', upToDate: v => `You have the newest version (${v}).`, newTitle: v => `Version ${v} is out`,
     newInstall: mb => `Downloads ${mb} MB and installs it; MoFu closes and opens again. The models stay, they are not downloaded again.`, newPage:'This one has to be downloaded from the release page.',
+    leftOut: n => `Too many pages: the last ${n} were not opened.`,
     updateNow:'Update', openPage:'Open the download page', later:'Later', downloading: p => `Downloading the new version… ${p}%`, withFuri:'With furigana', plain:'Plain text',
     existsTitle:'File already exists', exists: f => `${f} is already in the chapter folder.`, overwrite:'Overwrite', saved: p => 'Saved: ' + p,
     error:'Something went wrong', guideBody:'1. Open a chapter folder.\n2. Press F5 to read the whole chapter.\n3. Check each page: one line per box. Readings are written 漢字《かんじ》.\n   Shift+Enter splits a line, Backspace at its start joins it to the one above, ↑ ↓ move.\n4. Wheel zooms, drag moves the page, Shift + drag marks areas (as many as you like), Space reads them.\n5. Press Ctrl+S to save.'}};
@@ -170,6 +172,7 @@ async function openChapter(opened){
   await flush();
   endSingle();
   chapter = opened; batch = null; $('#progress').hidden = true; lock();
+  if (opened.left_out) toast(t().leftOut(opened.left_out));
   $('#pages').innerHTML = chapter.labels.map((name, i) =>
     `<figure data-i="${i}" tabindex="0" title="${esc(name)}"><img data-i="${i}" alt=""><figcaption>${i+1}</figcaption></figure>`).join('');
   body.classList.remove('home');
@@ -1068,8 +1071,15 @@ function pageGrid(){
   holder.innerHTML = chapter.labels.map((name, i) => `<button data-i="${i}" ${i === index ? 'aria-current="page"' : ''}><img alt=""><span>${i+1}</span></button>`).join('');
   box.showModal(); holder.children[index]?.focus();
   const small = $$('#pages img');
-  [...holder.children].forEach(async (b, i) => {b.firstChild.src = small[i]?.getAttribute('src') || await api.thumb(i)});
+  gridSeen?.disconnect();
+  gridSeen = new IntersectionObserver(seen => seen.forEach(async entry => {
+    if (!entry.isIntersecting) return;
+    const b = entry.target, i = +b.dataset.i; gridSeen.unobserve(b);
+    b.firstChild.src = small[i]?.getAttribute('src') || await api.thumb(i);
+  }), {root: box, rootMargin: '300px'});
+  [...holder.children].forEach(b => gridSeen.observe(b));
 }
+let gridSeen = null;
 $('#grid').addEventListener('click', e => {const b = e.target.closest('button[data-i]'); $('#grid').close(); if (b) showPage(+b.dataset.i)});
 
 // ---- every action that can have a key: [group, name, default key, what it does, usable without a chapter]

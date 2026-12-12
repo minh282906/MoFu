@@ -17,7 +17,7 @@ from webview.dom import DOMEventHandler
 
 from mofu import __version__, single, update
 from mofu.core.detectors import DetectSettings
-from mofu.core.images import EXTENSIONS, data_url, find_pages, load_rgb_image
+from mofu.core.images import EXTENSIONS, MAX_PAGES, data_url, find_pages, load_rgb_image
 from mofu.core.library import PROJECT_SUFFIX, Chapter, Library, page_hash, project_pages, write_atomic
 from mofu.core.local_ocr import LocalOcr
 
@@ -194,7 +194,7 @@ class Api:
             file = (project.parent / page["file"]).resolve()
             if not file.is_file():
                 if by_hash is None:
-                    by_hash = {page_hash(f): f for f in find_pages([project.parent])}
+                    by_hash = {page_hash(f): f for f in find_pages([project.parent], limit=None)}
                 file = by_hash.get(page.get("hash"))
             if file and file.suffix.lower() in EXTENSIONS:
                 files.append(file)
@@ -206,11 +206,14 @@ class Api:
         for path in paths:
             if str(path).lower().endswith(PROJECT_SUFFIX) and Path(path).is_file():
                 return self._open_project(Path(path))
-        files = find_pages(paths)
-        if not files:
+        found = find_pages(paths, limit=None)
+        if not found:
             return None
         folder = Path(paths[0]).resolve() if len(paths) == 1 and Path(paths[0]).is_dir() else None
-        return self._use(self._library.chapter(files, folder))
+        opened = self._use(self._library.chapter(found[:MAX_PAGES], folder))
+        if len(found) > MAX_PAGES:
+            opened["left_out"] = len(found) - MAX_PAGES      # the page says so: nothing is dropped in silence
+        return opened
 
     def open_recent(self, key: str) -> dict | None:
         for item in self._library.recent():
