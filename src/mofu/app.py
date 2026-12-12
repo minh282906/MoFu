@@ -14,6 +14,7 @@ from pathlib import Path
 import webview
 from webview.dom import DOMEventHandler
 
+from mofu import single
 from mofu.core.detectors import DetectSettings
 from mofu.core.images import EXTENSIONS, data_url, find_pages, load_rgb_image
 from mofu.core.library import Chapter, Library, write_atomic
@@ -35,6 +36,16 @@ def _line(text: str, box, sfx, manual: bool = False, conf: float | None = None) 
     if conf is not None:
         item["conf"] = round(float(conf), 2)
     return item
+
+
+def start_again(*arguments: str) -> None:
+    """Start MoFu as a second program, on its own: how one of its two faces (app window, browser) hands over to
+    the other before closing."""
+    command = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "mofu"]
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    # --takeover: the new program waits for this one to end instead of taking it for a second copy
+    subprocess.Popen([*command, *arguments, "--takeover"], creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _lines(items: list[dict]) -> list[dict]:
@@ -99,10 +110,7 @@ class Api:
     def open_in_browser(self) -> None:
         """Hand over to the browser mode: start it as a second program, then close this window so that only one
         of the two works on the chapters and settings."""
-        command = [sys.executable, "--browser"] if getattr(sys, "frozen", False) else [sys.executable, "-m", "mofu", "--browser"]
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-        subprocess.Popen(command, creationflags=flags, close_fds=True, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        start_again("--browser")
         if self._window is not None:
             threading.Timer(0.5, self._window.destroy).start()          # after this call has answered the page
 
@@ -383,6 +391,9 @@ def create(api: Api, **options):
 def main() -> None:
     if sys.platform == "win32":            # its own taskbar button, not grouped under Python
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MoFu.App")
+    if not single.claim(single.HANDOVER_SECONDS if "--takeover" in sys.argv[1:] else 0):
+        single.show_running()
+        return
     if "--browser" in sys.argv[1:]:        # the same app shown in the web browser, so its extensions work
         from mofu import browser
 

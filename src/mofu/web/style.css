@@ -73,6 +73,7 @@ body.home #home{display:grid}
 body.home nav,body.home #navsplit,body.home main,body.home #picks,body.home #split,body.home aside,body.home footer,
 body.home header>:not(.grow):not(#webmode):not(#lang):not(#theme){display:none}
 :root[data-mode=browser] #webmode{display:none!important}
+#gone{position:fixed;inset:0;z-index:100;display:grid;place-content:center;padding:24px;text-align:center;background:var(--panel);color:var(--ink);font-size:16px}
 #home .side{background:var(--panel);border-right:1px solid var(--line);padding:20px 16px;display:flex;flex-direction:column;gap:6px}
 #home button{border:0;border-radius:3px;background:none;text-align:left;height:32px;padding:0 12px}
 #home button:hover{background:var(--hover)}

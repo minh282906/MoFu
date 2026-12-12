@@ -76,6 +76,20 @@ class TestServer(unittest.TestCase):
         # a web page whose domain was pointed at 127.0.0.1 would arrive under its own name
         self.assertEqual(self.refused("boot", host="evil.example"), 403)
 
+    def test_answers_to_its_own_short_name(self):
+        port = self.server.server_address[1]
+        self.post("boot", host=f"mofu.localhost:{port}")
+        self.assertEqual(self.refused("boot", host=f"other.localhost:{port}"), 403)
+
+    def test_language_and_theme_reach_the_small_window(self):
+        self.api._looks.clear()
+        self.post("set_setting", ["sound", False])
+        self.assertFalse(self.api._looks.is_set())
+        for name, value in (("lang", "en"), ("theme", "light")):
+            self.api._looks.clear()
+            self.post("set_setting", [name, value])
+            self.assertTrue(self.api._looks.is_set(), name)
+
     def test_only_public_methods(self):
         for name in ("_apply", "_ask", "_disconnect", "__init__", "nothing"):
             self.assertEqual(self.refused(name), 404, name)
@@ -87,6 +101,30 @@ class TestServer(unittest.TestCase):
         stream.readline()
         self.api._send("progress", {"done": 1})
         self.assertEqual(json.loads(stream.readline()[len(b"data: "):]), ["progress", {"done": 1}])
+
+    def test_the_page_is_told_when_mofu_leaves_it(self):
+        stream = urllib.request.urlopen(self.base + "/events?k=secret", timeout=10)
+        self.addCleanup(stream.close)
+        stream.readline(), stream.readline()
+        self.api._leave("back")
+        event, payload = json.loads(stream.readline()[len(b"data: "):])
+        self.assertEqual(event, "bye")
+        self.assertIn("app", payload["text"])
+        stream.readline()
+        self.assertEqual(stream.read(), b"")                  # and the stream ends
+
+    def test_a_newer_tab_takes_over(self):
+        first = urllib.request.urlopen(self.base + "/events?k=secret", timeout=10)
+        self.addCleanup(first.close)
+        first.readline(), first.readline()
+        second = urllib.request.urlopen(self.base + "/events?k=secret", timeout=10)
+        self.addCleanup(second.close)
+        second.readline(), second.readline()
+        line = first.readline()
+        while line.startswith(b":") or line == b"\n":
+            line = first.readline()
+        self.assertEqual(json.loads(line[len(b"data: "):])[0], "bye")
+        self.assertEqual(len(self.api._listeners), 1)
 
     def test_dialogs_are_the_given_ones(self):
         folder = Path(tempfile.mkdtemp())

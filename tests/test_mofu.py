@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -118,8 +119,7 @@ class TestOpenInBrowser(unittest.TestCase):
         with mock.patch("subprocess.Popen") as popen, mock.patch("threading.Timer") as timer:
             api.open_in_browser()
         command = popen.call_args.args[0]
-        self.assertEqual(command[-2:], ["mofu", "--browser"][-2:])
-        self.assertIn("--browser", command)
+        self.assertEqual(command[-3:], ["mofu", "--browser", "--takeover"])
         timer.assert_called_once_with(0.5, api._window.destroy)
 
 
@@ -662,3 +662,30 @@ class TestRegionFiltering(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOneAtATime(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_a_second_program_is_refused_until_the_first_ends(self):
+        from mofu import single
+
+        data = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, data, True)
+        code = "from mofu import single; import sys, time; print(single.claim(), flush=True); time.sleep(float(sys.argv[1]))"
+        env = {**os.environ, "MOFU_DATA": data}
+        first = subprocess.Popen([sys.executable, "-c", code, "3"], env=env, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(first.kill)
+        self.assertEqual(first.stdout.readline().strip(), "True")
+        second = subprocess.run([sys.executable, "-c", code, "0"], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(second.stdout.strip(), "False")
+        with mock.patch.dict(os.environ, {"MOFU_DATA": data}):
+            self.assertTrue(single.claim(wait_seconds=10))              # waits out a handover
+        first.wait()
+
+    def test_a_browser_window_is_told_from_our_own(self):
+        from mofu.single import BROWSER_TITLE
+
+        for title in ("MoFu - Google Chrome", "MoFu — Mozilla Firefox", "MoFu and 2 more pages - Personal - Microsoft Edge"):
+            self.assertTrue(BROWSER_TITLE.match(title), title)
+        for title in ("MoFu", "MoFu-demo.mp4 - VLC", "About MoFu - Google Chrome"):
+            self.assertFalse(BROWSER_TITLE.match(title), title)
