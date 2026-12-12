@@ -76,6 +76,16 @@ Also: `←` / `→` change page, `Ctrl+G` page grid, `Ctrl+wheel` list text size
 
 Furigana format in the file: `漢字《かんじ》`; when one reading belongs to several consecutive characters, `｜` marks where the base text begins, e.g. `｜今世《こんせ》のわたし`.
 
+### Look words up and make Anki cards with Yomitan
+
+[Yomitan](https://yomitan.wiki/) is a browser extension: point at a Japanese word to see its reading and meaning. It only works in a browser, so MoFu can show itself in one:
+
+1. Install Yomitan in your default browser (Chrome, Edge or Firefox) and import at least one dictionary.
+2. In MoFu, press the **globe icon** on the toolbar. The page opens at `mofu.localhost`, together with a small window that can take you back to the app window; closing that window quits MoFu.
+3. Hold `Shift` and point at the text in the **right-hand column**.
+
+The models still run in MoFu on your computer, and the page can only be reached from that computer. For flashcards, add [Anki](https://apps.ankiweb.net/) with the AnkiConnect add-on and turn on *Anki integration* in Yomitan's settings ([guide](https://yomitan.wiki/anki/)). Dropping folders does not work in this mode; use the open button.
+
 ## Speed
 
 Measured on an RTX 3070 Laptop (8 GB), models already loaded:

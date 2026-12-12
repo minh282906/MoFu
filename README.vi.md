@@ -78,6 +78,16 @@ Khác: `←` / `→` chuyển trang, `Ctrl+G` lưới trang, `Ctrl+lăn chuột`
 
 Định dạng furigana trong file: `漢字《かんじ》`; khi cách đọc ứng với nhiều chữ liền nhau dùng `｜` đánh dấu đầu chữ gốc, ví dụ `｜今世《こんせ》のわたし`.
 
+### Tra từ và tạo thẻ Anki bằng Yomitan
+
+[Yomitan](https://yomitan.wiki/) là tiện ích trình duyệt: rê chuột lên một từ tiếng Nhật là hiện nghĩa và cách đọc. Nó chỉ chạy trong trình duyệt, nên MoFu có chế độ hiện trong trình duyệt:
+
+1. Cài Yomitan cho Chrome, Edge hoặc Firefox (trình duyệt mặc định của máy) và nhập ít nhất một từ điển.
+2. Trong MoFu bấm **biểu tượng quả địa cầu** trên thanh công cụ. Trang mở ở `mofu.localhost`, kèm một cửa sổ nhỏ có nút về cửa sổ app; đóng cửa sổ nhỏ là tắt MoFu.
+3. Giữ `Shift` và rê chuột lên chữ ở **cột bên phải**.
+
+Model vẫn chạy trong MoFu trên máy bạn, trang chỉ truy cập được từ chính máy đó. Muốn tạo thẻ ghi nhớ thì cài thêm [Anki](https://apps.ankiweb.net/) và tiện ích AnkiConnect, rồi bật *Anki integration* trong cài đặt Yomitan ([hướng dẫn](https://yomitan.wiki/anki/)). Kéo thả thư mục không dùng được trong chế độ này, hãy dùng nút mở thư mục.
+
 ## Tốc độ
 
 Đo trên RTX 3070 Laptop (8 GB), model đã nạp sẵn:
