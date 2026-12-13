@@ -10,48 +10,50 @@ the models are first loaded.
 
 from __future__ import annotations
 
-import ctypes
 import os
-import queue
 import re
 import sys
 import threading
 import time
-import uuid
 from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import Future
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
-import cv2
 import numpy as np
 from PIL import Image
 
 from mofu.core import panels as layout
 from mofu.core import ruby
-from mofu.core.detectors import (ONNX_DETECTORS, DetectSettings, dot_line, recommended, split_dot_columns,
-                                 tighten_to_ink)
-from mofu.core.furi_model import COMMIT_NEEDED_GB as FURIGANA_NEEDS_GB, FuriganaModel
+from mofu.core.boxes import (
+    TEXT_CLASS,
+    area,
+    contact_padded,
+    drop_nested,
+    label_candidates,
+    merge_effects,
+    next_to,
+    reading_order,
+    split_lumps,
+    to_box_2d,
+)
+from mofu.core.detector_io import decode_detections, letterbox
+from mofu.core.detectors import ONNX_DETECTORS, DetectSettings, dot_line, recommended, split_dot_columns, tighten_to_ink
+from mofu.core.furi_model import COMMIT_NEEDED_GB as FURIGANA_NEEDS_GB
+from mofu.core.furi_model import FuriganaModel
+from mofu.core.hardware import ModelThread, free_commit_gb, main_graphics_card
 from mofu.core.images import load_rgb_image
+from mofu.core.messages import Bilingual
+from mofu.core.reading_checks import _MARKS, agreed, effect_choice, gibberish, looped, weak_effect
 
 DOTS = re.compile(r"[.…‥・]{2,}")
-DETECT_IOU = 0.7
-TEXT_CLASS = 0                 # class 1 is sound effects, which are left out
 DEBUG_FLOOR = 0.01             # the debug view also shows what the model hardly believes in
 BLOCKER_CONF = 0.05            # even a doubtful box stops its neighbours' crops from growing into it
 NESTED_SHARE = 0.8             # a box lying this much inside a larger one is the same text again
-WEAK_SHARE = 0.5               # an outer box this much less certain than the inner one is the stray
 WIDE_VIEW = 640                # page size of the second look for big sound effects
 WIDE_EFFECT = 1.5              # a sound effect this much wider than tall is read without a margin
 SAME_EFFECT = 0.5              # two sound-effect boxes sharing this much of the smaller are one effect
-CLIPPED = 0.2                  # sharing this much with a surer one ...
-WEAK_CLIP = 0.6                # ... while this much less certain: a stray
-LONE_EFFECT_CONF = 0.55        # a sound effect read as one letter needs the detector to be this sure
-LUMP_CONF = 0.55               # a text box less sure than this ...
-LUMP_PARTS = 3                 # ... over this many separate boxes of the second detector is several blocks
 DETECTOR_FILE = "manga-text.onnx"   # exported from the detector's best.pt; accepts any size
-STRIDE = 32                    # the detector wants both sides in steps of this
 OCR_FOLDER = "hayai-onnx"
 READER_PRECISION = "int8"      # what the model's author ships for processors
 REGION_MIN_SIDE = 320          # a marked area is shown to the detector no smaller than this
@@ -59,89 +61,23 @@ FURIGANA_IDLE_SECONDS = 180    # without reading for this long, the furigana mod
 COMMIT_NEEDED_GB = 2.0         # measured: 1.1 GB while reading, a short rise to 1.8 while loading
 CARD_NEEDS_GB = 1.0            # measured: what the detectors take on top of that when on a graphics card
 MAX_NEW_TOKENS = 128
-WORKER_STACK_BYTES = 32 * 1024 * 1024
 
 
-class MissingModelError(RuntimeError):
+class MissingModelError(Bilingual):
     """The model files are not where the app expects them."""
 
 
-class NotEnoughMemoryError(RuntimeError):
+class NotEnoughMemoryError(Bilingual):
     """Loading now would leave Windows unable to give memory to anything else."""
-
-
-LOOP_SINGLE = 16      # one character this many times in a row: a laugh or a rumble stops well short of it
-LOOP_UNIT = 7         # a unit of two to four different characters this many times in a row
-_NOT_A_LOOP = set(".…‥・ー-~〜!?！？。、 ")
-
-
-def looped(text: str) -> bool:
-    """Whether a reading is the decoder stuck in a loop (版版版…, グイグイグイ…, 後の後の後の…), which writing
-    never does: laughs and rumbles of eight or ten letters are real, these run to dozens or hundreds."""
-    compact = text.replace(" ", "")
-    for size, times in ((1, LOOP_SINGLE), (2, LOOP_UNIT), (3, LOOP_UNIT), (4, LOOP_UNIT)):
-        for match in re.finditer(r"(.{%d})\1{%d,}" % (size, times - 1), compact, re.S):
-            unit = match.group(1)
-            if not set(unit) <= _NOT_A_LOOP and (size == 1 or len(set(unit)) > 1):    # ゴゴ x6 is the single-character case
-                return True
-    return False
-
-
-_MARKS = re.compile(r"[\s.…‥・]")
-
-
-def effect_choice(mine: str, theirs: str) -> str:
-    """Which of two readings of one sound effect to keep. mine is the reader's, theirs the manga VLM's. On 137
-    effects the two agreed on 61% and differed on the rest: the VLM was right on large, bold, stylised effects less
-    often than the reader (it takes the art behind them for letters: ド34, ドスン) and more often on small or odd
-    ones. So the reader stays unless it is plainly weak: nothing or one stray mark, Latin letters only where the VLM
-    sees Japanese, or the same letters with one or two cut off at the end."""
-    m, t = _MARKS.sub("", mine), _MARKS.sub("", theirs)
-    if not t or looped(theirs) or gibberish(theirs):
-        return "" if not t and len(m) <= 1 else mine              # the VLM sees no text and the reader a lone mark
-    if not m:
-        return theirs
-    if m == t:
-        return mine
-    japanese = re.compile(r"[぀-ヿ一-鿿]")
-    if len(m) <= 1 or (m.isascii() and not japanese.search(m) and japanese.search(t)):
-        return theirs
-    if t.startswith(m) and len(t) - len(m) <= 2:
-        return theirs
-    return mine
-
-
-def gibberish(text: str) -> bool:
-    """A long run of Latin letters with hardly a space in it: what the reader invents when it cannot read small
-    print (real English has gaps between its words)."""
-    if len(text) < 30:
-        return False
-    latin = sum(c.isascii() and c.isalpha() for c in text)
-    return latin >= 0.75 * len(text) and text.count(" ") < 0.08 * len(text)
-
-
-def free_commit_gb() -> float | None:
-    """How much more memory Windows can still promise to programs (RAM plus page files)."""
-    if sys.platform != "win32":
-        return None
-
-    class Status(ctypes.Structure):
-        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
-            (name, ctypes.c_ulonglong) for name in
-            ("total_phys", "free_phys", "total_page", "free_page", "total_virtual", "free_virtual", "extended")]
-
-    status = Status()
-    status.length = ctypes.sizeof(status)
-    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-        return None
-    return status.free_page / 2**30
 
 
 def check_memory() -> None:
     free = free_commit_gb()
     if free is not None and free < COMMIT_NEEDED_GB:
-        raise NotEnoughMemoryError(                    # rounded down, so it never reads "2.5 of 2.5"
-            f"Máy chỉ còn {int(free * 10) / 10:.1f} GB bộ nhớ ảo, cần khoảng {COMMIT_NEEDED_GB:.1f} GB. Hãy đóng bớt chương trình.")
+        have, need = int(free * 10) / 10, COMMIT_NEEDED_GB  # rounded down, so it never reads "2.5 of 2.5"
+        raise NotEnoughMemoryError(
+            f"Máy chỉ còn {have:.1f} GB bộ nhớ ảo, cần khoảng {need:.1f} GB. Hãy đóng bớt chương trình.",
+            f"Only {have:.1f} GB of memory is free, about {need:.1f} GB is needed. Close some programs.")
 
 
 def models_dir() -> Path:
@@ -154,280 +90,7 @@ def models_dir() -> Path:
     return Path(__file__).resolve().parents[3] / "models"
 
 
-# ---------------------------------------------------------------- geometry (no models needed)
-def _area(box: tuple) -> float:
-    return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
-
-
-def drop_nested(found: list[tuple]) -> list[tuple]:
-    """From [(x1, y1, x2, y2, confidence)], one box per block. When one box lies inside another, the larger
-    stays (the smaller is part of the same text), unless the model hardly believes in the larger one: then it
-    is a stray box around good text and goes instead."""
-    boxes = sorted(found, key=_area, reverse=True)
-    gone: set[int] = set()
-    for i, big in enumerate(boxes):
-        for j in range(i + 1, len(boxes)):
-            small = boxes[j]
-            overlap = (max(big[0], small[0]), max(big[1], small[1]), min(big[2], small[2]), min(big[3], small[3]))
-            if i in gone or j in gone or _area(overlap) < NESTED_SHARE * _area(small):
-                continue
-            gone.add(i if big[4] < WEAK_SHARE * small[4] else j)
-    return [box[:4] for k, box in enumerate(boxes) if k not in gone]
-
-
-def merge_effects(found: list[tuple]) -> list[tuple]:
-    """From [(x1, y1, x2, y2, confidence)] of sound effects, one box per effect. A big drawn word often comes
-    as several boxes each holding part of it: boxes mostly over one another are joined. A much weaker box on
-    a sure one adds nothing, and must not stretch it into the next panel."""
-    kept: list[tuple] = []
-    for box in sorted(found, key=lambda b: -b[4]):
-        while True:
-            for other in kept:
-                shared = _area((max(box[0], other[0]), max(box[1], other[1]), min(box[2], other[2]), min(box[3], other[3])))
-                share = shared / max(1.0, min(_area(box), _area(other)))
-                if share >= SAME_EFFECT or (share >= CLIPPED and box[4] < WEAK_CLIP * other[4]):
-                    break
-            else:
-                kept.append(box)
-                break
-            if box[4] < WEAK_CLIP * other[4]:
-                break
-            kept.remove(other)                              # join, and see what the larger box now meets
-            box = (min(box[0], other[0]), min(box[1], other[1]), max(box[2], other[2]), max(box[3], other[3]),
-                   max(box[4], other[4]))
-    return [box[:4] for box in kept]
-
-
-def weak_effect(text: str, confidence: float) -> bool:
-    """A drawing mistaken for a sound effect: the detector hardly believes in it and the reader sees one letter."""
-    return confidence < LONE_EFFECT_CONF and sum(c.isalpha() for c in text) < 2
-
-
-def split_lumps(first: list[tuple], second: list[tuple], threshold: float) -> list[tuple]:
-    """first without the doubtful text boxes that swallow several blocks (a column of comments on a screen),
-    where the second detector sees those blocks one by one. Boxes are (x1, y1, x2, y2, confidence, class)."""
-    def shared(a: tuple, b: tuple) -> float:
-        return _area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
-
-    def lump(box: tuple) -> bool:
-        if box[5] != TEXT_CLASS or not threshold < box[4] < LUMP_CONF:
-            return False
-        parts: list[tuple] = []
-        for other in sorted(second, key=_area):
-            if shared(box, other) >= 0.6 * _area(other) and all(shared(other, p) < 0.3 * _area(p) for p in parts):
-                parts.append(other)
-        return len(parts) >= LUMP_PARTS
-
-    return [box for box in first if not lump(box)]
-
-
-def agreed(first: str, others: list[str]) -> str:
-    """The reading of a long sound effect, given two more looks at it. The reader miscounts a repeated letter
-    ("ドドドン" for two ド), so a majority decides how often it repeats; other differences are not trusted."""
-    for other in others:
-        if others.count(other) == len(others) and re.sub(r"(.)\1+", r"\1", other) == re.sub(r"(.)\1+", r"\1", first):
-            return other
-    return first
-
-
-def next_to(a: tuple, b: tuple) -> bool:
-    """Whether two effect boxes of like size stand side by side (or one over the other) close enough to be
-    letters of one word."""
-    size = [max(box[2] - box[0], box[3] - box[1]) for box in (a, b)]
-    if max(size) > 1.8 * min(size):
-        return False
-    for along in (0, 1):
-        across = 1 - along
-        shared = min(a[across + 2], b[across + 2]) - max(a[across], b[across])
-        apart = max(a[along], b[along]) - min(a[along + 2], b[along + 2])
-        if shared >= 0.5 * min(a[across + 2] - a[across], b[across + 2] - b[across]) and apart <= 1.2 * max(size):
-            return True
-    return False
-
-
-def label_candidates(found: list[tuple], threshold: float, sfx_threshold: float | None = None) -> list[dict]:
-    """What the app does with each [(x1, y1, x2, y2, confidence, class)]: "keep", "filtered" (nested),
-    "below" the confidence threshold, or "sfx"."""
-    passing = [box[:5] for box in found if box[5] == TEXT_CLASS and box[4] > threshold]
-    kept = set(drop_nested(passing))
-    items = []
-    for box in found:
-        if box[5] != TEXT_CLASS:
-            bar = threshold if sfx_threshold is None else sfx_threshold
-            items.append({"box": box[:4], "conf": box[4], "state": "keep" if box[4] > bar else "below", "sfx": True})
-            continue
-        elif box[4] <= threshold:
-            state = "below"
-        else:
-            state = "keep" if box[:4] in kept else "filtered"
-        items.append({"box": box[:4], "conf": box[4], "state": state})
-    return items
-
-
-def reading_order(boxes: list[tuple], panels: list[tuple]) -> list[tuple]:
-    """Manga order: panels as the page is cut (top to bottom, right to left), then inside a panel top to
-    bottom, except that a block standing wholly to the right of the one before it is read first."""
-    if not boxes:
-        return []
-    if not panels:
-        panels = [(0, 0, 10**9, 10**9)]
-    sides = sorted(min(b[2] - b[0], b[3] - b[1]) for b in boxes)
-    ch = max(8.0, sides[len(sides) // 2] / 3)          # rough character size
-    order = sorted(boxes, key=lambda b: (layout.panel_index(panels, b), b[1], -b[0]))
-
-    def comes_first(a: tuple, b: tuple) -> bool:
-        index = layout.panel_index(panels, a)
-        if index != layout.panel_index(panels, b):
-            return False
-        panel = panels[index]
-        lower = b[1] - a[3]                            # how far b starts below the end of a
-        return b[0] >= a[2] - 0.2 * ch and lower < min(9.5 * ch, 0.45 * (panel[3] - panel[1]))
-
-    for _ in range(len(order)):
-        swapped = False
-        for k in range(len(order) - 1):
-            if comes_first(order[k], order[k + 1]):
-                order[k], order[k + 1] = order[k + 1], order[k]
-                swapped = True
-        if not swapped:
-            break
-    return order
-
-
-def contact_padded(box: tuple, others: list[tuple], width: int, height: int,
-                   cap_share: float) -> tuple[int, int, int, int]:
-    """The crop to hand the reader: each side grows by cap_share of the box's short side, but no further
-    than halfway to a neighbouring box. others may include this box's own candidate; a box lying mostly
-    inside the other is the same text again and does not block."""
-    cap = min(box[2] - box[0], box[3] - box[1]) * cap_share
-    grow = [cap, cap, cap, cap]                                    # left, top, right, bottom
-    for other in others:
-        shared = (max(box[0], other[0]), max(box[1], other[1]), min(box[2], other[2]), min(box[3], other[3]))
-        if _area(shared) >= NESTED_SHARE * min(_area(box), _area(other)):
-            continue
-        gaps = [max(other[a] - box[a + 2], box[a] - other[a + 2]) for a in (0, 1)]   # negative: overlapping
-        axis = 0 if gaps[0] >= gaps[1] else 1                      # the axis that keeps the two apart
-        after = other[axis] + other[axis + 2] > box[axis] + box[axis + 2]
-        side = axis + (2 if after else 0)
-        grow[side] = min(grow[side], max(0.0, gaps[axis]) / 2)
-    return (max(0, int(box[0] - grow[0])), max(0, int(box[1] - grow[1])),
-            min(width, int(box[2] + grow[2])), min(height, int(box[3] + grow[3])))
-
-
-def to_box_2d(box: tuple, width: int, height: int) -> list[int]:
-    """[ymin, xmin, ymax, xmax] on a 0..1000 scale, the form the editor draws."""
-    return [round(box[1] / height * 1000), round(box[0] / width * 1000),
-            round(box[3] / height * 1000), round(box[2] / width * 1000)]
-
-
 # ---------------------------------------------------------------- the models
-class _ModelThread:
-    """The one thread that touches the models: they are loaded and run in the same place every time."""
-
-    def __init__(self) -> None:
-        self._jobs: queue.Queue = queue.Queue()
-        self._thread: threading.Thread | None = None
-        self._start = threading.Lock()
-
-    def run(self, job: Callable[[], Any]) -> Any:
-        """Run job on the model thread and hand back its result (or its exception) to the caller."""
-        with self._start:
-            if self._thread is None:
-                previous = threading.stack_size()
-                threading.stack_size(WORKER_STACK_BYTES)  # kernel compilers recurse deeply
-                try:
-                    self._thread = threading.Thread(target=self._loop, name="obyg-models", daemon=True)
-                    self._thread.start()
-                finally:
-                    threading.stack_size(previous)
-        if threading.current_thread() is self._thread:
-            return job()
-        done: Future = Future()
-        self._jobs.put((job, done))
-        return done.result()
-
-    def _loop(self) -> None:
-        while True:
-            job, done = self._jobs.get()
-            try:
-                done.set_result(job())
-            except BaseException as exc:  # the caller decides what to do with it
-                done.set_exception(exc)
-
-
-def main_graphics_card(built_in: bool = False) -> tuple[int, str]:
-    """(DirectML device number, name) of the card with the most memory of its own, or (-1, "") when there
-    is none. On laptops device 0 is often the processor's built-in graphics, not the NVIDIA card. A card
-    needs a gigabyte of its own to count, unless built_in: then the processor's graphics will do."""
-    if sys.platform != "win32":
-        return -1, ""
-
-    class Description(ctypes.Structure):
-        _fields_ = [("name", ctypes.c_wchar * 128), ("ids", ctypes.c_uint * 4), ("video", ctypes.c_size_t),
-                    ("system", ctypes.c_size_t), ("shared", ctypes.c_size_t), ("luid", ctypes.c_byte * 8),
-                    ("flags", ctypes.c_uint)]
-
-    def call(obj, slot, *types_and_args):
-        table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
-        types, args = types_and_args[::2], types_and_args[1::2]
-        return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *types)(table[slot])(obj, *args)
-
-    try:
-        factory = ctypes.c_void_p()
-        iid = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID("770aae78-f26f-4dba-a829-253c83d1b387").bytes_le)
-        if ctypes.windll.dxgi.CreateDXGIFactory1(ctypes.byref(iid), ctypes.byref(factory)) != 0:
-            return -1, ""
-        best, index = (-1, "", -1 if built_in else 1 << 30), 0
-        while True:
-            adapter = ctypes.c_void_p()
-            if call(factory, 12, ctypes.c_uint, index, ctypes.c_void_p, ctypes.byref(adapter)) != 0:  # EnumAdapters1
-                break
-            info = Description()
-            call(adapter, 10, ctypes.c_void_p, ctypes.byref(info))                                   # GetDesc1
-            if not info.flags & 2 and info.video > best[2]:                                         # not software
-                best = (index, info.name, info.video)
-            index += 1
-        return best[0], best[1]
-    except (OSError, ValueError, AttributeError):
-        return -1, ""
-
-
-def letterbox(pixels: np.ndarray, side: int) -> tuple[np.ndarray, float, tuple[int, int]]:
-    """(canvas, scale, (left, top)): the page's long side becomes side, and grey fills up to the next step of
-    STRIDE only, the way the detector was run when its settings were measured."""
-    height, width = pixels.shape[:2]
-    scale = side / max(width, height)
-    new_w, new_h = round(width * scale), round(height * scale)
-    full_w, full_h = (-(-length // STRIDE) * STRIDE for length in (new_w, new_h))
-    left, top = (full_w - new_w) // 2, (full_h - new_h) // 2
-    canvas = np.full((full_h, full_w, 3), 114, dtype=np.uint8)
-    canvas[top:top + new_h, left:left + new_w] = cv2.resize(pixels, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
-    return canvas, scale, (left, top)
-
-
-def decode_detections(output: np.ndarray, scale: float, pad: tuple[int, int], size: tuple[int, int],
-                      floor: float, iou: float = DETECT_IOU) -> list[tuple]:
-    """[(x1, y1, x2, y2, confidence, class)] in image pixels from the raw output [1, 4 + classes, candidates].
-    Overlapping candidates are suppressed within each class."""
-    rows = output[0].T
-    scores = rows[:, 4:]
-    best = scores.argmax(axis=1)
-    boxes = []
-    for cls in range(scores.shape[1]):
-        keep = (best == cls) & (scores[:, cls] > floor)
-        if not keep.any():
-            continue
-        cx, cy, w, h = rows[keep, :4].T
-        confidence = scores[keep, cls]
-        corners = np.stack([cx - w / 2, cy - h / 2, w, h], axis=1)
-        chosen = cv2.dnn.NMSBoxes(corners.tolist(), confidence.tolist(), floor, iou)
-        for i in np.asarray(chosen).reshape(-1):
-            x, y, bw, bh = corners[i]
-            box = ((x - pad[0]) / scale, (y - pad[1]) / scale, (x + bw - pad[0]) / scale, (y + bh - pad[1]) / scale)
-            boxes.append((max(0.0, float(box[0])), max(0.0, float(box[1])),
-                          min(float(size[0]), float(box[2])), min(float(size[1]), float(box[3])),
-                          float(confidence[i]), cls))
-    return boxes
 
 
 class LocalOcr:
@@ -450,7 +113,7 @@ class LocalOcr:
         self._pool: ThreadPoolExecutor | None = None
         self._strip_pool: ThreadPoolExecutor | None = None
         self.settings: DetectSettings = recommended(DetectSettings.detector)
-        self._thread = _ModelThread()
+        self._thread = ModelThread()
 
     @property
     def ready(self) -> bool:
@@ -499,12 +162,15 @@ class LocalOcr:
             return
         missing = self._furi.missing()
         if missing:
-            raise MissingModelError(f"Thiếu file model: {missing}")
+            raise MissingModelError(f"Thiếu file model: {missing}", f"Model file missing: {missing}")
         free = free_commit_gb()
         if free is not None and free < FURIGANA_NEEDS_GB:
+            have = int(free * 10) / 10
             raise NotEnoughMemoryError(
-                f"Máy chỉ còn {int(free * 10) / 10:.1f} GB bộ nhớ ảo, model furigana cần khoảng "
-                f"{FURIGANA_NEEDS_GB:.1f} GB. Hãy đóng bớt chương trình, hoặc tắt đọc furigana trong Cài đặt.")
+                f"Máy chỉ còn {have:.1f} GB bộ nhớ ảo, model furigana cần khoảng {FURIGANA_NEEDS_GB:.1f} GB. "
+                "Hãy đóng bớt chương trình, hoặc tắt đọc furigana trong Cài đặt.",
+                f"Only {have:.1f} GB of memory is free, the furigana model needs about {FURIGANA_NEEDS_GB:.1f} GB. "
+                "Close some programs, or turn furigana reading off in Settings.")
         self._furi.start(main_graphics_card()[1])
         self._furigana_used()
 
@@ -546,7 +212,7 @@ class LocalOcr:
         reader_folder = self.folder / OCR_FOLDER
         for needed in (detector_file, reader_folder / f"hayai_prefill_{READER_PRECISION}.onnx"):
             if not needed.is_file():
-                raise MissingModelError(f"Thiếu file model: {needed}")
+                raise MissingModelError(f"Thiếu file model: {needed}", f"Model file missing: {needed}")
 
         import onnxruntime as ort
 
@@ -715,8 +381,8 @@ class LocalOcr:
         first = split_lumps(first, second, used.conf)
         taken = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
         for box in second:
-            if all(_area((max(box[0], t[0]), max(box[1], t[1]), min(box[2], t[2]), min(box[3], t[3])))
-                   < 0.3 * min(_area(box), _area(t)) for t in taken):
+            if all(area((max(box[0], t[0]), max(box[1], t[1]), min(box[2], t[2]), min(box[3], t[3])))
+                   < 0.3 * min(area(box), area(t)) for t in taken):
                 # its own threshold has been applied; make sure the first detector's does not drop it again
                 first.append((*box[:4], max(box[4], used.conf + 0.001), box[5]))
         return first
@@ -728,7 +394,7 @@ class LocalOcr:
             klass, relative = ONNX_DETECTORS[name]
             path = self.folder / relative
             if not path.is_file():
-                raise MissingModelError(f"Thiếu file model: {path}")
+                raise MissingModelError(f"Thiếu file model: {path}", f"Model file missing: {path}")
             detector = self._extra[name] = klass(self._onnx_session(path)[0])
         iou = used.iou if used.detector == name else 0.6
         size = used.imgsz if used.detector == name else 640
@@ -777,18 +443,18 @@ class LocalOcr:
         # An effect already read as text is not listed twice: one that speech covers half of. A word drawn
         # large may well have a speech block inside its box and is still an effect.
         effects = [tuple(int(v) for v in e) for e in effects
-                   if sum(_area((max(e[0], b[0]), max(e[1], b[1]), min(e[2], b[2]), min(e[3], b[3])))
-                          for b in boxes) < 0.5 * _area(e)]
-        sure = {box: max((r[4] for r in raw if _area((max(r[0], box[0]), max(r[1], box[1]), min(r[2], box[2]),
-                                                      min(r[3], box[3]))) >= SAME_EFFECT * min(_area(r), _area(box))),
+                   if sum(area((max(e[0], b[0]), max(e[1], b[1]), min(e[2], b[2]), min(e[3], b[3])))
+                          for b in boxes) < 0.5 * area(e)]
+        sure = {box: max((r[4] for r in raw if area((max(r[0], box[0]), max(r[1], box[1]), min(r[2], box[2]),
+                                                      min(r[3], box[3]))) >= SAME_EFFECT * min(area(r), area(box))),
                          default=1.0) for box in effects}
         for box in reading_order(effects, panels):
             # A word drawn across the page is read from its own box: the margin that helps speech brings in so
             # much art around big lettering that the reader gives up after the first letter.
             wide = box[2] - box[0] >= WIDE_EFFECT * (box[3] - box[1])
             crop = box if wide else contact_padded(box, blockers + effects, *image.size, used.pad_cap)
-            shown, inside = image, [b for b in boxes if _area((max(box[0], b[0]), max(box[1], b[1]),
-                                    min(box[2], b[2]), min(box[3], b[3]))) >= NESTED_SHARE * _area(b)]
+            shown, inside = image, [b for b in boxes if area((max(box[0], b[0]), max(box[1], b[1]),
+                                    min(box[2], b[2]), min(box[3], b[3]))) >= NESTED_SHARE * area(b)]
             if inside:                                  # blank out the speech, or the reader reads that
                 shown = image.copy()
                 for b in inside:
@@ -912,8 +578,8 @@ class LocalOcr:
         for i, (_, box, _) in enumerate(found):
             best_conf = max(
                 (c[4] for c in crop_cands
-                 if _area((max(c[0], box[0]), max(c[1], box[1]), min(c[2], box[2]), min(c[3], box[3])))
-                 >= 0.4 * min(_area(c), _area(box))),
+                 if area((max(c[0], box[0]), max(c[1], box[1]), min(c[2], box[2]), min(c[3], box[3])))
+                 >= 0.4 * min(area(c), area(box))),
                 default=0.0 if manual_fallback else None,
             )
             crop_confs[i] = round(float(best_conf), 2) if best_conf is not None else None
@@ -922,12 +588,12 @@ class LocalOcr:
         seen = self._candidates(page, used.sfx_conf, used) if self.sfx else []
         effects = [e for e in seen if e[5] != TEXT_CLASS]
         speech = [t for t in seen if t[5] == TEXT_CLASS and t[4] > used.conf]
-        for i, (text, box, sfx) in enumerate(found):
+        for i, (text, box, _) in enumerate(found):
             there = (box[0] + region[0], box[1] + region[1], box[2] + region[0], box[3] + region[1])
-            if any(_area((max(e[0], there[0]), max(e[1], there[1]), min(e[2], there[2]), min(e[3], there[3])))
-                   >= 0.5 * min(_area(e), _area(there)) for e in effects) and not any(
-                    _area((max(t[0], there[0]), max(t[1], there[1]), min(t[2], there[2]), min(t[3], there[3])))
-                    >= 0.5 * _area(there) for t in speech):
+            if any(area((max(e[0], there[0]), max(e[1], there[1]), min(e[2], there[2]), min(e[3], there[3])))
+                   >= 0.5 * min(area(e), area(there)) for e in effects) and not any(
+                    area((max(t[0], there[0]), max(t[1], there[1]), min(t[2], there[2]), min(t[3], there[3])))
+                    >= 0.5 * area(there) for t in speech):
                 found[i] = (text, box, True)
         left, top = region[0], region[1]
         return [

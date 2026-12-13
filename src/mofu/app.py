@@ -20,6 +20,7 @@ from mofu.core.detectors import DetectSettings
 from mofu.core.images import EXTENSIONS, MAX_PAGES, data_url, find_pages, load_rgb_image
 from mofu.core.library import PROJECT_SUFFIX, Chapter, Library, carry_notes, page_hash, project_pages, write_atomic
 from mofu.core.local_ocr import LocalOcr
+from mofu.core.messages import in_language
 
 WEB = Path(__file__).resolve().parent / "web"
 ICON = WEB / "mofu.ico"
@@ -68,6 +69,7 @@ class Api:
         self._written: set[Path] = set()                 # export files this run may overwrite without asking
         self._lock = threading.Lock()
         self._model = {"state": "idle", "detail": ""}
+        self._model_error: Exception | None = None
         self._batch: threading.Thread | None = None
         self._go = threading.Event()
         self._stop = threading.Event()
@@ -95,6 +97,13 @@ class Api:
         self._library.set(name, value)
         if name in ("furigana_read", "sfx_read", "detect"):
             self._apply(self._library.settings())
+        if name == "lang" and self._model_error is not None:        # reword the message already on show
+            self._model = {"state": "error", "detail": self._say(self._model_error)}
+            self._send("model", self._model)
+
+    def _say(self, exc: Exception) -> str:
+        """An error's words in the page's language."""
+        return in_language(exc, self._library.settings()["lang"])
 
     def detect_settings(self, detector: str = "") -> dict:
         """The values in use, or the recommended ones of another detector."""
@@ -107,7 +116,7 @@ class Api:
             width, height = load_rgb_image(path).size
             found = self._engine.inspect(path)
         except Exception as exc:
-            return {"error": str(exc)}
+            return {"error": self._say(exc)}
         return {"boxes": [{"box": [i["box"][1] * 1000 / height, i["box"][0] * 1000 / width,
                                    i["box"][3] * 1000 / height, i["box"][2] * 1000 / width],
                            "conf": i["conf"], "state": i["state"], "sfx": i.get("sfx", False)} for i in found]}
@@ -142,11 +151,13 @@ class Api:
     def load_models(self) -> dict:
         """Load the models, telling the page how it goes."""
         self._model = {"state": "loading", "detail": ""}
+        self._model_error = None
         self._send("model", self._model)
         try:
             self._model = {"state": "ready", "detail": self._engine.load()}
         except Exception as exc:
-            self._model = {"state": "error", "detail": str(exc)}
+            self._model_error = exc
+            self._model = {"state": "error", "detail": self._say(exc)}
         self._send("model", self._model)
         return self._model
 
@@ -293,7 +304,7 @@ class Api:
         try:
             items = self._engine.read_page(chapter.files[index])
         except Exception as exc:
-            return {"error": str(exc)}
+            return {"error": self._say(exc)}
         return {"lines": self._keep(chapter, index, _lines(items))}
 
     def read_region(self, index: int, region: list[float]) -> dict:
@@ -305,7 +316,7 @@ class Api:
                       int(region[2] * width), int(region[3] * height))
             items = self._engine.read_region(chapter.files[index], pixels)
         except Exception as exc:
-            return {"error": str(exc)}
+            return {"error": self._say(exc)}
         return {"lines": _lines(items)}
 
     def ask_ai(self, index: int, box: list[float]) -> dict:
@@ -322,7 +333,7 @@ class Api:
                                min(width, int(box[3] * width / 1000 + pad)), min(height, int(box[2] * height / 1000 + pad))))
             return {"text": ask_ai.read_crop(crop)}
         except Exception as exc:
-            return {"error": str(exc)}
+            return {"error": self._say(exc)}
 
     # ---------------------------------------------------------------- the whole chapter
     def start_batch(self, redo: bool = False) -> int:
@@ -350,7 +361,7 @@ class Api:
                 items = self._engine.read_page(chapter.files[index])
             except Exception as exc:
                 failed.append(index)
-                self._send("failed", {"index": index, "error": str(exc)})
+                self._send("failed", {"index": index, "error": self._say(exc)})
                 if len(failed) >= 3 and len(failed) == done + 1:      # nothing works: stop trying
                     break
                 continue
@@ -380,7 +391,7 @@ class Api:
         try:
             self._release = update.check(__version__)
         except (OSError, ValueError) as exc:
-            return {"error": str(exc)}
+            return {"error": self._say(exc)}
         release = self._release or {}
         return {"version": release.get("version", ""), "size": release.get("size", 0),
                 "package": bool(release.get("package")) and self._can_install()}
@@ -410,7 +421,7 @@ class Api:
             self.stop_batch()
             update.install(package, Path(sys.executable).resolve().parent)
         except (OSError, ValueError) as exc:
-            return {"error": str(exc)}
+            return {"error": self._say(exc)}
         finally:
             self._updating.release()
         self._quit()
@@ -434,7 +445,7 @@ class Api:
             with self._lock:
                 chapter.save_project(target)
         except (OSError, ValueError) as exc:
-            return {"error": str(exc)}
+            return {"error": self._say(exc)}
         return {"saved": str(target)}
 
     def save_text(self, furigana: bool, overwrite: bool = False, save_as: bool = False) -> dict:
@@ -452,7 +463,7 @@ class Api:
             settings = self._library.settings()
             write_atomic(target, chapter.export_text(furigana, settings["sfx_export"], settings["note_export"]))
         except OSError as exc:
-            return {"error": str(exc)}
+            return {"error": self._say(exc)}
         self._written.add(target)
         return {"saved": str(target)}
 

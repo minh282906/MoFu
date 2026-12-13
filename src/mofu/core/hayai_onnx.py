@@ -134,7 +134,7 @@ class HayaiOnnx:
     def read(self, image: Image.Image, max_new_tokens: int = 128) -> str:
         return self._run_batch([image], "auto", max_new_tokens)[0]
 
-    @lru_cache(maxsize=512)
+    @lru_cache(maxsize=512)  # noqa: B019 - the reader lives as long as the app, so nothing piles up
     def _pos_embed(self, nh: int, nw: int) -> np.ndarray:
         def _aa_1d(out_sz: int, in_sz: int) -> np.ndarray:
             scale = float(in_sz) / float(out_sz)

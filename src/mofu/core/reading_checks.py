@@ -1,0 +1,75 @@
+"""Judging what a model read: stuck in a loop, made up, or which of two readings to keep."""
+
+from __future__ import annotations
+
+import re
+
+LONE_EFFECT_CONF = 0.55        # a sound effect read as one letter needs the detector to be this sure
+
+
+LOOP_SINGLE = 16      # one character this many times in a row: a laugh or a rumble stops well short of it
+
+
+LOOP_UNIT = 7         # a unit of two to four different characters this many times in a row
+
+
+_NOT_A_LOOP = set(".…‥・ー-~〜!?！？。、 ")
+
+
+def looped(text: str) -> bool:
+    """Whether a reading is the decoder stuck in a loop (版版版…, グイグイグイ…, 後の後の後の…), which writing
+    never does: laughs and rumbles of eight or ten letters are real, these run to dozens or hundreds."""
+    compact = text.replace(" ", "")
+    for size, times in ((1, LOOP_SINGLE), (2, LOOP_UNIT), (3, LOOP_UNIT), (4, LOOP_UNIT)):
+        for match in re.finditer(r"(.{%d})\1{%d,}" % (size, times - 1), compact, re.S):
+            unit = match.group(1)
+            if not set(unit) <= _NOT_A_LOOP and (size == 1 or len(set(unit)) > 1):    # ゴゴ x6 is the single-character case
+                return True
+    return False
+
+
+_MARKS = re.compile(r"[\s.…‥・]")
+
+
+def effect_choice(mine: str, theirs: str) -> str:
+    """Which of two readings of one sound effect to keep. mine is the reader's, theirs the manga VLM's. On 137
+    effects the two agreed on 61% and differed on the rest: the VLM was right on large, bold, stylised effects less
+    often than the reader (it takes the art behind them for letters: ド34, ドスン) and more often on small or odd
+    ones. So the reader stays unless it is plainly weak: nothing or one stray mark, Latin letters only where the VLM
+    sees Japanese, or the same letters with one or two cut off at the end."""
+    m, t = _MARKS.sub("", mine), _MARKS.sub("", theirs)
+    if not t or looped(theirs) or gibberish(theirs):
+        return "" if not t and len(m) <= 1 else mine              # the VLM sees no text and the reader a lone mark
+    if not m:
+        return theirs
+    if m == t:
+        return mine
+    japanese = re.compile(r"[぀-ヿ一-鿿]")
+    if len(m) <= 1 or (m.isascii() and not japanese.search(m) and japanese.search(t)):
+        return theirs
+    if t.startswith(m) and len(t) - len(m) <= 2:
+        return theirs
+    return mine
+
+
+def gibberish(text: str) -> bool:
+    """A long run of Latin letters with hardly a space in it: what the reader invents when it cannot read small
+    print (real English has gaps between its words)."""
+    if len(text) < 30:
+        return False
+    latin = sum(c.isascii() and c.isalpha() for c in text)
+    return latin >= 0.75 * len(text) and text.count(" ") < 0.08 * len(text)
+
+
+def weak_effect(text: str, confidence: float) -> bool:
+    """A drawing mistaken for a sound effect: the detector hardly believes in it and the reader sees one letter."""
+    return confidence < LONE_EFFECT_CONF and sum(c.isalpha() for c in text) < 2
+
+
+def agreed(first: str, others: list[str]) -> str:
+    """The reading of a long sound effect, given two more looks at it. The reader miscounts a repeated letter
+    ("ドドドン" for two ド), so a majority decides how often it repeats; other differences are not trusted."""
+    for other in others:
+        if others.count(other) == len(others) and re.sub(r"(.)\1+", r"\1", other) == re.sub(r"(.)\1+", r"\1", first):
+            return other
+    return first

@@ -34,3 +34,16 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src", "tests"]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]   # errors, unused code, import order, likely bugs
+# matters of taste, not bugs: long lines, assigned lambdas, zip() without strict=
+ignore = ["E501", "E731", "B905"]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.7",
+]

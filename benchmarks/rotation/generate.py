@@ -10,8 +10,8 @@ Each image is named  <font>_<word>_<kind>.png  and described in labels.json:
             a dot screentone, which is what real manga backgrounds look like)
   font, orientation ("vertical" / "horizontal")
 """
-import os
 import json
+import os
 import random
 import sys
 from pathlib import Path
@@ -44,7 +44,6 @@ def vertical(text: str, font) -> Image.Image:
     """The characters one under another, the long-vowel bar turned upright."""
     pad = 12
     canvas = Image.new("L", (SIZE + 2 * pad, SIZE * len(text) + 2 * pad), 255)
-    draw = ImageDraw.Draw(canvas)
     for i, ch in enumerate(text):
         tile = Image.new("L", (SIZE, SIZE), 255)
         ImageDraw.Draw(tile).text((SIZE / 2, SIZE / 2), ch, fill=0, font=font, anchor="mm")

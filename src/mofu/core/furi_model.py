@@ -10,9 +10,9 @@ import base64
 import ctypes
 import io
 import json
+import os
 import secrets
 import socket
-import os
 import subprocess
 import sys
 import time
@@ -21,6 +21,8 @@ import urllib.request
 from pathlib import Path
 
 from PIL import Image
+
+from mofu.core.messages import Bilingual
 
 FOLDER = "paddleocr-vl-manga"
 WEIGHTS = "PaddleOCR-VL-1.8-manga-ft-Q4_K_M.gguf"
@@ -116,7 +118,7 @@ class FuriganaModel:
             except (urllib.error.URLError, OSError):
                 time.sleep(0.5)
         self.close()
-        raise RuntimeError("Không khởi động được model furigana.")
+        raise Bilingual("Không khởi động được model furigana.", "The furigana model could not be started.")
 
     def ask(self, crop: Image.Image, prompt: str, max_tokens: int) -> str:
         """The model's answer to a prompt about a picture: "OCR:" reads the main text, "OCR2:" the small print."""

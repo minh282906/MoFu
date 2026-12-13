@@ -17,12 +17,13 @@ from PIL import Image
 
 from mofu.app import Api
 from mofu.core import ruby
+from mofu.core.boxes import merge_effects, split_lumps
 from mofu.core.detectors import tighten_to_ink
 from mofu.core.furi_model import pick_device
 from mofu.core.images import find_pages
-from mofu.core.library import carry_notes
-from mofu.core.library import Library
-from mofu.core.local_ocr import LocalOcr, NotEnoughMemoryError, agreed, check_memory, merge_effects, split_lumps, weak_effect
+from mofu.core.library import Library, carry_notes
+from mofu.core.local_ocr import LocalOcr, NotEnoughMemoryError, check_memory
+from mofu.core.reading_checks import agreed, weak_effect
 
 
 class _Engine:
@@ -126,7 +127,7 @@ class TestOpenInBrowser(unittest.TestCase):
 
 class TestLoops(unittest.TestCase):
     def test_a_decoder_stuck_in_a_loop_is_told_from_a_real_laugh_or_rumble(self) -> None:
-        from mofu.core.local_ocr import looped
+        from mofu.core.reading_checks import looped
         for real in ("うおおおおおおおおッ!!", "アッハハハハハハ!!", "ドキドキドキドキ", "ゴゴゴゴゴゴゴゴゴゴゴゴ", "......", "……………………………", "ーーーーーーーーーーーーーーーーーー"):
             self.assertFalse(looped(real), real)
         for junk in ("電子書籍版" + "版" * 18, "主人公の幼馴染が" + "グイ" * 20, "お" + "後の" * 12, "ド" * 200, "ルレアス" + "スル" * 7):
@@ -134,7 +135,7 @@ class TestLoops(unittest.TestCase):
 
 
     def test_long_latin_with_no_gaps_is_gibberish_but_real_english_is_not(self) -> None:
-        from mofu.core.local_ocr import gibberish
+        from mofu.core.reading_checks import gibberish
         self.assertTrue(gibberish("Innalegrichlinson entraneuftenezeptements-Twittenefteneftenalthoughoutefitteneaturalegrane"))
         self.assertTrue(gibberish('"Sekks"(SBC Champions Companyi Mittario"Mixtskaws","Hark"(Seath)"Southerns"Sourian"'))
         for real in ("Geopolitics boys A company which CountRies work as businessmen.", "GANGAN COMICS UP!", "アメリカtheUnitedStatesofAmerica",
@@ -144,7 +145,7 @@ class TestLoops(unittest.TestCase):
 
 class TestSecondOpinion(unittest.TestCase):
     def test_the_vlm_is_taken_only_where_the_reader_is_plainly_weak(self) -> None:
-        from mofu.core.local_ocr import effect_choice
+        from mofu.core.reading_checks import effect_choice
         # from 137 real effects: weak readings that the VLM fixes
         for mine, theirs, kept in (("ッ", "ハハハ", "ハハハ"), ("あ", "からめ", "からめ"), ("ビク", "ビクッ", "ビクッ"), ("ど", "どー", "どー"),
                                    ("RAPH", "緊急", "緊急"), ("HAM!!", "共コンロール", "共コンロール"), ("ッ", "", ""), ("", "ざわ", "ざわ")):
@@ -245,7 +246,7 @@ class TestSoundEffects(_Case):
         page = Image.new("RGB", (200, 100), "white")
         for together, expected in (("ドン", [("ドン", (10, 20, 150, 70))]),
                                    ("ガガ", [("ン", (100, 20, 150, 70)), ("ド", (10, 20, 60, 70))])):
-            ocr._read_text = lambda crop: together if crop.width > 100 else ("ド" if crop.getpixel((0, 0))[0] == 0 else "ン")
+            ocr._read_text = lambda crop, together=together: together if crop.width > 100 else ("ド" if crop.getpixel((0, 0))[0] == 0 else "ン")
             page.paste((0, 0, 0), (0, 0, 40, 100))                    # tells the left crop from the right one
             self.assertEqual([(t, b) for t, b, _ in ocr._read_blocks(page)], expected)
 
@@ -469,7 +470,7 @@ class TestMemory(unittest.TestCase):
         with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=2.1):
             check_memory()
         with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=1.97):
-            with self.assertRaisesRegex(NotEnoughMemoryError, "1\.9 GB.*2\.0 GB"):
+            with self.assertRaisesRegex(NotEnoughMemoryError, r"1\.9 GB.*2\.0 GB"):
                 check_memory()
 
 
@@ -522,9 +523,9 @@ class TestFurigana(unittest.TestCase):
         page = Image.fromarray(gray).convert("RGB")
         for junk, text in (("ー", "学校へ"), ("ーン", "学校へ"), ("カ", "学校へ"), ("がく", "?!へ")):
             if junk == "がく":
-                self.assertNotIn("?《", ruby.annotate(page, gray, (50, 56, 340, 154), "?!?", lambda crop: junk))
+                self.assertNotIn("?《", ruby.annotate(page, gray, (50, 56, 340, 154), "?!?", lambda crop, junk=junk: junk))
             else:
-                self.assertEqual(ruby.annotate(page, gray, (50, 56, 340, 154), text, lambda crop: junk), text)
+                self.assertEqual(ruby.annotate(page, gray, (50, 56, 340, 154), text, lambda crop, junk=junk: junk), text)
         self.assertEqual(ruby.annotate(page, gray, (50, 56, 340, 154), "学校へ", lambda crop: "・がく"), "｜学校《がく》へ")
 
     def test_a_reading_stays_inside_the_column_it_stands_beside(self) -> None:
@@ -548,7 +549,7 @@ class TestFurigana(unittest.TestCase):
         self.assertIsNone(ruby._stuck(gray, (70, 10, 100, 190), 30.0))
 
     def test_what_the_reader_makes_of_a_strip_is_cleaned(self) -> None:
-        self.assertEqual([ruby.clean(r) for r in ("れん・あい...", "\き", "LA'うちゅう", "!)")], ["れんあい", "き", "", ""])
+        self.assertEqual([ruby.clean(r) for r in ("れん・あい...", r"\き", "LA'うちゅう", "!)")], ["れんあい", "き", "", ""])
         for text, junk in (("気出す", "ドイイイ"), ("なやつ", "っ"), ("なって", "フー")):
             self.assertEqual(ruby.mark(text, [((1, 2), 0, junk)]), text)
         self.assertEqual(ruby.mark("筆で", [((0, 1), 0, "ぺん")]), "｜筆《ぺん》で")          # never rewritten
@@ -556,7 +557,7 @@ class TestFurigana(unittest.TestCase):
     def test_a_p_sound_is_changed_only_if_the_reader_itself_mostly_sees_the_other_mark(self) -> None:
         page = Image.new("RGB", (60, 120), "white")
         for later, expected in (("べん", "べん"), ("ぺん", "ぺん")):
-            seen = ruby._second_looks(page, (20, 20, 32, 80), False, "ぺん", lambda crop: later)
+            seen = ruby._second_looks(page, (20, 20, 32, 80), False, "ぺん", lambda crop, later=later: later)
             self.assertEqual(seen, expected)
 
     def test_a_blank_page_has_no_strips(self) -> None:
@@ -755,6 +756,20 @@ class TestMovedChapters(unittest.TestCase):
         other.save()
         third = self.open(moved, store="third")
         self.assertEqual(third.pages[0][0]["s"], "壱")
+
+
+class TestMessagesFollowTheLanguage(_Case):
+    def test_a_refusal_to_load_is_told_in_the_chosen_language(self) -> None:
+        def no_memory() -> None:
+            with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=1.0):
+                check_memory()
+
+        api = Api(Library(self.root / "data"), _Engine())
+        api._engine.load = no_memory
+        api.set_setting("lang", "en")
+        self.assertRegex(api.load_models()["detail"], r"^Only 1\.0 GB")
+        api.set_setting("lang", "vi")                                  # the message already shown changes too
+        self.assertRegex(api.boot()["model"]["detail"], r"^Máy chỉ còn 1\.0 GB")
 
 
 class TestSettingsSavedTogether(unittest.TestCase):

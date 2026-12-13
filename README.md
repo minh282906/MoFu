@@ -326,12 +326,15 @@ src/mofu/            MoFu
   app.py               pywebview window + the Api the web page calls
   core/
     local_ocr.py       the pipeline: detect → layout → read → furigana
+    boxes.py           which boxes are text, how they are cropped, reading order
+    reading_checks.py  rejecting looped or made-up readings
+    detector_io.py, hardware.py  detector input/output; memory and graphics card
     detectors.py       YOLO / ogkalu, box shrinking, dot-column splitting, SFX merging
     hayai_onnx.py      the text reader (ONNX)
     furi_model.py      the furigana model through llama-server
     ruby.py            global furigana alignment
     panels.py, markup.py, images.py, library.py
-  web/                 index.html, style.css, app.js, furigana.js, readings.js
+  web/                 index.html, style.css, *.js (app.js loads last), furigana.js, readings.js
 installer/           spec, packaging scripts, installer
 tools/               export_detector.py (YOLO .pt -> ONNX)
 benchmarks/rotation/ synthetic rotated/perspective text benchmark

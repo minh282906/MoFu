@@ -4,8 +4,9 @@ import unittest
 
 import numpy as np
 
+from mofu.core.boxes import contact_padded, drop_nested, label_candidates
+from mofu.core.detector_io import letterbox
 from mofu.core.detectors import DETECTOR_LABELS, DetectSettings, split_dot_columns, tighten_to_ink
-from mofu.core.local_ocr import contact_padded, drop_nested, label_candidates, letterbox
 
 HUGE = (1016, 13, 1445, 1297)
 TIGHT = (1106, 657, 1196, 837)

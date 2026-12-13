@@ -328,12 +328,15 @@ src/mofu/            MoFu
   app.py               cửa sổ pywebview + Api cho trang web
   core/
     local_ocr.py       đường ống: dò khung → bố cục → đọc chữ → furigana
+    boxes.py           khung nào là chữ, cách cắt, thứ tự đọc
+    reading_checks.py  loại chữ đọc bị lặp hoặc bịa
+    detector_io.py, hardware.py  đầu vào/ra bộ dò khung; bộ nhớ và card đồ hoạ
     detectors.py       YOLO / ogkalu, co khung, tách cột chấm, gộp SFX
     hayai_onnx.py      bộ đọc chữ (ONNX)
     furi_model.py      model furigana qua llama-server
     ruby.py            ghép furigana toàn cục
     panels.py, markup.py, images.py, library.py
-  web/                 index.html, style.css, app.js, furigana.js, readings.js
+  web/                 index.html, style.css, *.js (app.js loads last), furigana.js, readings.js
 installer/           spec, script đóng gói, trình cài đặt
 tools/               export_detector.py (YOLO .pt -> ONNX)
 benchmarks/rotation/ bộ đo chữ xoay/phối cảnh tổng hợp

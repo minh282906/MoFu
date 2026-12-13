@@ -1,0 +1,194 @@
+// Reading a page or marked areas, looking for a new version, saving.
+'use strict';
+// ------------------------------------------------------------ reading
+function startSingle(kind, title, stoppable = false){
+  endSingle();
+  singleRun = {kind, title, sec: 0, timer: 0, stoppable, stopped: false};
+  singleRun.timer = setInterval(() => {if (!singleRun) return; singleRun.sec++; paintSingle()}, 1000);
+  hideUnreadHint();
+  lock();
+  if (kind === 'page') restartScan();
+  paintSingle();
+}
+function updateSingle(title){
+  if (!singleRun) return;
+  singleRun.title = title;
+  paintSingle();
+}
+function endSingle(){
+  if (!singleRun) return;
+  clearInterval(singleRun.timer);
+  singleRun = null;
+  lock();
+  paintNotes();
+}
+function paintSingle(){
+  if (!singleRun) return;
+  const titleEl = $('#rSingleTitle'), subEl = $('#rSingleSub'), stopWrap = $('#rSingleStop');
+  if (titleEl) titleEl.textContent = singleRun.stopped ? t().stopping : singleRun.title;
+  if (subEl) subEl.textContent = clock(singleRun.sec);
+  if (stopWrap){
+    stopWrap.hidden = !singleRun.stoppable;
+    const btn = stopWrap.querySelector('button');
+    if (btn) btn.disabled = !!singleRun.stopped;
+  }
+}
+// whether two boxes [y1, x1, y2, x2] are the same piece of lettering
+const samePlace = (a, b) => {
+  const high = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), wide = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  const area = x => Math.max(1, (x[2] - x[0]) * (x[3] - x[1]));
+  return high > 0 && wide > 0 && high * wide >= 0.6 * area(a) && high * wide >= 0.5 * area(b);
+};
+let readingPicks = false;
+async function readPicks(){
+  if (!picks.length || readingPicks || quiet()) return;
+  const page = index, key = chapter, areas = picks.slice(), added = [];
+  let found = 0, stopped = false;
+  readingPicks = true; marking(false);
+  startSingle('picks', areas.length === 1 ? t().readingPickOne : t().readingPick(1, areas.length), true);
+  try {
+    for (const [k, area] of areas.entries()){
+      if (singleRun?.stopped){stopped = true; break}
+      updateSingle(areas.length === 1 ? t().readingPickOne : t().readingPick(k + 1, areas.length));
+      const result = await api.read_region(page, area);
+      if (key !== chapter || page !== index) return;
+      if (result.error){await tell(t().error, result.error); break}
+      // Lines already there are never touched. A wide area adds only what is missing; an area holding nothing
+      // new was drawn to have it read again, which is worth a line only where the reading now differs.
+      const have = [...lines, ...added].filter(l => l.box);
+      const fresh = result.lines.filter(n => !have.some(l => samePlace(n.box, l.box)));
+      added.push(...(fresh.length ? fresh : result.lines.filter(n => !have.some(l => l.s === n.s && samePlace(n.box, l.box)))));
+      found += result.lines.length;
+      if (singleRun?.stopped){stopped = true; break}
+    }
+  } finally {readingPicks = false; endSingle()}
+  if (key !== chapter || page !== index) return;
+  picks = [];
+  if (!added.length){paintPicks(); return toast(stopped ? t().stopped : found ? t().nothingNew : t().nothing)}
+  rearrange(() => {lines.push(...added); current = lines.indexOf(added[0])});     // at the end; effects stay last
+  if (stopped) toast(t().stopped);
+}
+async function reread(){
+  if (!chapter || quiet()) return;
+  await flush();
+  const page = index, key = chapter, before = JSON.stringify(lines);
+  startSingle('page', t().readingPage);
+  let result;
+  try {result = await api.read_page(page)} finally {endSingle()}
+  if (key !== chapter) return;
+  if (result.error) return tell(t().error, result.error);
+  chapter.counts[page] = result.lines.length;
+  if (page !== index) return;
+  undos.push(before); redos = []; lines = result.lines; unread = false; current = -1; paint(); paintDone();
+}
+// developer aid: one box, read online, to compare with the models here
+async function askAI(){
+  if (!prefs.dev || !chapter || quiet()) return;
+  const line = lines[current], page = index, key = chapter;
+  if (!line?.box) return toast(t().pickLine);
+  await flush();
+  startSingle('picks', t().readingAI);
+  let result;
+  try {result = await api.ask_ai(page, line.box)} finally {endSingle()}
+  if (result.error) return tell(t().error, result.error);
+  const at = lines.indexOf(line);
+  if (key !== chapter || page !== index || at < 0 || !result.text) return;
+  rearrange(() => {lines[at] = {...line, s: result.text}; current = at});
+}
+async function resetPage(){
+  if (!chapter) return;
+  await flush();                                        // the notes come back with the machine's lines
+  const page = index, original = await api.original(page);
+  if (page !== index) return;
+  if (!original) return toast(t().noOriginal);
+  rearrange(() => {lines = original; current = -1});
+}
+async function readChapter(){
+  if (!chapter || batch || singleRun || chapter.labels.length <= 1) return;
+  await flush();
+  batch = newBatch(index);
+  let redo = false, total = await api.start_batch(false);
+  if (!total){
+    if (await ask(t().allReadTitle, t().allRead, [[t().cancel, false], [t().again, true]])){redo = true; total = await api.start_batch(true)}
+  }
+  if (!total){batch = null; return}
+  batch.redo = redo;
+  $('#pfill').style.width = '0'; batch.total = total; startTimer(); lock();
+  $('#pause .i').textContent = '';
+}
+
+// ------------------------------------------------------------ new versions
+let appVersion = '';
+// newer: what was found; state: '' not looked yet, 'checking', 'same', or what went wrong
+const release = {newer: null, state: '', installing: false};
+async function lookForUpdate(asked){
+  if (release.state === 'checking') return;
+  release.state = 'checking'; paintVersion();
+  const found = await api.check_update();
+  release.state = found.error ? found.error : found.version ? '' : 'same';
+  if (!found.error) release.newer = found.version ? found : null;
+  paintVersion();
+  // at start, a new version shows itself once; "later" leaves only the dot beside the menu entry
+  if (!asked && release.newer && release.newer.version !== prefs.update_skipped && !$('dialog[open]')) openVersion();
+}
+
+function paintVersion(){
+  const w = t(), {newer, state} = release, failed = !['', 'same', 'checking'].includes(state), d = $('#about');
+  $('#ver small').textContent = appVersion; $('#ver i').hidden = !newer;
+  // the number in use, large; with a newer one, where it would go
+  const num = d.querySelector('.num');
+  if (newer){const old = document.createElement('span'); old.textContent = appVersion + ' → '; num.replaceChildren(old, newer.version)}
+  else num.textContent = appVersion;
+  d.querySelector('p').textContent = newer ? (newer.package ? w.keepNote : w.newPage) : state === 'checking' ? w.checking :
+    state === 'same' ? w.newest : failed ? `${w.checkFailed} ${state}` : w.unchecked;
+  $('#whatsNew').hidden = !newer?.package; if (newer) $('#whatsNew').textContent = w.whatsNew(newer.version);
+  $('#autoCheck').checked = !!prefs.update_check; $('#autoCheck').parentElement.title = w.autoCheckNote;
+  const button = (label, main, act) => {const b = document.createElement('button'); b.textContent = label;
+    if (main) b.className = 'main'; b.onclick = act; return b};
+  const go = button(newer ? (newer.package ? w.updateNow : w.openPage) : w.checkUpdate, true,
+    newer ? installUpdate : () => lookForUpdate(true));
+  go.disabled = state === 'checking' || release.installing;
+  d.querySelector('.actions').replaceChildren(button(newer ? w.later : w.ok, false, newer ? later : () => d.close()), go);
+}
+
+function openVersion(){paintVersion(); $('#about').showModal(); $('#about .main').focus()}
+function later(){
+  if (release.newer){prefs.update_skipped = release.newer.version; api.set_setting('update_skipped', release.newer.version)}
+  $('#about').close();
+}
+async function installUpdate(){
+  $('#about').close();
+  if (!release.newer.package) return api.open_release_page();
+  release.installing = true; progress(t().downloading(0));
+  const done = await api.install_update();
+  release.installing = false;
+  if (done.error) tell(t().error, done.error);
+}
+$('#ver').onclick = openVersion;
+$('#whatsNew').onclick = () => api.open_release_page();
+$('#about').oncancel = later;                                                  // Esc says "later" too
+$('#autoCheck').onchange = e => {prefs.update_check = e.target.checked; api.set_setting('update_check', prefs.update_check)};
+
+// ------------------------------------------------------------ saving
+async function save(saveAs){
+  if (!chapter) return;
+  document.activeElement?.blur(); await flush();
+  const furigana = await ask(t().saveTitle, t().saveBody,
+    [[t().cancel, null], [t().project, 'project'], [t().plain, false, !furiExport], [t().withFuri, true, furiExport]]);
+  if (furigana === null) return;
+  if (furigana === 'project'){
+    const kept = await api.save_project(saveAs === true);
+    if (kept.error) return tell(t().error, kept.error);
+    if (kept.saved) toast(t().saved(kept.saved));
+    return;
+  }
+  furiExport = furigana;
+  let result = await api.save_text(furigana, false, saveAs === true);
+  if (result.exists){
+    if (!await ask(t().existsTitle, t().exists(result.exists), [[t().cancel, false], [t().overwrite, true]])) return;
+    result = await api.save_text(furigana, true);
+  }
+  if (result.error) return tell(t().error, result.error);
+  if (result.saved) toast(t().saved(result.saved));
+}
+
