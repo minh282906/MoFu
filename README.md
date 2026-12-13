@@ -7,6 +7,8 @@ Read the text and the **furigana** of Japanese manga entirely on your own comput
 https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
 > **Status:** experimental release `0.1.4`, built in a few days and tested on a single machine (RTX 3070 Laptop). Not yet tried on other computers. See [Known limitations](#known-limitations) for what is still weak.
+>
+> **Help wanted:** a small local model that reads Japanese text together with its furigana. [Read why, and how to help](https://github.com/minh282906/MoFu/discussions/3).
 
 ## Contents
 
