@@ -60,6 +60,7 @@ REGION_MIN_SIDE = 320          # a marked area is shown to the detector no small
 FURIGANA_IDLE_SECONDS = 180    # without reading for this long, the furigana model gives its 2 GB back
 COMMIT_NEEDED_GB = 2.0         # measured: 1.1 GB while reading, a short rise to 1.8 while loading
 CARD_NEEDS_GB = 1.0            # measured: what the detectors take on top of that when on a graphics card
+READING_SPARE_GB = 0.9         # once loaded: what reading may still take of COMMIT_NEEDED_GB
 MAX_NEW_TOKENS = 128
 
 
@@ -100,6 +101,7 @@ class LocalOcr:
         self.folder = Path(folder) if folder else models_dir()
         self.use_gpu = use_gpu            # None: use a graphics card when there is memory enough
         self._on_card = False
+        self._why_cpu = ""                # why the detector is not on the card: "", "memory", "no_card", "failed"
         self.furigana = True              # also read the small kana beside the columns
         self.sfx = True                   # also read sound effects, listed apart
         self.device_name = ""
@@ -221,21 +223,59 @@ class LocalOcr:
         options = self._lean_options(ort)
         options.intra_op_num_threads = max(1, (os.cpu_count() or 4) // 2)  # leave the rest of the computer usable
         self._on_card = self._card_wanted()
-        self._detector, card_name = self._onnx_session(detector_file)
-        if card_name and not self._works(self._detector):       # an old driver may load and then fail
-            self._on_card = False
-            self._detector, card_name = self._onnx_session(detector_file)
+        self._why_cpu = "" if self._on_card or self.use_gpu is not None else "memory"
+        self._detector, card_name, why = self._open_detector()
+        self._why_cpu = why or self._why_cpu
         self._reader = HayaiOnnx(reader_folder, READER_PRECISION, ["CPUExecutionProvider"], options)
         self.device_name = card_name or "CPU"
         return self.device_name
 
-    def _card_wanted(self) -> bool:
+    def _open_detector(self) -> tuple[Any, str, str]:
+        """(the first detector, its card's name or "", what went wrong with the card it was meant for)."""
+        path = self.folder / "detector" / DETECTOR_FILE
+        session, name = self._onnx_session(path)
+        if name and not self._works(session):                   # an old driver may load and then fail
+            self._on_card = False
+            return self._onnx_session(path)[0], "", "failed"
+        if self._on_card and not name:
+            why = "no_card" if main_graphics_card(built_in=True)[0] < 0 else "failed"
+            self._on_card = False
+            return session, "", why
+        return session, name, ""
+
+    def _card_wanted(self, loaded: bool = False) -> bool:
         """Three times faster detection costs a gigabyte; taken only when it leaves room for everything else."""
         if self.use_gpu is not None:
             return self.use_gpu
         free = free_commit_gb()
-        needed = COMMIT_NEEDED_GB + CARD_NEEDS_GB + (FURIGANA_NEEDS_GB if self.furigana else 0)
+        needed = CARD_NEEDS_GB + (READING_SPARE_GB if loaded else COMMIT_NEEDED_GB)
+        if self.furigana and not self._furi.running:
+            needed += FURIGANA_NEEDS_GB
         return free is not None and free >= needed
+
+    def _retake_card(self) -> None:
+        """A detector left on the processor for lack of memory moves to the card once there is room, so that
+        closing other programs or turning furigana off does not take a restart. It never moves back."""
+        if self._why_cpu != "memory" or not self._card_wanted(loaded=True):
+            return
+        self._on_card = True
+        session, name, self._why_cpu = self._open_detector()
+        if name:
+            self._detector, self.device_name = session, name
+            self._extra.clear()                                 # loaded again, on the card, when next used
+
+    def devices(self) -> dict | None:
+        """What each part runs on, for the window to show. None until the models are in."""
+        if not self.ready:
+            return None
+        furigana = None
+        if self.furigana:
+            name = self._furi.device                            # "" until its server has started once
+            furigana = {"state": "idle" if not name else "cpu" if name == "CPU" else "gpu",
+                        "card": "" if name == "CPU" else name}
+        on_card = self.device_name != "CPU"
+        return {"detector": {"gpu": on_card, "card": self.device_name if on_card else "", "why": self._why_cpu},
+                "furigana": furigana}
 
     @staticmethod
     def _works(session: Any) -> bool:
@@ -352,6 +392,7 @@ class LocalOcr:
 
     def _inspect_now(self, path: Path) -> list[dict]:
         self._load_now()
+        self._retake_card()
         used = self.settings
         image = load_rgb_image(path)
         # the transformer detectors always propose hundreds of near-zero guesses: showing them hides the page
@@ -506,6 +547,7 @@ class LocalOcr:
 
     def _read_page_now(self, path: Path) -> list[dict]:
         self._load_now()
+        self._retake_card()
         image = load_rgb_image(path)
         return [
             {"id": number, "text": text, "box_2d": to_box_2d(box, *image.size), "sfx": sfx}
@@ -545,6 +587,7 @@ class LocalOcr:
 
     def _read_region_now(self, path: Path, region: tuple[int, int, int, int]) -> list[dict]:
         self._load_now()
+        self._retake_card()
         page = load_rgb_image(path)
         crop = page.crop(region)
         crop_gray = np.asarray(crop.convert("L"), dtype=np.uint8)

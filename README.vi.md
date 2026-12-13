@@ -168,7 +168,7 @@ Tổng model cần cho app khoảng **1,47 GB**: detector 36 MB, ogkalu 168 MB, 
 3. Khi còn cách đọc chưa có chỗ, mới tìm các dải chữ nhỏ cạnh cột và **đọc từng dải bằng hayai** để xác định vị trí. Cách đọc nào không có bằng chứng (từ điển không biết **và** trang không có chữ nhỏ ở đó) bị bỏ vì thường là model bịa.
 4. Furigana hiển thị theo từng chữ Hán khi tách được bằng bảng KANJIDIC2; chỉ đổi cách hiển thị, văn bản lưu vẫn theo từ.
 
-**Bộ nhớ và phần cứng.** App tự chọn card đồ hoạ hay CPU cho detector theo bộ nhớ ảo còn trống; kiểm tra thử (`probe`) trước khi dùng. Bộ đọc hayai luôn chạy CPU (nửa số luồng, để máy không bị giữ ở mức tối đa). Model furigana là tiến trình riêng, được gắn vào Job Object của Windows nên tự tắt khi app tắt (kể cả khi bị kill).
+**Bộ nhớ và phần cứng.** App tự chọn card đồ hoạ hay CPU cho detector theo bộ nhớ ảo còn trống; kiểm tra thử (`probe`) trước khi dùng. Bộ đọc hayai luôn chạy CPU (nửa số luồng, để máy không bị giữ ở mức tối đa). Model furigana là tiến trình riêng, được gắn vào Job Object của Windows nên tự tắt khi app tắt (kể cả khi bị kill). Góc dưới phải cửa sổ ghi từng phần đang chạy trên GPU hay CPU (rê chuột để xem tên card và lý do); nếu phải chạy CPU vì ít bộ nhớ, app tự chuyển dò khung sang card ở lần đọc sau khi đã đủ.
 
 **Chống rác.** Bộ giải mã đôi khi lặp vô hạn (`アアアアア…`, `ミミミミ…`) hoặc nhả chuỗi Latin dài vô nghĩa: các khối này bị phát hiện, đọc lại ở cỡ khác, vẫn hỏng thì bỏ.
 

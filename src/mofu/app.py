@@ -97,6 +97,7 @@ class Api:
         self._library.set(name, value)
         if name in ("furigana_read", "sfx_read", "detect"):
             self._apply(self._library.settings())
+            self._refresh_devices()
         if name == "lang" and self._model_error is not None:        # reword the message already on show
             self._model = {"state": "error", "detail": self._say(self._model_error)}
             self._send("model", self._model)
@@ -104,6 +105,20 @@ class Api:
     def _say(self, exc: Exception) -> str:
         """An error's words in the page's language."""
         return in_language(exc, self._library.settings()["lang"])
+
+    def _devices(self) -> dict | None:
+        ask = getattr(self._engine, "devices", None)
+        return ask() if ask else None
+
+    def _refresh_devices(self) -> None:
+        """Tell the page when a part has moved: reading can move the detector to the card, and starts the
+        furigana model."""
+        if self._model["state"] != "ready":
+            return
+        devices = self._devices()
+        if devices != self._model.get("devices"):
+            self._model = {**self._model, "devices": devices}
+            self._send("model", self._model)
 
     def detect_settings(self, detector: str = "") -> dict:
         """The values in use, or the recommended ones of another detector."""
@@ -154,7 +169,8 @@ class Api:
         self._model_error = None
         self._send("model", self._model)
         try:
-            self._model = {"state": "ready", "detail": self._engine.load()}
+            detail = self._engine.load()
+            self._model = {"state": "ready", "detail": detail, "devices": self._devices()}
         except Exception as exc:
             self._model_error = exc
             self._model = {"state": "error", "detail": self._say(exc)}
@@ -305,6 +321,8 @@ class Api:
             items = self._engine.read_page(chapter.files[index])
         except Exception as exc:
             return {"error": self._say(exc)}
+        finally:
+            self._refresh_devices()
         return {"lines": self._keep(chapter, index, _lines(items))}
 
     def read_region(self, index: int, region: list[float]) -> dict:
@@ -317,6 +335,8 @@ class Api:
             items = self._engine.read_region(chapter.files[index], pixels)
         except Exception as exc:
             return {"error": self._say(exc)}
+        finally:
+            self._refresh_devices()
         return {"lines": _lines(items)}
 
     def ask_ai(self, index: int, box: list[float]) -> dict:
@@ -365,6 +385,7 @@ class Api:
                 if len(failed) >= 3 and len(failed) == done + 1:      # nothing works: stop trying
                     break
                 continue
+            self._refresh_devices()
             lines = _lines(items)
             if self._stop.is_set() or chapter is not self._chapter:
                 break

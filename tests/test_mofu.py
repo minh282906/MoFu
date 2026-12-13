@@ -164,6 +164,59 @@ class TestSecondOpinion(unittest.TestCase):
         self.assertEqual(ocr._vlm_text(Image.new("RGB", (10, 10), "white")), "")
 
 
+class TestDevices(_Case):
+    """Which part runs where, and the detector moving to the card once memory allows."""
+
+    def engine_short_of_memory(self) -> LocalOcr:
+        ocr = LocalOcr()
+        ocr._reader, ocr._detector, ocr.device_name, ocr._why_cpu = object(), "cpu session", "CPU", "memory"
+        ocr._extra["ogkalu"] = object()
+        ocr.furigana = False
+        return ocr
+
+    def test_the_detector_moves_to_the_card_only_once_there_is_room(self) -> None:
+        ocr = self.engine_short_of_memory()
+        ocr._open_detector = lambda: ("card session", "RTX", "")
+        with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=1.8):
+            ocr._retake_card()
+        self.assertEqual((ocr._detector, ocr.devices()["detector"]["why"]), ("cpu session", "memory"))
+        with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=1.9):
+            ocr._retake_card()
+        self.assertEqual(ocr._detector, "card session")
+        self.assertEqual(ocr.devices(), {"detector": {"gpu": True, "card": "RTX", "why": ""}, "furigana": None})
+        self.assertEqual(ocr._extra, {})                          # the second detector is loaded again
+
+    def test_furigana_not_yet_started_is_counted_and_a_card_that_fails_is_not_tried_again(self) -> None:
+        ocr = self.engine_short_of_memory()
+        ocr.furigana = True
+        opened = []
+        ocr._open_detector = lambda: opened.append(1) or ("x", "", "failed")
+        with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=3.0):
+            ocr._retake_card()
+        self.assertEqual(opened, [])                              # no room for the furigana model as well
+        ocr.furigana = False
+        with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=9.0):
+            ocr._retake_card()
+            ocr._retake_card()
+        self.assertEqual((opened, ocr._detector, ocr.devices()["detector"]["why"]), ([1], "cpu session", "failed"))
+
+    def test_the_page_is_told_again_only_when_a_part_has_moved(self) -> None:
+        card = {"detector": {"gpu": False, "card": "", "why": "memory"}, "furigana": None}
+        self.engine.load = lambda: "CPU"
+        self.engine.devices = lambda: json.loads(json.dumps(card))
+        told = []
+        self.api._send = lambda event, payload: told.append((event, payload.get("devices")))
+        self.api.load_models()
+        self.api.open_paths([str(self.chapter)])
+        told.clear()
+        self.api.read_page(0)
+        self.assertEqual(told, [])
+        card["detector"] = {"gpu": True, "card": "RTX", "why": ""}
+        self.api.read_page(0)
+        self.assertEqual(told, [("model", card)])
+        self.assertEqual(self.api.boot()["model"]["devices"], card)
+
+
 class TestAskingOnline(_Case):
     def test_it_exists_only_for_the_developer_and_sends_only_the_box(self) -> None:
         self.api.open_paths([str(self.chapter)])

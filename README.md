@@ -166,7 +166,7 @@ page image
 3. Only when a reading still has no place does it look for the small strips next to the column and **read each strip with hayai** to find the position. A reading with no evidence (unknown to the dictionary *and* no small print on the page there) is dropped, since it is usually the model making things up.
 4. In the UI furigana is shown per kanji where KANJIDIC2 allows splitting; this only changes the display, the saved text stays per word.
 
-**Memory and hardware.** The app picks a graphics card or the CPU for the detectors from the free virtual memory, and probes it before relying on it. The hayai reader always runs on the CPU (half the threads, so the machine is not pinned at its limit). The furigana model is a separate process attached to a Windows Job Object, so it dies with the app even if the app is killed.
+**Memory and hardware.** The app picks a graphics card or the CPU for the detectors from the free virtual memory, and probes it before relying on it. The hayai reader always runs on the CPU (half the threads, so the machine is not pinned at its limit). The furigana model is a separate process attached to a Windows Job Object, so it dies with the app even if the app is killed. The bottom right corner of the window says whether each part runs on the GPU or the CPU (hover for the card and the reason); detection left on the CPU for lack of memory moves to the card at a later read once there is room.
 
 **Garbage guard.** The decoder sometimes loops forever (`アアアアア…`, `ミミミミ…`) or emits long meaningless Latin strings. Those blocks are detected, re-read at another scale, and dropped if still broken.
 

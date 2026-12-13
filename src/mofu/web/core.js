@@ -55,11 +55,23 @@ function paintFuri(){
 function paintStatus(){
   paintFuri();
   const w = t(), m = $('#model');
-  m.textContent = model.state === 'loading' ? w.loading : model.state === 'error' ? w.failed : '';
+  const used = model.state === 'ready' ? model.devices : null;
+  m.textContent = model.state === 'loading' ? w.loading : model.state === 'error' ? w.failed : used ? deviceLine(used) : '';
+  m.title = used ? deviceDetail(used) : '';
   m.classList.toggle('error', model.state === 'error');
   const effects = lines.filter(l => l.sfx).length;
   $('#count').textContent = chapter ? w.count(lines.length - effects) + (effects ? ` · ${effects} SFX` : '') : '';
   $('#dims').textContent = chapter ? `${size[0]} × ${size[1]}` : '';
+}
+// what each part runs on, short in the corner; the card's name and why the processor is used on hover
+function deviceLine({detector, furigana}){
+  const w = t().device, where = gpu => gpu ? 'GPU' : 'CPU';
+  return [`${w.detect}: ${where(detector.gpu)}`, `${w.read}: CPU`,
+    ...(furigana ? [`Furigana: ${furigana.state === 'idle' ? w.idle : where(furigana.state === 'gpu')}`] : [])].join(' · ');
+}
+function deviceDetail({detector, furigana}){
+  const w = t().device, card = detector.card || furigana?.card;
+  return [card ? `${w.card}: ${card}` : '', detector.gpu ? '' : w.why[detector.why] || ''].filter(Boolean).join('\n');
 }
 let unreadHintShown = false, unreadHintTimer = 0, unreadHintHide = 0;
 function hideUnreadHint(){
