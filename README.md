@@ -6,7 +6,7 @@ Read the text and the **furigana** of Japanese manga entirely on your own comput
 
 https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
-> **Status:** experimental release `0.1.4`, built in a few days and tested on a single machine (RTX 3070 Laptop). Not yet tried on other computers. See [Known limitations](#known-limitations) for what is still weak.
+> **Status:** experimental release `0.1.5`, built in a few days and tested on a single machine (RTX 3070 Laptop). Not yet tried on other computers. See [Known limitations](#known-limitations) for what is still weak.
 >
 > **Help wanted:** a small local model that reads Japanese text together with its furigana. [Read why, and how to help](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -51,9 +51,9 @@ MoFu tries another way: **specialised models running locally** for most of the w
 | Memory (RAM + free virtual memory) | about 2.5 GB for text only; **about 5.5 GB with furigana** | 8 GB free or more |
 | Graphics card | optional | NVIDIA/AMD discrete, 4 GB VRAM or more |
 
-**Option 1, zip (no install):** extract `MoFu-0.1.4-win64.zip` somewhere (keep the `models` folder next to `MoFu.exe`) and run `MoFu.exe`.
+**Option 1, zip (no install):** extract `MoFu-0.1.5-win64.zip` somewhere (keep the `models` folder next to `MoFu.exe`) and run `MoFu.exe`.
 
-**Option 2, installer:** run `MoFu-Setup-0.1.4.exe`. No administrator rights needed.
+**Option 2, installer:** run `MoFu-Setup-0.1.5.exe`. No administrator rights needed.
 
 Both files are on the repository's **Releases** page (they are far too big for git: about 1.4 GB each, because they include the models).
 
@@ -310,12 +310,12 @@ Package:
 ```powershell
 uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
 uv run python installer/bundle_models.py
-uv run python installer/make_zip.py 0.1.4
-# update package without the models: ISCC /DUpdateOnly /DMyAppVersion=0.1.4 installer\MoFu.iss
+uv run python installer/make_zip.py 0.1.5
+# update package without the models: ISCC /DUpdateOnly /DMyAppVersion=0.1.5 installer\MoFu.iss
 # (upload MoFu-Update-<version>.exe and list its checksum in the release's SHA256SUMS.txt)
 ```
 
-`bundle_models.py` copies exactly the models that are needed and replaces the old C++ runtime that ships with Python 3.11 with the newer one from Windows (the old one makes `onnxruntime` crash). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.4 installer\MoFu.iss`.
+`bundle_models.py` copies exactly the models that are needed and replaces the old C++ runtime that ships with Python 3.11 with the newer one from Windows (the old one makes `onnxruntime` crash). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.5 installer\MoFu.iss`.
 
 Tests: `uv run python -m unittest tests.test_mofu`.
 
