@@ -286,6 +286,7 @@ def _second_looks(page: Image.Image, rect: tuple, flat: bool, first: str, read: 
     return max(looks, key=looks.count)
 
 
+NUMBERED = {"ひとり", "ふたり", "はたち", "はつか", "ついたち", "ふつか"}   # readings that take the number in
 MARKED = re.compile(r"｜([^｜《》]+)《([^《》]*)》")
 LISTED = re.compile(r"^[ぁ-ヿー]+$")
 
@@ -427,10 +428,27 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                 spread.add((a, b))
         return chosen
 
+    def last_kanji(chosen: list) -> list:
+        """One kana piece a kanji (おさな, な over 幼馴) with one kanji of the word left bare and the next listed
+        piece unused: that piece is the bare kanji's (じみ, 染), when small print stands by it."""
+        for a, b in runs:
+            inside = sorted(c for c in chosen if a <= c[0] and c[1] <= b)
+            k = len(inside)
+            if not places or k == 0 or b - a != k + 1 or [(c[0], c[1]) for c in inside] != [(a + i, a + i + 1) for i in range(k)]:
+                continue
+            said = [c[2] for c in inside]
+            at = next((i for i in range(len(words) - k) if words[i:i + k] == said), None)
+            if at is None or any(c[2] == words[at + k] for c in chosen):
+                continue
+            if any(p < b and b - 1 < q for p, q in places()):
+                chosen = sorted(chosen + [[b - 1, b, words[at + k]]])
+                spread.add((a, b))
+        return chosen
+
     def finish(chosen: list, evidence: Callable[[], str]) -> str:
         # kanji read one by one stay a word
         joined = []
-        for start, end, reading in whole_words(chosen):
+        for start, end, reading in last_kanji(whole_words(chosen)):
             if joined and end - start == 1 and joined[-1][1] == start and joined[-1][3] and KANJI.fullmatch(text[joined[-1][0]:end]):
                 joined[-1][1], joined[-1][2] = end, joined[-1][2] + reading
             else:
@@ -451,6 +469,11 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                 continue
             if KANJI.search(text[x:y]) and not any(s < y and x < e for (s, e), _, _ in found):
                 found.append(((x, y), len(found), seen))
+        for n, ((x, y), k, r) in enumerate(found):
+            digits = len(text[:x]) - len(text[:x].rstrip("0123456789０１２３４５６７８９"))
+            if digits and r in NUMBERED and not _can_read(text[x:y], _loose(r)):
+                found[n] = ((x - digits, y), k, r)
+                spread.add((x - digits, y))
         return mark(text, _believable(text, found, evidence, again, spread))
 
     chosen, used = search()
@@ -537,9 +560,12 @@ def _believable(text: str, found: list, located: Callable[[], str],
     seen = [span for span, _ in _marks_in(located())]
     doubted = [(span, reading) for span, _, reading in found
                if unknown(span, reading) and not any(a < span[1] and span[0] < b for a, b in seen)]
-    closer = [w for line in again() for w in line.split() if LISTED.match(w)] if doubted and again else []
+    odd = any(unknown(span, reading) and not KATAKANA.match(reading) for span, _, reading in found)
+    closer = [w for line in again() for w in line.split() if LISTED.match(w)] if (doubted or odd) and again else []
     repeated = _loose("".join(closer))
     used = {_loose(reading) for _, _, reading in found}
+    if closer:
+        found = _settled(text, found, closer, unknown)
     kept = []
     for span, k, reading in found:
         if (span, reading) not in doubted or _loose(reading) in repeated:
@@ -549,6 +575,35 @@ def _believable(text: str, found: list, located: Callable[[], str],
         if better:
             kept.append((span, k, better))
     return kept
+
+
+def _bare(reading: str) -> str:
+    """reading without its dakuten and handakuten: ぱ and ば as は."""
+    plain = unicodedata.normalize("NFD", _loose(reading))
+    return plain.replace("\u3099", "").replace("\u309a", "")
+
+
+def _settled(text: str, found: list, closer: list[str], unknown: Callable) -> list:
+    """Readings the dictionary does not know, where the closer look reads the same but for the voicing marks in a
+    way it does: one piece over the same kanji, or a piece for each kanji of the whole word (はっぱいちゅう over
+    売中, read closer as はつ ばい ちゅう over 発売中). The dictionary-known one is taken."""
+    out = list(found)
+    for span, k, reading in found:
+        if not unknown(span, reading):
+            continue
+        word = next((m.span() for m in KANJI.finditer(text) if m.start() <= span[0] and span[1] <= m.end()), span)
+        same = next((w for w in closer if _bare(w) == _bare(reading) and _can_read(text[span[0]:span[1]], _loose(w))), None)
+        if same:
+            out = [(s, j, same if (s, j) == (span, k) else r) for s, j, r in out]
+            continue
+        size = word[1] - word[0]
+        for i in range(len(closer) - size + 1):
+            pieces = closer[i:i + size]
+            if _bare("".join(pieces)) == _bare(reading) and all(
+                    _can_read(text[word[0] + n], _loose(piece)) for n, piece in enumerate(pieces)):
+                out = [f for f in out if not (word[0] < f[0][1] and f[0][0] < word[1])] + [(word, k, "".join(pieces))]
+                break
+    return sorted(out, key=lambda f: f[0])
 
 
 def _loose(reading: str) -> str:
@@ -711,6 +766,13 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
                 limit = min(limit, int((x2 + ox1) / 2))
         # some room past the measured edge: a kana's voicing marks can fall outside it
         reach = max((r[2] + max(pad, (r[2] - r[0]) // 4) for r, _ in small if r[2] <= limit + pad), default=x2)
+        touching = False                               # furigana set so close that it was counted with its column
+        for c in columns:
+            others = sorted(o[2] - o[0] for o in columns if o != c)
+            # such a column is wider than the rest, and only a sliver of it lies outside: more is art or a screen
+            if (others and c[2] - c[0] >= 1.25 * others[len(others) // 2]
+                    and c[0] < x2 < c[2] <= limit + pad and c[2] - x2 <= (c[2] - c[0]) // 6):
+                reach, touching = max(reach, c[2] + pad), True
         if marked and not columns:
             # A tight 1-column box (e.g. two large kanji) has w ≈ x2 - x1, so strips() filters its own glyphs out.
             # Scan the narrow margin right of x2 for the separated furigana band.
@@ -730,7 +792,8 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
         if marked and new_x2 == x2 and x2 - x1 > y2 - y1:
             # readings, nothing beside it and wider than tall: horizontal lines with their kana above
             return box_with_furigana(gray, box, text, neighbours, flat=True)
-        new_y1, new_y2 = y1, y2
+        # its last kana may hang a little past the letters too
+        new_y1, new_y2 = (max(0, y1 - 2 * pad), min(height, y2 + 2 * pad)) if touching else (y1, y2)
         for r, _ in small:
             pr = printed(r)
             if pr[2] <= limit + pad and pr[0] >= x1 - pad:

@@ -473,6 +473,32 @@ class TestListedFurigana(unittest.TestCase):
         out = ruby.attach("交流", ["はんりゅう こうりゅう"], lambda: "｜交流《こうりゅう》")
         self.assertEqual(out, "｜交流《こうりゅう》")
 
+    def test_a_kana_left_over_goes_to_the_last_kanji_when_the_pieces_are_one_each(self) -> None:
+        # 染 is not known to sound じみ, but three pieces were listed for the three kanji of the word
+        out = ruby.attach("幼馴染", ["おさな な じみ"], lambda: "幼馴染", places=lambda: [(0, 3)])
+        self.assertEqual(out, "｜幼馴染《おさななじみ》")
+
+    def test_the_number_is_taken_in_when_the_reading_is_for_it_and_the_counter_together(self) -> None:
+        self.assertEqual(ruby.attach("1人で", ["ひとり"], lambda: "1人で"), "｜1人《ひとり》で")
+
+    def test_the_closer_look_settles_the_voicing_marks_it_reads_as_the_dictionary_does(self) -> None:
+        out = ruby.attach("人生", ["しんせい"], lambda: "｜人生《しんせい》", lambda: ["じんせい"], places=lambda: [(0, 2)])
+        self.assertEqual(out, "｜人生《じんせい》")
+
+    def test_the_closer_look_reading_a_word_kanji_by_kanji_covers_all_of_it(self) -> None:
+        out = ruby.attach("発売中", ["はっぱいちゅう"], lambda: "発｜売中《はっぱいちゅう》", lambda: ["はつ ばい ちゅう"],
+                          places=lambda: [(0, 3)])
+        self.assertEqual(out, "｜発売中《はつばいちゅう》")
+
+    def test_the_box_takes_in_small_print_that_touches_the_column(self) -> None:
+        gray = np.full((300, 200), 255, np.uint8)
+        for top in (20, 100, 180):                                   # two columns of square letters
+            for left, wide in ((60, 40), (10, 36)):
+                gray[top:top + 44, left:left + wide] = 0
+                gray[top + 10:top + 34, left + 9:left + wide - 9] = 255
+        gray[30:52, 100:108] = 0                                     # furigana touching the right one
+        self.assertGreaterEqual(ruby.box_with_furigana(gray, (6, 16, 102, 228), "｜匹《ぴき》")[2], 108)
+
     def test_a_misread_reading_gives_way_to_what_the_closer_look_saw(self) -> None:
         out = ruby.attach("限り", ["かなら"], lambda: "限り", lambda: ["かぎ"], places=lambda: [(0, 1)])
         self.assertEqual(out, "｜限《かぎ》り")
