@@ -34,7 +34,7 @@ Nguyên nhân chậm chủ yếu là do **đọc furigana**: model đọc furiga
 
   Ảnh nhỏ là chỗ yếu: ở một đợt đo trước, bộ ảnh ngang 726 px chỉ đúng khoảng 82%, các bộ nét hơn khoảng 98%.
 
-  **Cách chấm:** một model AI chép lại mọi furigana từ ảnh mà không được xem kết quả của app; chỗ lệch được một lượt AI khác xét lại, cũng không biết bên nào là của app; chỗ còn không chắc thì người làm app tự phân xử. Chỉ tính chữ in phía trên hoặc bên cạnh chữ gốc là furigana. Chỗ cả người chấm lẫn app cùng bỏ qua thì không lộ ra, nên số thật có thể thấp hơn chút.
+  **Cách chấm:** một subagent dùng model Claude Opus chép lại mọi furigana từ ảnh mà không được xem kết quả của app; chỗ lệch được một subagent Opus khác xét lại, cũng không biết bên nào là của app; chỗ còn không chắc thì người làm app tự phân xử. Chỉ tính chữ in phía trên hoặc bên cạnh chữ gốc là furigana. Chỗ cả người chấm lẫn app cùng bỏ qua thì không lộ ra, nên số thật có thể thấp hơn chút.
 
 - Chỉ đọc cách đọc **thực sự được in**. App không đoán cách đọc cho chữ không có furigana.
 

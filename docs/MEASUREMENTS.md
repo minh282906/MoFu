@@ -34,7 +34,7 @@ Most of the time goes into **reading furigana**: that model is fairly heavy and 
 
   Small images are a weak spot: in an earlier round a series 726 px wide scored only about 82%, sharper ones about 98%.
 
-  **How it was scored:** an AI model copied every furigana from the images without seeing the app's results; differences were reviewed by a second AI pass that did not know which side was the app's; what was still unclear I decided myself. Only small print above or beside its base text counts as furigana. What both the grader and the app skip does not show up, so the true figure may be a little lower.
+  **How it was scored:** a subagent running the Claude Opus model copied every furigana from the images without seeing the app's results; differences were reviewed by a second Opus subagent that did not know which side was the app's; what was still unclear I decided myself. Only small print above or beside its base text counts as furigana. What both the grader and the app skip does not show up, so the true figure may be a little lower.
 
 - Only furigana **actually printed** is read. The app does not guess readings for text that has none.
 
