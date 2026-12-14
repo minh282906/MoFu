@@ -1,0 +1,74 @@
+# MoFu: cho người lập trình
+
+[Về README](../README.vi.md)
+
+## Chạy từ mã nguồn
+
+Cần **Python `>= 3.11`** và [uv](https://docs.astral.sh/uv/).
+
+```powershell
+uv sync
+uv run mofu
+```
+
+**Chế độ nhà phát triển / Developer mode** (tuỳ chọn — **người dùng cuối không cần bật**; chỉ dành cho ai muốn thử nghiệm sâu, tinh chỉnh tham số bộ dò khung và kiểm tra đầu ra mô hình):
+
+- Mở nút `Ctrl+D` (soi mọi khung ứng viên của bộ dò kèm độ tin cậy, và hiện nhãn `M` + độ tin cậy của khung khoanh tay).
+- Mở thêm mục tinh chỉnh ngưỡng/tham số bộ dò trong **Cài đặt**.
+
+```powershell
+$env:MOFU_DEV="1"; uv run mofu
+```
+
+Khi muốn tắt đi trong cùng cửa sổ PowerShell, hãy xoá biến môi trường thay vì gán `0`:
+
+```powershell
+Remove-Item Env:MOFU_DEV -ErrorAction SilentlyContinue; uv run mofu
+```
+
+Model **không** nằm trong git. Đặt vào thư mục `models/`:
+
+| File | Nguồn |
+|---|---|
+| `detector/manga-text.onnx` | `lordtrilink/manga-text-detector-v0` (YOLO), đã xuất sang ONNX bằng `tools/export_detector.py` |
+| `ogkalu/detector.onnx` (+ `config.json`, `preprocessor_config.json`) | `ogkalu/comic-text-and-bubble-detector` |
+| `hayai-onnx/` (`hayai_*_int8.onnx`, `tokenizer.json`, ...) | `JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx` |
+| `paddleocr-vl-manga/*-Q4_K_M.gguf` và `*-mmproj-Q8.gguf` | chép từ thư mục `models` của bản MoFu đã phát hành. MoFu tự chuyển sang GGUF và nén từ bản gốc `sorryhyun/paddleocr-vl-1.8-manga-ft` (bản `v1-preview`) |
+| `llama/` (`llama-server.exe` và các `.dll`) | llama.cpp, bản Windows Vulkan |
+
+Đóng gói:
+
+```powershell
+uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
+uv run python installer/bundle_models.py
+uv run python installer/make_zip.py 0.1.6
+# gói cập nhật không kèm model: ISCC /DUpdateOnly /DMyAppVersion=0.1.6 installer\MoFu.iss
+# (đưa cả MoFu-Update-<bản>.exe và mã của nó trong SHA256SUMS.txt lên Release)
+```
+
+`bundle_models.py` chép đúng các model cần và thay bộ thư viện C++ cũ đi kèm Python 3.11 bằng bản mới của Windows (bản cũ làm `onnxruntime` sập). Trình cài đặt dùng [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.6 installer\MoFu.iss`.
+
+Kiểm thử: `uv run python -m unittest discover -s tests`.
+
+## Cấu trúc thư mục
+
+```
+src/mofu/            MoFu
+  app.py               cửa sổ pywebview + Api cho trang web
+  core/
+    local_ocr.py       đường ống: dò khung → bố cục → đọc chữ → furigana
+    boxes.py           khung nào là chữ, cách cắt, thứ tự đọc
+    reading_checks.py  loại chữ đọc bị lặp hoặc bịa
+    detector_io.py, hardware.py  đầu vào/ra bộ dò khung; bộ nhớ và card đồ hoạ
+    detectors.py       YOLO / ogkalu, co khung, tách cột chấm, gộp SFX
+    hayai_onnx.py      bộ đọc chữ (ONNX)
+    furi_model.py      model furigana qua llama-server
+    ruby.py            ghép furigana toàn cục
+    panels.py, markup.py, images.py, library.py
+  web/                 index.html, style.css, *.js (app.js loads last), furigana.js, readings.js
+installer/           spec, script đóng gói, trình cài đặt
+tools/               export_detector.py (YOLO .pt -> ONNX)
+benchmarks/rotation/ bộ đo chữ xoay/phối cảnh tổng hợp
+tests/
+docs/                trang chi tiết này, video demo
+```

@@ -23,9 +23,8 @@ non-commercial use only, MoFu with its models is for non-commercial use only.
    Licence: Apache-2.0, see licenses/Apache-2.0.txt
 
 4. Furigana reading (models/paddleocr-vl-manga)
-   PaddleOCR-VL 1.8 manga fine-tune by sorryhyun (from PaddleOCR-VL by PaddlePaddle), GGUF quantisation by rroke
+   PaddleOCR-VL 1.8 manga fine-tune by sorryhyun (from PaddleOCR-VL by PaddlePaddle), converted to GGUF and quantised for MoFu
    https://huggingface.co/sorryhyun/paddleocr-vl-1.8-manga-ft
-   https://huggingface.co/rroke/PaddleOCR-VL-1.8-manga-ft-GGUF
    Licence: Apache-2.0, see licenses/Apache-2.0.txt
 
 5. llama.cpp server (models/llama)

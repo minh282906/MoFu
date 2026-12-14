@@ -1,0 +1,74 @@
+# MoFu: for developers
+
+[Back to the README](../README.md)
+
+## Running from source
+
+You need **Python `>= 3.11`** and [uv](https://docs.astral.sh/uv/).
+
+```powershell
+uv sync
+uv run mofu
+```
+
+**Developer mode** (optional; **ordinary users do not need it**, it is for experiments, tuning the detector and inspecting model output):
+
+- `Ctrl+D` shows every candidate box of the detector with its confidence, and the `M` label and confidence of hand-marked areas.
+- Adds detector thresholds and parameters to **Settings**.
+
+```powershell
+$env:MOFU_DEV="1"; uv run mofu
+```
+
+To turn it off in the same PowerShell window, remove the variable rather than setting it to `0`:
+
+```powershell
+Remove-Item Env:MOFU_DEV -ErrorAction SilentlyContinue; uv run mofu
+```
+
+The models are **not** in git. Put them in `models/`:
+
+| File | Source |
+|---|---|
+| `detector/manga-text.onnx` | `lordtrilink/manga-text-detector-v0` (YOLO), exported to ONNX with `tools/export_detector.py` |
+| `ogkalu/detector.onnx` (+ `config.json`, `preprocessor_config.json`) | `ogkalu/comic-text-and-bubble-detector` |
+| `hayai-onnx/` (`hayai_*_int8.onnx`, `tokenizer.json`, ...) | `JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx` |
+| `paddleocr-vl-manga/*-Q4_K_M.gguf` and `*-mmproj-Q8.gguf` | copy from the `models` folder of a released MoFu. MoFu converted and quantised them itself from the original `sorryhyun/paddleocr-vl-1.8-manga-ft` (its `v1-preview`) |
+| `llama/` (`llama-server.exe` and its `.dll`s) | llama.cpp, Windows Vulkan build |
+
+Building:
+
+```powershell
+uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
+uv run python installer/bundle_models.py
+uv run python installer/make_zip.py 0.1.6
+# update package without models: ISCC /DUpdateOnly /DMyAppVersion=0.1.6 installer\MoFu.iss
+# (upload MoFu-Update-<version>.exe and its line in SHA256SUMS.txt to the Release too)
+```
+
+`bundle_models.py` copies exactly the models needed and replaces the old C++ libraries shipped with Python 3.11 with Windows' newer ones (the old ones crash `onnxruntime`). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.6 installer\MoFu.iss`.
+
+Tests: `uv run python -m unittest discover -s tests`.
+
+## Folder layout
+
+```
+src/mofu/            MoFu
+  app.py               pywebview window + the Api for the web page
+  core/
+    local_ocr.py       pipeline: detect → layout → read → furigana
+    boxes.py           which boxes are text, how to cut them, reading order
+    reading_checks.py  drops looping or invented text
+    detector_io.py, hardware.py  detector input/output; memory and graphics card
+    detectors.py       YOLO / ogkalu, shrinking, dot columns, merging SFX
+    hayai_onnx.py      the text reader (ONNX)
+    furi_model.py      the furigana model through llama-server
+    ruby.py            global furigana matching
+    panels.py, markup.py, images.py, library.py
+  web/                 index.html, style.css, *.js (app.js loads last), furigana.js, readings.js
+installer/           spec, packaging scripts, installer
+tools/               export_detector.py (YOLO .pt -> ONNX)
+benchmarks/rotation/ synthetic rotation and perspective benchmark
+tests/
+docs/                these pages, the demo video
+```
