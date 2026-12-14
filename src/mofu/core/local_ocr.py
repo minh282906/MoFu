@@ -190,11 +190,11 @@ class LocalOcr:
 
         listed = self._furi.readings(shown(pad))
         if not listed and ruby.KANJI.search(text):
-            # Small pieces are sometimes passed over: show it twice the size. A horizontal line may have its
-            # kana just above the box.
+            # Small pieces are sometimes passed over: show it twice the size. Horizontal writing, one line or
+            # several, may have its kana just above the box, where the small margin cuts them off.
             crop = shown(pad)
             listed = self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
-            if not listed and x2 - x1 > ruby.FLAT_LINE * (y2 - y1):
+            if not listed and x2 - x1 > y2 - y1:
                 listed = self._furi.readings(shown(int(0.6 * (y2 - y1))))
         self._furigana_used()
 

@@ -454,6 +454,29 @@ class TestListedFurigana(unittest.TestCase):
         self.assertEqual(ruby.attach("寝る", [], lambda: "｜寝《ね》る"), "｜寝《ね》る")
         self.assertEqual(ruby.attach("うん", [], lambda: "うん"), "うん")
 
+    def test_a_reading_printed_kana_by_kanji_covers_the_word_it_stands_beside(self) -> None:
+        # 風 alone can sound かぜ, but the model listed か and ぜ apart and there is small print by the word
+        out = ruby.attach("梅も風邪を", ["うめ か ぜ"], lambda: "梅も風邪を", places=lambda: [(0, 1), (2, 4)])
+        self.assertEqual(out, "｜梅《うめ》も｜風邪《かぜ》を")
+
+    def test_a_listed_piece_that_is_already_one_reading_is_not_spread_over_the_word(self) -> None:
+        out = ruby.attach("風邪を", ["かぜ"], lambda: "風邪を", places=lambda: [(0, 2)])
+        self.assertEqual(out, "｜風《かぜ》邪を")
+
+    def test_a_word_the_dictionary_cannot_read_starts_where_the_small_print_starts(self) -> None:
+        # 日 has no reading に, so only the strips speak for にほん: 本 and 日本 must not come out even
+        out = ruby.attach("日本負担", ["にほん ふたん"], lambda: "｜日本負担《にほんふたん》")
+        self.assertEqual(out, "｜日本《にほん》｜負担《ふたん》")
+
+    def test_the_reading_of_a_word_the_reader_missed_is_not_glued_onto_its_neighbour(self) -> None:
+        # はんりゅう belongs to 韓流, read here as 静流; 交 alone must not take it for starting where the strip does
+        out = ruby.attach("交流", ["はんりゅう こうりゅう"], lambda: "｜交流《こうりゅう》")
+        self.assertEqual(out, "｜交流《こうりゅう》")
+
+    def test_a_misread_reading_gives_way_to_what_the_closer_look_saw(self) -> None:
+        out = ruby.attach("限り", ["かなら"], lambda: "限り", lambda: ["かぎ"], places=lambda: [(0, 1)])
+        self.assertEqual(out, "｜限《かぎ》り")
+
     def test_as_many_readings_as_kanji_go_to_each_word_by_its_length(self) -> None:
         never = lambda: self.fail("no need to look for positions")
         self.assertEqual(ruby.attach("第10話成績ピンチ、恋のさが!", ["だい", "わ せい せき こい"], never),
@@ -468,6 +491,16 @@ class TestListedFurigana(unittest.TestCase):
         ocr._furi = mock.Mock(running=True, readings=lambda crop: asked.append(crop.size) or ([] if len(asked) < 2 else ["ね"]))
         self.assertEqual(ocr._read_blocks(Image.new("RGB", (200, 200), "white"))[0][0], "｜寝《ね》る")
         self.assertEqual(asked[1], (2 * asked[0][0], 2 * asked[0][1]))
+
+    def test_a_block_of_two_horizontal_lines_is_shown_with_the_room_above_it(self) -> None:
+        # twice as wide as tall: not one flat line, but its readings still stand above it and were cut off
+        ocr = LocalOcr()
+        ocr.sfx = False
+        ocr._detect = lambda image: ([(30, 100, 190, 180, 0.9)], [], [])
+        ocr._read_text = lambda crop: "会計"
+        ocr._furi = mock.Mock(running=True, readings=lambda crop: ["かいけい"] if crop.height > 0.6 * crop.width else [],   # enlarging keeps the shape
+                              text=lambda crop: "会計")
+        self.assertEqual(ocr._read_blocks(Image.new("RGB", (220, 220), "white"))[0][0], "｜会計《かいけい》")
 
     def test_the_app_asks_the_model_about_each_block(self) -> None:
         ocr = LocalOcr()
@@ -647,6 +680,17 @@ class TestFurigana(unittest.TestCase):
         tgray[16:105, 62:74] = 0                                   # small furigana right beside x2=58
         tgrown = ruby.box_with_furigana(tgray, (10, 10, 58, 112), "｜律子《りつこ》")
         self.assertGreaterEqual(tgrown[2], 74)
+
+    def test_the_box_of_two_horizontal_lines_grows_upward_to_its_readings(self) -> None:
+        gray = np.full((220, 300), 255, np.uint8)
+        for top in (60, 130):                                        # two lines of large letters
+            for left in (40, 92, 144, 196):
+                gray[top:top + 48, left:left + 44] = 0
+                gray[top + 10:top + 38, left + 10:left + 34] = 255
+        for left in range(48, 230, 22):
+            gray[38:50, left:left + 14] = 0                          # furigana above the first line
+        box = (36, 58, 244, 180)                                     # wider than tall, not one flat line
+        self.assertLessEqual(ruby.box_with_furigana(gray, box, "｜会計《かいけい》照井")[1], 38)
 
     def test_parallel_strip_reader_matches_sequential_order(self) -> None:
         page = Image.new("RGB", (120, 120), "white")

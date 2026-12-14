@@ -358,7 +358,8 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
             if x < span[1] and span[0] < y:
                 alike = like(sound, seen)
                 if alike >= ALIKE:
-                    best = max(best or 0, alike * n + (1 if (x, y) == span else 0))
+                    # breaks an exact tie for a word starting where the strip does: 日本, not 本 or 日 alone
+                    best = max(best or 0, alike * n + (1 if (x, y) == span else 0.001 * (b - a) if span[0] == x else 0))
                 elif (x, y) == span and len(words) >= len(marked):
                     best = max(best or 0, 0.3 * n + 0.4)          # the strip was misread
         if span in spots:
@@ -408,10 +409,28 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                 used, i, a = used + j - i, j, b + 1
         return chosen, used
 
+    spread: set = set()                                       # words so covered: the print is the evidence
+
+    def whole_words(chosen: list) -> list:
+        """Kana listed one by one, a kanji each (か ぜ over 風邪), must not end up over one kanji only because it
+        can sound like all of them alone. They cover the word when small print stands by it."""
+        for item in chosen:
+            start, end, reading = item
+            run = next(((a, b) for a, b in runs if a <= start and end <= b), None)
+            if not places or run is None or end - start == run[1] - run[0]:
+                continue
+            a, b = run
+            apart = any("".join(words[i:i + b - a]) == reading for i in range(len(words) - (b - a) + 1))
+            alone = sum(s < b and a < e for s, e, _ in chosen) == 1
+            if apart and alone and any(p < b and a < q for p, q in places()):
+                item[0], item[1] = a, b
+                spread.add((a, b))
+        return chosen
+
     def finish(chosen: list, evidence: Callable[[], str]) -> str:
         # kanji read one by one stay a word
         joined = []
-        for start, end, reading in chosen:
+        for start, end, reading in whole_words(chosen):
             if joined and end - start == 1 and joined[-1][1] == start and joined[-1][3] and KANJI.fullmatch(text[joined[-1][0]:end]):
                 joined[-1][1], joined[-1][2] = end, joined[-1][2] + reading
             else:
@@ -432,7 +451,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                 continue
             if KANJI.search(text[x:y]) and not any(s < y and x < e for (s, e), _, _ in found):
                 found.append(((x, y), len(found), seen))
-        return mark(text, _believable(text, found, evidence, again))
+        return mark(text, _believable(text, found, evidence, again, spread))
 
     chosen, used = search()
     if (not words or used < len(words) or any(KATAKANA.match(r) for _, _, r in chosen)
@@ -505,21 +524,31 @@ def _unusual(text: str, span: tuple[int, int], reading: str) -> bool:
 
 
 def _believable(text: str, found: list, located: Callable[[], str],
-                again: Callable[[], list[str]] | None) -> list:
+                again: Callable[[], list[str]] | None, trusted: set = frozenset()) -> list:
     """Drop the readings with nothing behind them: the dictionary does not know them for their kanji, the first
     method sees no small print there, and a closer look by the furigana model (again) reads something else. It
-    now and then invents one, and an invented one rarely comes out the same twice."""
+    now and then invents one, and an invented one rarely comes out the same twice. Where the closer look reads
+    something the dictionary does know for those kanji, the first look had misread it: that is taken instead."""
     def unknown(span: tuple[int, int], reading: str) -> bool:
-        return _unusual(text, span, reading)
+        return span not in trusted and _unusual(text, span, reading)
 
     if not any(unknown(span, reading) for span, _, reading in found):
         return found
     seen = [span for span, _ in _marks_in(located())]
     doubted = [(span, reading) for span, _, reading in found
                if unknown(span, reading) and not any(a < span[1] and span[0] < b for a, b in seen)]
-    repeated = _loose("".join(w for line in again() for w in line.split())) if doubted and again else ""
-    return [(span, k, reading) for span, k, reading in found
-            if (span, reading) not in doubted or _loose(reading) in repeated]
+    closer = [w for line in again() for w in line.split() if LISTED.match(w)] if doubted and again else []
+    repeated = _loose("".join(closer))
+    used = {_loose(reading) for _, _, reading in found}
+    kept = []
+    for span, k, reading in found:
+        if (span, reading) not in doubted or _loose(reading) in repeated:
+            kept.append((span, k, reading))
+            continue
+        better = next((w for w in closer if _loose(w) not in used and _can_read(text[span[0]:span[1]], _loose(w))), None)
+        if better:
+            kept.append((span, k, better))
+    return kept
 
 
 def _loose(reading: str) -> str:
@@ -645,11 +674,12 @@ def annotate(page: Image.Image, gray: np.ndarray, box: tuple, text: str, read: C
 
 
 def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
-                      neighbours: list[tuple] | tuple[tuple, ...] = ()) -> tuple:
+                      neighbours: list[tuple] | tuple[tuple, ...] = (), flat: bool | None = None) -> tuple:
     """Grow a box on its furigana side (right for vertical text, top for horizontal) so the drawn frame
     encloses the small readings too, whether or not they were read: only the small print measured beside the
     columns counts. Never crosses halfway into a neighbouring text box. Left untouched when text has neither a
-    reading nor a kanji to carry one; a horizontal line is only grown when text does carry readings."""
+    reading nor a kanji to carry one; a horizontal line is only grown when text does carry readings.
+    flat says the writing is horizontal; left out, it is judged from the shape."""
     marked = MARKED.search(text) is not None
     if not marked and not KANJI.search(text):
         return box
@@ -661,7 +691,8 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
     if not inside.size:
         return box
     level = int(min(205, max(140, np.percentile(inside, 75) - 45)))
-    flat = x2 - x1 > FLAT_LINE * (y2 - y1)
+    if flat is None:
+        flat = x2 - x1 > FLAT_LINE * (y2 - y1)
     if flat and not marked:
         return box
     seen = np.rot90(gray, -1) if flat else gray
@@ -696,6 +727,9 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
                     if pick[1] < span - x2 or pick[1] - pick[0] <= int(0.55 * (x2 - x1)):
                         reach = max(reach, x2 + pick[1] + pad)
         new_x2 = min(limit, max(x2, reach)) if reach > x2 else x2
+        if marked and new_x2 == x2 and x2 - x1 > y2 - y1:
+            # readings, nothing beside it and wider than tall: horizontal lines with their kana above
+            return box_with_furigana(gray, box, text, neighbours, flat=True)
         new_y1, new_y2 = y1, y2
         for r, _ in small:
             pr = printed(r)
