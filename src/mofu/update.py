@@ -92,13 +92,17 @@ def download(release: dict, folder: Path | None = None,
         raise ValueError("the release lists no checksum for the update")
     folder = folder or Path(tempfile.mkdtemp(prefix="MoFu-update-"))
     target, digest, done = folder / name, hashlib.sha256(), 0
-    with _open(release["package"], timeout) as answer, open(target, "wb") as out:
-        total = int(answer.headers.get("Content-Length") or release.get("size") or 0)
-        while chunk := answer.read(CHUNK):
-            out.write(chunk)
-            digest.update(chunk)
-            done += len(chunk)
-            progress(done, total)
+    try:
+        with _open(release["package"], timeout) as answer, open(target, "wb") as out:
+            total = int(answer.headers.get("Content-Length") or release.get("size") or 0)
+            while chunk := answer.read(CHUNK):
+                out.write(chunk)
+                digest.update(chunk)
+                done += len(chunk)
+                progress(done, total)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
     if digest.hexdigest() != wanted:
         target.unlink(missing_ok=True)
         raise ValueError("the downloaded file does not match its checksum")

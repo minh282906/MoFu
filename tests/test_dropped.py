@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from PIL import Image
 
@@ -56,6 +57,22 @@ class TestDropped(unittest.TestCase):
         following.mkdir()
         Image.new("L", (8, 8), 99).save(following / "1.png")
         self.assertEqual(self.send("dddddd44", following), ([following], False))
+
+    def test_a_real_folder_named_dropped_is_still_matched(self):
+        real_dropped = self.root / "dropped" / "chapter"
+        real_dropped.mkdir(parents=True)
+        Image.new("L", (8, 8), 77).save(real_dropped / "1.png")
+        self.library.remember(self.library.chapter(sorted(real_dropped.glob("*.png")), real_dropped))
+        self.assertEqual(self.send("eeeeee55", real_dropped), ([real_dropped], False))
+
+    def test_locked_previous_copy_does_not_fail_redrop(self):
+        first_paths, copied = self.send("ffffff66", self.pages)
+        self.assertTrue(copied)
+        with mock.patch("mofu.core.dropped.shutil.rmtree"):
+            second_paths, second_copied = self.send("gggggg77", self.pages)
+        self.assertTrue(second_copied)
+        self.assertTrue(second_paths[0].is_dir())
+        self.assertEqual(sorted(p.name for p in second_paths[0].glob("*.png")), ["1.png", "2.png"])
 
 
 if __name__ == "__main__":

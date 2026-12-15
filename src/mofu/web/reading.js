@@ -55,7 +55,7 @@ async function readPicks(){
       if (result.error){await tell(t().error, result.error); break}
       // Lines already there are never touched. A wide area adds only what is missing; an area holding nothing
       // new was drawn to have it read again, which is worth a line only where the reading now differs.
-      const have = [...lines, ...added].filter(l => l.box);
+      const have = [...editor.lines, ...added].filter(l => l.box);
       const fresh = result.lines.filter(n => !have.some(l => samePlace(n.box, l.box)));
       added.push(...(fresh.length ? fresh : result.lines.filter(n => !have.some(l => l.s === n.s && samePlace(n.box, l.box)))));
       found += result.lines.length;
@@ -65,13 +65,13 @@ async function readPicks(){
   if (key !== chapter || page !== index) return;
   picks = [];
   if (!added.length){paintPicks(); return toast(stopped ? t().stopped : found ? t().nothingNew : t().nothing)}
-  rearrange(() => {lines.push(...added); current = lines.indexOf(added[0])});     // at the end; effects stay last
+  editor.appendReadLines(added); changed(); paint();     // at the end; effects stay last
   if (stopped) toast(t().stopped);
 }
 async function reread(){
   if (!chapter || quiet()) return;
   await flush();
-  const page = index, key = chapter, before = JSON.stringify(lines);
+  const page = index, key = chapter;
   startSingle('page', t().readingPage);
   let result;
   try {result = await api.read_page(page)} finally {endSingle()}
@@ -79,21 +79,21 @@ async function reread(){
   if (result.error) return tell(t().error, result.error);
   chapter.counts[page] = result.lines.length;
   if (page !== index) return;
-  undos.push(before); redos = []; lines = result.lines; unread = false; current = -1; paint(); paintDone();
+  editor.replaceFromOcr(result.lines, {keepUndo: true}); paint(); paintDone();
 }
 // developer aid: one box, read online, to compare with the models here
 async function askAI(){
   if (!prefs.dev || !chapter || quiet()) return;
-  const line = lines[current], page = index, key = chapter;
+  const line = editor.lines[editor.current], page = index, key = chapter;
   if (!line?.box) return toast(t().pickLine);
   await flush();
   startSingle('picks', t().readingAI);
   let result;
   try {result = await api.ask_ai(page, line.box)} finally {endSingle()}
   if (result.error) return tell(t().error, result.error);
-  const at = lines.indexOf(line);
+  const at = editor.lines.indexOf(line);
   if (key !== chapter || page !== index || at < 0 || !result.text) return;
-  rearrange(() => {lines[at] = {...line, s: result.text}; current = at});
+  editor.replaceLine(at, {s: result.text}); changed(); paint();
 }
 async function resetPage(){
   if (!chapter) return;
@@ -101,7 +101,7 @@ async function resetPage(){
   const page = index, original = await api.original(page);
   if (page !== index) return;
   if (!original) return toast(t().noOriginal);
-  rearrange(() => {lines = original; current = -1});
+  editor.resetToOriginal(original); changed(); paint();
 }
 async function readChapter(){
   if (!chapter || batch || singleRun || chapter.labels.length <= 1) return;

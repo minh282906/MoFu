@@ -293,13 +293,14 @@ class Api:
         if self._chapter is None or (self._batch is not None and self._batch.is_alive()):
             return {"error": "Busy"}
         with self._lock:
+            old_key = self._chapter.key
             if not self._chapter.remove_page(int(index)):
                 return {"error": "Invalid page"}
             if not self._chapter.files:
                 self._chapter = None
                 return {"closed": True}
             self._chapter.save()
-            self._library.remember(self._chapter)
+            self._library.remember(self._chapter, replace_key=old_key)
             counts = [len(self._chapter.pages[i]) if i in self._chapter.pages else None
                       for i in range(len(self._chapter.files))]
             return {"labels": self._chapter.labels(), "counts": counts,

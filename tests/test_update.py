@@ -63,6 +63,38 @@ class TestDownload(unittest.TestCase):
         with self.assertRaises(ValueError):
             update.download({**self.found, "package": "https://evil.example/MoFu-Update-0.2.0.exe"}, self.folder)
 
+    def test_a_failed_download_leaves_no_partial_file(self):
+        sums = f"{hashlib.sha256(b'program').hexdigest()}  MoFu-Update-0.2.0.exe\n".encode()
+
+        class BrokenStream:
+            headers = {"Content-Length": "100"}
+
+            def __init__(self):
+                self.calls = 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, _size=-1):
+                self.calls += 1
+                if self.calls == 1:
+                    return b"part"
+                raise OSError("connection dropped")
+
+        def opened(url, timeout):
+            if url.endswith("SHA256SUMS.txt"):
+                answer = io.BytesIO(sums)
+                answer.headers = {"Content-Length": str(len(sums))}
+                return answer
+            return BrokenStream()
+
+        with mock.patch.object(update, "_open", opened), self.assertRaises(OSError):
+            update.download(self.found, self.folder)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

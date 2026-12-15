@@ -601,6 +601,36 @@ class TestIdleFurigana(unittest.TestCase):
             time.sleep(0.9)
         ocr._furi.close.assert_called_once_with()
 
+    def test_job_object_failure_logs_and_closes_handle(self) -> None:
+        from mofu.core.furi_model import FuriganaModel, _end_with_this_program
+
+        with tempfile.TemporaryDirectory() as tmp:
+            kernel = mock.Mock()
+            kernel.CreateJobObjectW.return_value = 1234
+            kernel.SetInformationJobObject.return_value = 1
+            kernel.AssignProcessToJobObject.return_value = 0
+            process = mock.Mock(_handle=99, spec=["_handle", "poll"])
+            process.poll.return_value = 0
+            with mock.patch.dict(os.environ, {"MOFU_DATA": tmp}), \
+                    mock.patch("mofu.core.furi_model._kernel32", return_value=kernel), \
+                    mock.patch("mofu.core.furi_model.ctypes.get_last_error", return_value=5), \
+                    mock.patch("mofu.core.furi_model.sys.platform", "win32"):
+                _end_with_this_program(process)
+                kernel.CloseHandle.assert_called_once_with(1234)
+                self.assertFalse(hasattr(process, "_job"))
+                log = (Path(tmp) / "furi.log").read_text(encoding="utf-8")
+                self.assertIn("AssignProcessToJobObject failed (error=5)", log)
+
+                kernel.reset_mock()
+                kernel.AssignProcessToJobObject.return_value = 1
+                _end_with_this_program(process)
+                self.assertEqual(process._job, 1234)
+                model = FuriganaModel(Path(tmp))
+                model._process = process
+                model.close()
+                kernel.CloseHandle.assert_called_once_with(1234)
+                self.assertIsNone(process._job)
+
 
 class TestMemory(unittest.TestCase):
     def test_the_app_asks_only_for_what_it_uses_and_the_numbers_never_look_equal(self) -> None:
@@ -851,6 +881,54 @@ class TestRegionFiltering(unittest.TestCase):
             self.assertTrue(closed.get("closed"))
             self.assertTrue(p2.exists())
 
+    def test_remove_page_recomputes_key_so_reopening_folder_keeps_page_alignment(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            folder = root / "chapter"
+            folder.mkdir()
+            p1, p2 = folder / "1.png", folder / "2.png"
+            Image.new("L", (40, 60), 10).save(p1)
+            Image.new("L", (40, 60), 20).save(p2)
+            api = Api(Library(root / "store"), mock.MagicMock())
+            api.open_paths([str(folder)])
+            api.set_lines(0, [{"s": "first", "box": [0, 0, 10, 10]}])
+            api.set_lines(1, [{"s": "second", "box": [0, 0, 10, 10]}])
+            api.remove_page(0)
+            self.assertEqual(len(api.recent()), 1)
+            reopened = api.open_paths([str(folder)])
+            self.assertEqual(reopened["labels"], ["1.png", "2.png"])
+            self.assertEqual(api.page(0)["lines"][0]["s"], "first")
+            self.assertEqual(api.page(1)["lines"][0]["s"], "second")
+
+    def test_read_region_maps_coordinates_and_does_not_mutate_settings(self) -> None:
+        from mofu.core.detectors import DetectSettings
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "page.png"
+            Image.new("RGB", (400, 400), "white").save(path)
+            ocr = LocalOcr()
+            ocr.furigana = False
+            ocr.settings = DetectSettings(detector="yolo", imgsz=1536, tighten=False)
+            original = ocr.settings
+            observed_self_settings = []
+
+            def fake_candidates(img, floor, used):
+                observed_self_settings.append(ocr.settings)
+                return [(10.0, 20.0, 50.0, 80.0, 0.9, 0)] if img.size == (200, 200) else []
+
+            ocr._load_now = lambda: "CPU"
+            ocr._retake_card = lambda: None
+            ocr._yolo = lambda img, floor, used: []
+            ocr._candidates = fake_candidates
+            ocr._read_text = lambda crop: "あい"
+            items = ocr.read_region(path, (100, 100, 300, 300))
+            self.assertEqual(ocr.settings, original)
+            self.assertTrue(all(s == original for s in observed_self_settings))
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0]["text"], "あい")
+            self.assertTrue(items[0]["manual"])
+            self.assertEqual(items[0]["box_2d"], [300, 275, 450, 375])
+
     def test_single_stray_character_disagreed_by_vlm_is_dropped(self) -> None:
         ocr = LocalOcr()
         ocr.furigana = True
@@ -919,10 +997,6 @@ class TestNotes(unittest.TestCase):
         self.assertIn("a\n  → dong 1\n    dong 2", chapter.export_text(True))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestMovedChapters(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
@@ -955,6 +1029,17 @@ class TestMovedChapters(unittest.TestCase):
         other.save()
         third = self.open(moved, store="third")
         self.assertEqual(third.pages[0][0]["s"], "壱")
+
+    def test_open_project_finds_renamed_image_by_hash(self):
+        chapter = self.open(self.pages)
+        chapter.pages[0] = [{"s": "一", "box": [1, 2, 3, 4]}]
+        target = chapter.project_target()
+        chapter.save_project(target)
+        (self.pages / "1.png").rename(self.pages / "renamed.png")
+        api = Api(Library(self.root / "other"), mock.MagicMock())
+        opened = api.open_paths([str(target)])
+        self.assertEqual(opened["labels"], ["renamed.png", "2.png"])
+        self.assertEqual(api.page(0)["lines"][0]["s"], "一")
 
 
 class TestMessagesFollowTheLanguage(_Case):
@@ -1017,3 +1102,132 @@ class TestOneAtATime(unittest.TestCase):
             self.assertTrue(BROWSER_TITLE.match(title), title)
         for title in ("MoFu", "MoFu-demo.mp4 - VLC", "About MoFu - Google Chrome"):
             self.assertFalse(BROWSER_TITLE.match(title), title)
+
+
+@unittest.skipUnless(shutil.which("node"), "node runs the page's script")
+class TestEditorState(unittest.TestCase):
+    def _run(self, body: str):
+        web = Path(__file__).resolve().parents[1] / "src" / "mofu" / "web"
+        script = (web / "editor.js").read_text(encoding="utf-8")
+        script += "\nconst assert = require('assert');\n" + body
+        done = subprocess.run(["node"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout) if done.stdout.strip() else None
+
+    def test_ocr_reload_and_batch_clear_selection_and_edit_state(self) -> None:
+        self._run("""
+const ed = EDITOR.create();
+ed.loadPage([
+  {s: 'a', box: [0, 0, 10, 10]},
+  {s: 'b', box: [10, 0, 20, 10]},
+  {s: 'c', box: [20, 0, 30, 10]},
+  {s: 'd', box: [30, 0, 40, 10]},
+]);
+ed.select(1);
+ed.selectRange(3);
+ed.beginEdit(2);
+ed.setText(2, 'edited');
+assert.deepStrictEqual([...ed.pickedRows], [1, 2, 3]);
+
+// F6 single-page reread keeps one undo step but clears selection & edit buffer
+ed.replaceFromOcr([{s: 'new1', box: null}, {s: 'new2', box: null}, {s: 'new3', box: null}], {keepUndo: true});
+assert.strictEqual(ed.current, -1);
+assert.strictEqual(ed.anchor, -1);
+assert.strictEqual(ed.pickedRows.size, 0);
+assert.strictEqual(ed.editOrigin, null);
+assert.strictEqual(ed.typed, false);
+assert.strictEqual(ed.unread, false);
+assert.strictEqual(ed.undo(), true);
+assert.strictEqual(ed.lines[2].s, 'edited');
+assert.strictEqual(ed.current, -1);
+assert.strictEqual(ed.pickedRows.size, 0);
+
+// F5 batch page arrival resets selection, edit state AND prior undo history
+ed.select(0);
+ed.selectRange(2);
+ed.beginEdit(1);
+ed.setText(1, 'dirty');
+ed.replaceFromOcr([{s: 'batch1', box: null}], {keepUndo: false});
+assert.strictEqual(ed.current, -1);
+assert.strictEqual(ed.anchor, -1);
+assert.strictEqual(ed.pickedRows.size, 0);
+assert.strictEqual(ed.editOrigin, null);
+assert.strictEqual(ed.undo(), false);
+
+// Undo stack caps at 100 steps even across repeated F6 reloads
+for (let k = 0; k < 105; k++) ed.replaceFromOcr([{s: 'r' + k, box: null}], {keepUndo: true});
+assert.strictEqual(ed.undoCount, 100);
+        """)
+
+    def test_folding_sfx_drops_hidden_sfx_from_selection(self) -> None:
+        self._run("""
+const ed = EDITOR.create();
+ed.loadPage([
+  {s: 't1', box: null},
+  {s: 't2', box: null},
+  {s: 's1', box: null, sfx: true},
+  {s: 's2', box: null, sfx: true},
+]);
+// Select range spanning dialogue + SFX, focus back onto dialogue row, then fold SFX
+ed.select(1);
+ed.selectRange(3);
+ed.focusPicked(1);
+assert.deepStrictEqual([...ed.pickedRows], [1, 2, 3]);
+ed.clearSfxSelection();
+assert.deepStrictEqual([...ed.pickedRows], [1]);
+assert.strictEqual(ed.current, 1);
+assert.strictEqual(ed.anchor, 1);
+// Deleting now removes only dialogue t2, never hidden SFX s1/s2
+ed.removeLines();
+assert.deepStrictEqual(ed.lines.map(l => l.s), ['t1', 's1', 's2']);
+
+// When only SFX rows were selected (and anchor was also in SFX), folding clears selection completely
+ed.select(1);
+ed.selectRange(2);
+ed.clearSfxSelection();
+assert.strictEqual(ed.current, -1);
+assert.strictEqual(ed.anchor, -1);
+assert.strictEqual(ed.pickedRows.size, 0);
+        """)
+
+    def test_edit_discard_undo_and_structural_operations(self) -> None:
+        self._run("""
+const ed = EDITOR.create();
+ed.loadPage([
+  {s: 'hello world', box: [0, 0, 10, 10], note: 'n1'},
+  {s: 'second', box: [10, 10, 20, 20], note: 'n2'},
+  {s: 'boom', box: [20, 20, 30, 30], sfx: true},
+]);
+// Discard edit restores text and pops typing undo
+ed.beginEdit(0);
+ed.setText(0, 'oops');
+assert.strictEqual(ed.undoCount, 1);
+const disc = ed.discardEdit(0);
+assert.deepStrictEqual(disc, {changed: true, text: 'hello world'});
+assert.strictEqual(ed.undoCount, 0);
+assert.strictEqual(ed.editOrigin, null);
+
+// Split & join preserve box union and note join; cross-SFX join is rejected
+ed.beginEdit(0);
+assert.strictEqual(ed.splitLine(0, 5), true);
+assert.deepStrictEqual(ed.lines.slice(0, 2).map(l => l.s), ['hello', ' world']);
+assert.strictEqual(ed.editOrigin, null);
+assert.strictEqual(ed.joinWithPrevious(1), 5);
+assert.strictEqual(ed.lines[0].s, 'hello world');
+assert.strictEqual(ed.joinWithPrevious(2), null);
+
+// Multi-select move and drag keep dialogue before SFX and detect no-ops
+ed.select(0);
+ed.selectRange(1);
+assert.strictEqual(ed.moveLines(-1), false);
+assert.strictEqual(ed.dragToIndex([0, 1], 0, 0, false), 'noop');
+assert.strictEqual(ed.dragToSfx([0], 0), true);
+assert.deepStrictEqual(ed.lines.map(l => [l.s, !!l.sfx]), [['second', false], ['boom', true], ['hello world', true]]);
+assert.strictEqual(ed.undo(), true);
+assert.strictEqual(ed.editOrigin, null);
+assert.deepStrictEqual(ed.lines.map(l => l.s), ['hello world', 'second', 'boom']);
+        """)
+
+
+if __name__ == "__main__":
+    unittest.main()

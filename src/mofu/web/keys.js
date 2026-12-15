@@ -18,7 +18,7 @@ const app = {busy: () => !!(batch || singleRun), on(event, data){
     if (batch){batch.finished++; batch.done.add(data.index); batch.latest = data.index; paintRun(); paintDone()}
     // the view stays on the page just read until the next one is ready; never pull text from under typing
     if (list.contains(document.activeElement)) return;
-    if (data.index === index){lines = data.lines; unread = false; current = -1; paint()}
+    if (data.index === index){editor.replaceFromOcr(data.lines, {keepUndo: false}); paint()}
     else if (quiet()) showPage(data.index, true);
   } else if (event === 'failed'){
     if (batch){batch.finished++; batch.failed.push(data.index); paintRun()}
@@ -104,7 +104,7 @@ const ACTIONS = [
   ['gRead', 'askAI', 'F7', askAI],
   ['gEdit', 'undo', 'Ctrl+Z', undo],
   ['gEdit', 'redo', 'Ctrl+Y', redo],
-  ['gEdit', 'editLine', 'Enter', () => {if (current >= 0 && lines[current]) edit(current)}],
+  ['gEdit', 'editLine', 'Enter', () => {if (editor.current >= 0 && editor.lines[editor.current]) edit(editor.current)}],
   ['gEdit', 'up', 'Ctrl+ArrowUp', () => moveLine(-1)],
   ['gEdit', 'down', 'Ctrl+ArrowDown', () => moveLine(1)],
   ['gEdit', 'remove', 'Ctrl+Delete', () => removeLine()],
@@ -160,7 +160,7 @@ addEventListener('keydown', e => {
   if (combo === 'Space' && picks.length && !typing){e.preventDefault(); return readPicks()}
   if (typing && !e.ctrlKey && !e.altKey && !/^F\d+$/.test(combo)) return;           // that is text being typed
   if (!typing && !home && !quiet()){
-    if (!$('#pages').contains(e.target) && (combo === 'ArrowUp' || combo === 'ArrowDown' || combo === 'Shift+ArrowUp' || combo === 'Shift+ArrowDown') && lines.length){
+    if (!$('#pages').contains(e.target) && (combo === 'ArrowUp' || combo === 'ArrowDown' || combo === 'Shift+ArrowUp' || combo === 'Shift+ArrowDown') && editor.lines.length){
       e.preventDefault(); return stepSelect(e.key === 'ArrowUp' ? -1 : 1, e.shiftKey);
     }
   }

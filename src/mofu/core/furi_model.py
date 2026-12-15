@@ -22,6 +22,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from mofu.core.library import data_dir
 from mofu.core.messages import Bilingual
 
 FOLDER = "paddleocr-vl-manga"
@@ -44,6 +45,25 @@ def pick_device(listing: str, card: str) -> str:
     return ""
 
 
+def _kernel32():
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = ctypes.c_void_p
+    kernel.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+    kernel.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    return kernel
+
+
+def _log_job_failure(step: str, error: int) -> None:
+    try:
+        folder = data_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(folder / "furi.log", "a", encoding="utf-8") as out:
+            out.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {step} failed (error={error})\n")
+    except OSError:
+        pass
+
+
 def _end_with_this_program(process: subprocess.Popen) -> None:
     """Have Windows end the server when this program ends, even if it is killed: it holds gigabytes."""
     if sys.platform != "win32":
@@ -55,14 +75,20 @@ def _end_with_this_program(process: subprocess.Popen) -> None:
                     ("g", ctypes.c_uint32), ("h", ctypes.c_uint32), ("io", ctypes.c_ulonglong * 6),
                     ("rest", ctypes.c_size_t * 4)]
 
-    kernel = ctypes.windll.kernel32
-    kernel.CreateJobObjectW.restype = ctypes.c_void_p
-    kernel.SetInformationJobObject.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
-    kernel.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    kernel = _kernel32()
     job = kernel.CreateJobObjectW(None, None)
+    if not job:
+        _log_job_failure("CreateJobObjectW", ctypes.get_last_error())
+        return
     limits = Limits(flags=0x2000)                                   # kill when the last handle closes
-    kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
-    kernel.AssignProcessToJobObject(job, int(process._handle))
+    if not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
+        _log_job_failure("SetInformationJobObject", ctypes.get_last_error())
+        kernel.CloseHandle(job)
+        return
+    if not kernel.AssignProcessToJobObject(job, int(process._handle)):
+        _log_job_failure("AssignProcessToJobObject", ctypes.get_last_error())
+        kernel.CloseHandle(job)
+        return
     process._job = job                                              # the handle lives as long as the process object
 
 
@@ -149,3 +175,7 @@ class FuriganaModel:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 process.kill()
+        job = getattr(process, "_job", None) if process is not None else None
+        if job and sys.platform == "win32":
+            _kernel32().CloseHandle(job)
+            process._job = None

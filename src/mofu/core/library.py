@@ -194,6 +194,7 @@ class Chapter:
         if index < 0 or index >= len(self.files):
             return False
         self.files.pop(index)
+        self.key = hashlib.sha1("\n".join(map(str, self.files)).encode()).hexdigest()[:16]
         self.pages = {(k - 1 if k > index else k): v for k, v in self.pages.items() if k != index}
         self.original = {(k - 1 if k > index else k): v for k, v in self.original.items() if k != index}
         self.page = min(self.page, len(self.files) - 1) if self.files else 0
@@ -252,12 +253,13 @@ class Library:
         """Newest first, leaving out chapters whose files have gone."""
         return [r for r in _read(self.store / "recent.json", []) if r.get("files") and Path(r["files"][0]).is_file()]
 
-    def remember(self, chapter: Chapter) -> None:
+    def remember(self, chapter: Chapter, replace_key: str = "") -> None:
         entry = {"key": chapter.key, "name": chapter.name, "files": [str(f) for f in chapter.files],
                  "folder": str(chapter.folder) if chapter.folder else "", "read": len(chapter.pages),
                  "when": time.time()}
+        drop = {chapter.key, replace_key} if replace_key else {chapter.key}
         with _CHANGING:
-            others = [r for r in self.recent() if r.get("key") != chapter.key]
+            others = [r for r in self.recent() if r.get("key") not in drop]
             _write(self.store / "recent.json", [entry, *others][:RECENT_LIMIT])
 
     def chapter(self, files: list[Path], folder: Path | None) -> Chapter:

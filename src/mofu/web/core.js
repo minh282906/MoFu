@@ -6,8 +6,9 @@ const rubied = (whole, base, reading) => FURIGANA.html(base, reading);
 const ruby = s => esc(s).replace(/｜([^《｜]+)《([^》]*)》/g, rubied)
   .replace(/([一-鿿㐀-䶿々]+)《([^》]*)》/g, rubied);
 
-let api, lang = 'vi', recent = [], chapter = null, index = 0, lines = [], unread = false, size = [1, 1];
-let current = -1, anchor = -1, pickedRows = new Set(), zoom = 0, undos = [], redos = [], typed = false, editOrigin = null, seen = null, keymap = {}, prefs = {}, model = {state:'idle', detail:''}, batch = null, singleRun = null, furiExport = true;
+let api, lang = 'vi', recent = [], chapter = null, index = 0, size = [1, 1];
+let zoom = 0, seen = null, keymap = {}, prefs = {}, model = {state:'idle', detail:''}, batch = null, singleRun = null, furiExport = true;
+const editor = EDITOR.create();
 const t = () => TEXT[lang];
 // one cross-fade for the whole window; a hidden window cannot animate, it just changes
 function fade(change){
@@ -48,7 +49,7 @@ function words(){
 // furigana: shown or hidden is the reader's choice, and it can only be made on a page that has some
 let furiShown = true;
 function paintFuri(){
-  const has = lines.some(l => ruby(l.s).includes('<ruby')), button = $('#furi');
+  const has = editor.lines.some(l => ruby(l.s).includes('<ruby')), button = $('#furi');
   button.disabled = !has; button.setAttribute('aria-pressed', has && furiShown);
   $('aside').classList.toggle('nofuri', !furiShown);
 }
@@ -59,8 +60,8 @@ function paintStatus(){
   m.textContent = model.state === 'loading' ? w.loading : model.state === 'error' ? w.failed : used ? deviceLine(used) : '';
   m.title = used ? deviceDetail(used) : '';
   m.classList.toggle('error', model.state === 'error');
-  const effects = lines.filter(l => l.sfx).length;
-  $('#count').textContent = chapter ? w.count(lines.length - effects) + (effects ? ` · ${effects} SFX` : '') : '';
+  const effects = editor.lines.filter(l => l.sfx).length;
+  $('#count').textContent = chapter ? w.count(editor.lines.length - effects) + (effects ? ` · ${effects} SFX` : '') : '';
   $('#dims').textContent = chapter ? `${size[0]} × ${size[1]}` : '';
 }
 // what each part runs on, short in the corner; the card's name and why the processor is used on hover
@@ -80,7 +81,7 @@ function hideUnreadHint(){
 }
 function paintNotes(){
   const empty = $('#empty');
-  if (chapter && unread && !quiet()){
+  if (chapter && editor.unread && !quiet()){
     if (!unreadHintShown){
       unreadHintShown = true;
       empty.textContent = t().unread;
@@ -154,7 +155,7 @@ async function showPage(i, byBatch){
   await flush();
   const turn = ++showing, data = await api.page(i);
   if (turn !== showing) return;                       // a later page was asked for meanwhile
-  index = i; size = data.size; unread = data.lines === null; lines = data.lines || []; undos = []; redos = []; seen = null; current = -1; anchor = -1; pickedRows = new Set(); picks = []; cancelShiftDraw();
+  index = i; size = data.size; editor.loadPage(data.lines); seen = null; picks = []; cancelShiftDraw();
   $('#page').src = data.image;
   $('#pager').textContent = `${i+1} / ${chapter.labels.length}`;
   $$('#pages figure').forEach(f => f.toggleAttribute('aria-current', +f.dataset.i === i));

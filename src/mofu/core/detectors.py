@@ -56,8 +56,6 @@ def recommended(detector: str) -> DetectSettings:
     detector = detector if detector in DETECTOR_LABELS else DetectSettings.detector
     if detector == "ogkalu":
         return DetectSettings(detector, conf=0.45, iou=0.6, imgsz=640)
-    if detector == "ctd":
-        return DetectSettings(detector, conf=0.25, iou=0.6, imgsz=1024)
     return DetectSettings(detector, conf=0.35, imgsz=1536)
 
 
@@ -95,35 +93,50 @@ class RtDetrDetector:
         return [b for kind in ("text", "bubble") for b in _nms([f for f in found if f[5] == kind], iou)]
 
 
-class CtdDetector:
-    """dmMaze/comic-text-detector (ONNX export): text blocks of Japanese and western comics."""
+STRIDE = 32                    # the detector wants both sides in steps of this
+DETECT_IOU = 0.7
 
-    SIZE = 1024
-    fixed_size = SIZE
 
-    def __init__(self, session: Any) -> None:
-        self.session = session
+def letterbox(pixels: np.ndarray, side: int) -> tuple[np.ndarray, float, tuple[int, int]]:
+    """(canvas, scale, (left, top)): the page's long side becomes side, and grey fills up to the next step of
+    STRIDE only, the way the detector was run when its settings were measured."""
+    height, width = pixels.shape[:2]
+    scale = side / max(width, height)
+    new_w, new_h = round(width * scale), round(height * scale)
+    full_w, full_h = (-(-length // STRIDE) * STRIDE for length in (new_w, new_h))
+    left, top = (full_w - new_w) // 2, (full_h - new_h) // 2
+    canvas = np.full((full_h, full_w, 3), 114, dtype=np.uint8)
+    canvas[top:top + new_h, left:left + new_w] = cv2.resize(pixels, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+    return canvas, scale, (left, top)
 
-    def candidates(self, image: Image.Image, floor: float, iou: float, imgsz: int) -> list[tuple]:
-        width, height = image.size
-        scale = self.SIZE / max(width, height)
-        new_w, new_h = round(width * scale), round(height * scale)
-        canvas = np.zeros((self.SIZE, self.SIZE, 3), np.uint8)          # padded on the right and bottom only
-        canvas[:new_h, :new_w] = cv2.resize(np.asarray(image.convert("RGB")), (new_w, new_h), interpolation=cv2.INTER_LINEAR)
-        blocks = self.session.run(["blk"], {"images": canvas.transpose(2, 0, 1)[None].astype(np.float32) / 255.0})[0][0]
-        confidence = blocks[:, 4] * blocks[:, 5:].max(axis=1)
-        found = []
-        for (cx, cy, w, h), score in zip(blocks[confidence > floor, :4], confidence[confidence > floor]):
-            found.append((max(0.0, float(cx - w / 2) / scale), max(0.0, float(cy - h / 2) / scale),
-                          min(float(width), float(cx + w / 2) / scale), min(float(height), float(cy + h / 2) / scale),
-                          float(score), "text"))
-        return _nms(found, iou)
+
+def decode_detections(output: np.ndarray, scale: float, pad: tuple[int, int], size: tuple[int, int],
+                      floor: float, iou: float = DETECT_IOU) -> list[tuple]:
+    """[(x1, y1, x2, y2, confidence, class)] in image pixels from the raw output [1, 4 + classes, candidates].
+    Overlapping candidates are suppressed within each class."""
+    rows = output[0].T
+    scores = rows[:, 4:]
+    best = scores.argmax(axis=1)
+    boxes = []
+    for cls in range(scores.shape[1]):
+        keep = (best == cls) & (scores[:, cls] > floor)
+        if not keep.any():
+            continue
+        cx, cy, w, h = rows[keep, :4].T
+        confidence = scores[keep, cls]
+        corners = np.stack([cx - w / 2, cy - h / 2, w, h], axis=1)
+        chosen = cv2.dnn.NMSBoxes(corners.tolist(), confidence.tolist(), floor, iou)
+        for i in np.asarray(chosen).reshape(-1):
+            x, y, bw, bh = corners[i]
+            box = ((x - pad[0]) / scale, (y - pad[1]) / scale, (x + bw - pad[0]) / scale, (y + bh - pad[1]) / scale)
+            boxes.append((max(0.0, float(box[0])), max(0.0, float(box[1])),
+                          min(float(size[0]), float(box[2])), min(float(size[1]), float(box[3])),
+                          float(confidence[i]), cls))
+    return boxes
 
 
 ONNX_DETECTORS = {
     "ogkalu": (RtDetrDetector, Path("ogkalu") / "detector.onnx"),
-    "ogkalu-nho": (RtDetrDetector, Path("ogkalu") / "detector-v4-s_int8.onnx"),
-    "ctd": (CtdDetector, Path("ctd") / "comictextdetector.pt.onnx"),
 }
 
 

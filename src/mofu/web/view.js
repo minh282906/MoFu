@@ -132,7 +132,7 @@ view.addEventListener('click', e => {
     if (e.shiftKey) selectRange(idx, true);
     else if (e.ctrlKey || e.metaKey) togglePick(idx, true);
     else select(idx);
-    if (current >= 0) rowOf(current)?.querySelector('.n')?.focus({preventScroll:true});
+    if (editor.current >= 0) rowOf(editor.current)?.querySelector('.n')?.focus({preventScroll:true});
   }
   else {document.activeElement?.blur(); select(-1)}
 });

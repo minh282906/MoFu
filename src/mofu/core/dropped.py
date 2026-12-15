@@ -47,24 +47,26 @@ def receive(store: Path, token: str, relative: str, content: BinaryIO, length: i
             length -= len(chunk)
 
 
-def _known_folders(recent: list[dict]) -> list[Path]:
+def _known_folders(store: Path, recent: list[dict]) -> list[Path]:
     """Where recent chapters lie, and the folders beside them: the next chapter is often there."""
+    dropped_root = store / DROPPED
     found: dict[Path, None] = {}
     for entry in recent:
         for folder in dict.fromkeys(Path(f).parent for f in entry.get("files", [])):
-            if DROPPED not in folder.parts:
+            if not folder.is_relative_to(dropped_root):
                 found[folder] = None
     for folder in list(found):
         try:
-            found.update(dict.fromkeys(p for p in folder.parent.iterdir() if p.is_dir() and p.name != DROPPED))
+            found.update(dict.fromkeys(p for p in folder.parent.iterdir()
+                                       if p.is_dir() and not p.is_relative_to(dropped_root)))
         except OSError:
             pass
     return list(found)[:MOST_FOLDERS]
 
 
-def _originals(files: list[Path], recent: list[dict]) -> list[Path] | None:
+def _originals(store: Path, files: list[Path], recent: list[dict]) -> list[Path] | None:
     """The same files, byte for byte and by name, in one folder already known."""
-    for folder in _known_folders(recent):
+    for folder in _known_folders(store, recent):
         there = [folder / f.name for f in files]
         try:
             if all(t.is_file() and t.stat().st_size == f.stat().st_size for t, f in zip(there, files)) \
@@ -84,7 +86,7 @@ def settle(store: Path, token: str, recent: list[dict]) -> tuple[list[Path], boo
     top = {p.relative_to(incoming).parts[0] for p in files}
     one_folder = len(top) == 1 and (incoming / next(iter(top))).is_dir()
 
-    originals = _originals(files, recent) if len({f.parent for f in files}) == 1 else None
+    originals = _originals(store, files, recent) if len({f.parent for f in files}) == 1 else None
     if originals:
         shutil.rmtree(incoming, ignore_errors=True)
         folder = originals[0].parent
@@ -96,7 +98,10 @@ def settle(store: Path, token: str, recent: list[dict]) -> tuple[list[Path], boo
     listing = "\n".join(f"{p.relative_to(incoming).as_posix()}:{p.stat().st_size}" for p in files)
     kept = store / DROPPED / hashlib.sha1(listing.encode()).hexdigest()[:16]
     shutil.rmtree(kept, ignore_errors=True)
-    incoming.rename(kept)
+    if kept.exists():
+        kept = incoming
+    else:
+        incoming.rename(kept)
     _clear(store, recent, kept)
     if one_folder:
         return [kept / next(iter(top))], True

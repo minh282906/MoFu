@@ -87,15 +87,21 @@ def main_graphics_card(built_in: bool = False) -> tuple[int, str]:
         if ctypes.windll.dxgi.CreateDXGIFactory1(ctypes.byref(iid), ctypes.byref(factory)) != 0:
             return -1, ""
         best, index = (-1, "", -1 if built_in else 1 << 30), 0
-        while True:
-            adapter = ctypes.c_void_p()
-            if call(factory, 12, ctypes.c_uint, index, ctypes.c_void_p, ctypes.byref(adapter)) != 0:  # EnumAdapters1
-                break
-            info = Description()
-            call(adapter, 10, ctypes.c_void_p, ctypes.byref(info))                                   # GetDesc1
-            if not info.flags & 2 and info.video > best[2]:                                         # not software
-                best = (index, info.name, info.video)
-            index += 1
+        try:
+            while True:
+                adapter = ctypes.c_void_p()
+                if call(factory, 12, ctypes.c_uint, index, ctypes.c_void_p, ctypes.byref(adapter)) != 0:  # EnumAdapters1
+                    break
+                try:
+                    info = Description()
+                    call(adapter, 10, ctypes.c_void_p, ctypes.byref(info))                                   # GetDesc1
+                    if not info.flags & 2 and info.video > best[2]:                                         # not software
+                        best = (index, info.name, info.video)
+                finally:
+                    call(adapter, 2)
+                index += 1
+        finally:
+            call(factory, 2)
         return best[0], best[1]
     except (OSError, ValueError, AttributeError):
         return -1, ""

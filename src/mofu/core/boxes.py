@@ -19,6 +19,10 @@ def area(box: tuple) -> float:
     return max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
 
 
+def overlap_area(a: tuple, b: tuple) -> float:
+    return area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
+
+
 def drop_nested(found: list[tuple]) -> list[tuple]:
     """From [(x1, y1, x2, y2, confidence)], one box per block. When one box lies inside another, the larger
     stays (the smaller is part of the same text), unless the model hardly believes in the larger one: then it
@@ -28,8 +32,7 @@ def drop_nested(found: list[tuple]) -> list[tuple]:
     for i, big in enumerate(boxes):
         for j in range(i + 1, len(boxes)):
             small = boxes[j]
-            overlap = (max(big[0], small[0]), max(big[1], small[1]), min(big[2], small[2]), min(big[3], small[3]))
-            if i in gone or j in gone or area(overlap) < NESTED_SHARE * area(small):
+            if i in gone or j in gone or overlap_area(big, small) < NESTED_SHARE * area(small):
                 continue
             gone.add(i if big[4] < WEAK_SHARE * small[4] else j)
     return [box[:4] for k, box in enumerate(boxes) if k not in gone]
@@ -43,7 +46,7 @@ def merge_effects(found: list[tuple]) -> list[tuple]:
     for box in sorted(found, key=lambda b: -b[4]):
         while True:
             for other in kept:
-                shared = area((max(box[0], other[0]), max(box[1], other[1]), min(box[2], other[2]), min(box[3], other[3])))
+                shared = overlap_area(box, other)
                 share = shared / max(1.0, min(area(box), area(other)))
                 if share >= SAME_EFFECT or (share >= CLIPPED and box[4] < WEAK_CLIP * other[4]):
                     break
@@ -61,15 +64,12 @@ def merge_effects(found: list[tuple]) -> list[tuple]:
 def split_lumps(first: list[tuple], second: list[tuple], threshold: float) -> list[tuple]:
     """first without the doubtful text boxes that swallow several blocks (a column of comments on a screen),
     where the second detector sees those blocks one by one. Boxes are (x1, y1, x2, y2, confidence, class)."""
-    def shared(a: tuple, b: tuple) -> float:
-        return area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
-
     def lump(box: tuple) -> bool:
         if box[5] != TEXT_CLASS or not threshold < box[4] < LUMP_CONF:
             return False
         parts: list[tuple] = []
         for other in sorted(second, key=area):
-            if shared(box, other) >= 0.6 * area(other) and all(shared(other, p) < 0.3 * area(p) for p in parts):
+            if overlap_area(box, other) >= 0.6 * area(other) and all(overlap_area(other, p) < 0.3 * area(p) for p in parts):
                 parts.append(other)
         return len(parts) >= LUMP_PARTS
 
@@ -148,8 +148,7 @@ def contact_padded(box: tuple, others: list[tuple], width: int, height: int,
     cap = min(box[2] - box[0], box[3] - box[1]) * cap_share
     grow = [cap, cap, cap, cap]                                    # left, top, right, bottom
     for other in others:
-        shared = (max(box[0], other[0]), max(box[1], other[1]), min(box[2], other[2]), min(box[3], other[3]))
-        if area(shared) >= NESTED_SHARE * min(area(box), area(other)):
+        if overlap_area(box, other) >= NESTED_SHARE * min(area(box), area(other)):
             continue
         gaps = [max(other[a] - box[a + 2], box[a] - other[a + 2]) for a in (0, 1)]   # negative: overlapping
         axis = 0 if gaps[0] >= gaps[1] else 1                      # the axis that keeps the two apart

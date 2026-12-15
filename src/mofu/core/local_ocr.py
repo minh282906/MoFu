@@ -26,6 +26,8 @@ from PIL import Image
 from mofu.core import panels as layout
 from mofu.core import ruby
 from mofu.core.boxes import (
+    NESTED_SHARE,
+    SAME_EFFECT,
     TEXT_CLASS,
     area,
     contact_padded,
@@ -33,12 +35,21 @@ from mofu.core.boxes import (
     label_candidates,
     merge_effects,
     next_to,
+    overlap_area,
     reading_order,
     split_lumps,
     to_box_2d,
 )
-from mofu.core.detector_io import decode_detections, letterbox
-from mofu.core.detectors import ONNX_DETECTORS, DetectSettings, dot_line, recommended, split_dot_columns, tighten_to_ink
+from mofu.core.detectors import (
+    ONNX_DETECTORS,
+    DetectSettings,
+    decode_detections,
+    dot_line,
+    letterbox,
+    recommended,
+    split_dot_columns,
+    tighten_to_ink,
+)
 from mofu.core.furi_model import COMMIT_NEEDED_GB as FURIGANA_NEEDS_GB
 from mofu.core.furi_model import FuriganaModel
 from mofu.core.hardware import ModelThread, free_commit_gb, main_graphics_card
@@ -49,10 +60,8 @@ from mofu.core.reading_checks import _MARKS, agreed, effect_choice, gibberish, l
 DOTS = re.compile(r"[.…‥・]{2,}")
 DEBUG_FLOOR = 0.01             # the debug view also shows what the model hardly believes in
 BLOCKER_CONF = 0.05            # even a doubtful box stops its neighbours' crops from growing into it
-NESTED_SHARE = 0.8             # a box lying this much inside a larger one is the same text again
 WIDE_VIEW = 640                # page size of the second look for big sound effects
 WIDE_EFFECT = 1.5              # a sound effect this much wider than tall is read without a margin
-SAME_EFFECT = 0.5              # two sound-effect boxes sharing this much of the smaller are one effect
 DETECTOR_FILE = "manga-text.onnx"   # exported from the detector's best.pt; accepts any size
 OCR_FOLDER = "hayai-onnx"
 READER_PRECISION = "int8"      # what the model's author ships for processors
@@ -371,10 +380,9 @@ class LocalOcr:
                 return again
         return ""
 
-    def _detect(self, image: Image.Image) -> tuple[list[tuple], list[tuple], list[tuple]]:
+    def _detect_with(self, image: Image.Image, used: DetectSettings) -> tuple[list[tuple], list[tuple], list[tuple]]:
         """([(x1, y1, x2, y2, confidence)] of the text the app reads, every box that limits a crop, the sound
         effects as [(x1, y1, x2, y2, confidence)])."""
-        used = self.settings
         # the transformer detectors' doubtful guesses are mostly noise, so only the YOLO ones are looked at
         floor = min(used.conf, used.sfx_conf, BLOCKER_CONF) if used.detector.startswith("yolo") else used.conf
         found = self._candidates(image, floor, used)
@@ -385,6 +393,9 @@ class LocalOcr:
             effects += [box[:5] for box in self._yolo(image, used.sfx_conf, replace(used, imgsz=WIDE_VIEW))
                         if box[5] != TEXT_CLASS]
         return [box for box in text if box[4] > used.conf], [box[:4] for box in text], effects
+
+    def _detect(self, image: Image.Image) -> tuple[list[tuple], list[tuple], list[tuple]]:
+        return self._detect_with(image, self.settings)
 
     def inspect(self, path: Path) -> list[dict]:
         """Every candidate on a page with its confidence and fate, for the debug view."""
@@ -422,8 +433,7 @@ class LocalOcr:
         first = split_lumps(first, second, used.conf)
         taken = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
         for box in second:
-            if all(area((max(box[0], t[0]), max(box[1], t[1]), min(box[2], t[2]), min(box[3], t[3])))
-                   < 0.3 * min(area(box), area(t)) for t in taken):
+            if all(overlap_area(box, t) < 0.3 * min(area(box), area(t)) for t in taken):
                 # its own threshold has been applied; make sure the first detector's does not drop it again
                 first.append((*box[:4], max(box[4], used.conf + 0.001), box[5]))
         return first
@@ -448,10 +458,10 @@ class LocalOcr:
         output = self._detector.run(None, {self._detector.get_inputs()[0].name: tensor})[0]
         return decode_detections(output, scale, pad, image.size, floor, used.iou)
 
-    def _read_blocks(self, image: Image.Image) -> list[tuple[str, tuple, bool]]:
+    def _read_blocks(self, image: Image.Image, settings: DetectSettings | None = None) -> list[tuple[str, tuple, bool]]:
         """[(text, box in image pixels, is a sound effect)]: the text in reading order, then the effects."""
-        used = self.settings
-        confident, blockers, effects = self._detect(image)
+        used = settings or self.settings
+        confident, blockers, effects = self._detect(image) if settings is None else self._detect_with(image, used)
         boxes = drop_nested(confident)
         raw = effects
         effects = merge_effects(raw) if self.sfx else []
@@ -484,18 +494,15 @@ class LocalOcr:
         # An effect already read as text is not listed twice: one that speech covers half of. A word drawn
         # large may well have a speech block inside its box and is still an effect.
         effects = [tuple(int(v) for v in e) for e in effects
-                   if sum(area((max(e[0], b[0]), max(e[1], b[1]), min(e[2], b[2]), min(e[3], b[3])))
-                          for b in boxes) < 0.5 * area(e)]
-        sure = {box: max((r[4] for r in raw if area((max(r[0], box[0]), max(r[1], box[1]), min(r[2], box[2]),
-                                                      min(r[3], box[3]))) >= SAME_EFFECT * min(area(r), area(box))),
+                   if sum(overlap_area(e, b) for b in boxes) < 0.5 * area(e)]
+        sure = {box: max((r[4] for r in raw if overlap_area(r, box) >= SAME_EFFECT * min(area(r), area(box))),
                          default=1.0) for box in effects}
         for box in reading_order(effects, panels):
             # A word drawn across the page is read from its own box: the margin that helps speech brings in so
             # much art around big lettering that the reader gives up after the first letter.
             wide = box[2] - box[0] >= WIDE_EFFECT * (box[3] - box[1])
             crop = box if wide else contact_padded(box, blockers + effects, *image.size, used.pad_cap)
-            shown, inside = image, [b for b in boxes if area((max(box[0], b[0]), max(box[1], b[1]),
-                                    min(box[2], b[2]), min(box[3], b[3]))) >= NESTED_SHARE * area(b)]
+            shown, inside = image, [b for b in boxes if overlap_area(box, b) >= NESTED_SHARE * area(b)]
             if inside:                                  # blank out the speech, or the reader reads that
                 shown = image.copy()
                 for b in inside:
@@ -596,11 +603,8 @@ class LocalOcr:
         # lettering is far larger than any it knows, and only scraps of a block are found.
         scaled = used.imgsz * max(crop.size) / max(page.size)
         size = min(used.imgsz, max(REGION_MIN_SIDE, -(-int(scaled) // 32) * 32))
-        self.settings = replace(used, imgsz=size)
-        try:
-            found_raw = self._read_blocks(crop)
-        finally:
-            self.settings = used
+        region_settings = replace(used, imgsz=size)
+        found_raw = self._read_blocks(crop, settings=region_settings)
         found: list[tuple[str, tuple, bool]] = []
         for text, box, sfx in found_raw:
             kept = self._region_text_ok(crop, crop_gray, box, text, from_detector=True)
@@ -617,12 +621,10 @@ class LocalOcr:
             return []
         crop_confs: list[float | None] = [None] * len(found)
         floor = 0.01 if used.detector.startswith("yolo") else 0.05
-        crop_cands = [c for c in self._candidates(crop, floor, replace(used, imgsz=size)) if c[4] > floor]
+        crop_cands = [c for c in self._candidates(crop, floor, region_settings) if c[4] > floor]
         for i, (_, box, _) in enumerate(found):
             best_conf = max(
-                (c[4] for c in crop_cands
-                 if area((max(c[0], box[0]), max(c[1], box[1]), min(c[2], box[2]), min(c[3], box[3])))
-                 >= 0.4 * min(area(c), area(box))),
+                (c[4] for c in crop_cands if overlap_area(c, box) >= 0.4 * min(area(c), area(box))),
                 default=0.0 if manual_fallback else None,
             )
             crop_confs[i] = round(float(best_conf), 2) if best_conf is not None else None
@@ -633,10 +635,8 @@ class LocalOcr:
         speech = [t for t in seen if t[5] == TEXT_CLASS and t[4] > used.conf]
         for i, (text, box, _) in enumerate(found):
             there = (box[0] + region[0], box[1] + region[1], box[2] + region[0], box[3] + region[1])
-            if any(area((max(e[0], there[0]), max(e[1], there[1]), min(e[2], there[2]), min(e[3], there[3])))
-                   >= 0.5 * min(area(e), area(there)) for e in effects) and not any(
-                    area((max(t[0], there[0]), max(t[1], there[1]), min(t[2], there[2]), min(t[3], there[3])))
-                    >= 0.5 * area(there) for t in speech):
+            if any(overlap_area(e, there) >= 0.5 * min(area(e), area(there)) for e in effects) and not any(
+                    overlap_area(t, there) >= 0.5 * area(there) for t in speech):
                 found[i] = (text, box, True)
         left, top = region[0], region[1]
         return [
