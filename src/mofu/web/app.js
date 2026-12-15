@@ -10,7 +10,7 @@ press('#openImages', opener('open_images'));
 press('#navbtn', turnNav);
 for (const name of ['open', 'ocr', 'reread', 'reset', 'region', 'prev', 'next', 'seeBoxes', 'askAI'])
   press(`[data-tip="${name}"]`, () => ACTIONS.find(a => a[1] === name)[3]());
-press('[data-tip="save"]', () => toggleSaveMenu($('[data-tip="save"]')));
+press('[data-tip="save"]', () => {hide(); toggleSaveMenu($('[data-tip="save"]'))});
 press('[data-tip="settings"]', () => {closeSaveMenu(); openSettings()});
 press('#minus', () => step(.8));
 press('#plus', () => step(1.25));
@@ -59,6 +59,7 @@ splitter($('#navsplit'), 'navw', e => e.clientX - 2, 110, () => 260);
 const tip = $('#tip'); let wait = 0, shownAt = 0, over = null;
 function hide(){clearTimeout(wait); if (tip.classList.contains('on')) shownAt = Date.now(); tip.classList.remove('on'); over = null}
 function show(el){
+  if (!$('#savemenu').hidden) return;
   tip.textContent = helpFor(el.dataset.tip); const r = el.getBoundingClientRect();
   tip.style.left = Math.max(4, Math.min(innerWidth - tip.offsetWidth - 4, r.left + r.width/2 - tip.offsetWidth/2)) + 'px';
   const below = r.bottom + 6;
@@ -66,6 +67,7 @@ function show(el){
   tip.classList.add('on');
 }
 function offer(el){
+  if (!$('#savemenu').hidden){hide(); return}
   if (el === over) return;
   const warm = tip.classList.contains('on') || Date.now() - shownAt < 300; hide(); over = el;
   if (el) wait = setTimeout(() => show(el), warm ? 0 : 500);
@@ -85,7 +87,7 @@ async function start(){
   keymap = s.keys || {}; prefs = {furigana_read: s.furigana_read, sound: s.sound, one_click_edit: s.one_click_edit, app_one_click_edit: s.app_one_click_edit, update_check: s.update_check, update_skipped: s.update_skipped, shift_mark: s.shift_mark === 'hover' ? 'hover' : 'drag', sfx_read: s.sfx_read, sfx_export: s.sfx_export, note_export: s.note_export, notes_all: s.notes_all, sfx_open: s.sfx_open, dev: !!boot.dev, seeAll: false};
   setTextSize(s.textsize);
   showNotes(!!s.notes_all);
-  $('[data-tip="seeBoxes"]').hidden = $('[data-tip="askAI"]').hidden = !prefs.dev;
+  $('[data-tip="seeBoxes"]').hidden = !prefs.dev;
   words();
   if (model.state !== 'ready') api.load_models();
   api.app_info().then(info => {appVersion = info.version; paintVersion(); if (prefs.update_check) lookForUpdate(false)});
