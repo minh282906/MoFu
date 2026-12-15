@@ -21,7 +21,7 @@ from mofu.core.boxes import merge_effects, split_lumps
 from mofu.core.detectors import tighten_to_ink
 from mofu.core.furi_model import pick_device
 from mofu.core.images import find_pages
-from mofu.core.library import Library, carry_notes
+from mofu.core.library import DEFAULTS, Library, carry_notes
 from mofu.core.local_ocr import LocalOcr, NotEnoughMemoryError, check_memory
 from mofu.core.reading_checks import agreed, weak_effect
 
@@ -485,6 +485,15 @@ class TestListedFurigana(unittest.TestCase):
         out = ruby.attach("幼馴染", ["おさな な じみ"], lambda: "｜幼馴《おさなな》染", places=lambda: [])
         self.assertEqual(out, "｜幼馴《おさなな》染")
 
+    def test_a_kana_left_over_goes_to_the_first_kanji_when_the_rest_are_taken(self) -> None:
+        # 伊 is not known to sound だ, while 達 can sound て
+        out = ruby.attach("伊達イノハ", ["だ て"], lambda: "伊達イノハ", places=lambda: [(0, 2)])
+        self.assertEqual(out, "｜伊達《だて》イノハ")
+        out = ruby.attach("伊達イノハ", ["だ て"], lambda: "｜伊達《だて》イノハ", places=lambda: [])
+        self.assertEqual(out, "｜伊達《だて》イノハ")
+        out = ruby.attach("伊達イノハ", ["だ て"], lambda: "伊｜達《て》イノハ", places=lambda: [])
+        self.assertEqual(out, "伊｜達《て》イノハ")
+
     def test_a_small_tsu_the_listing_dropped_is_taken_from_a_look_that_saw_it(self) -> None:
         # the closer look saw it
         out = ruby.attach("覆さ", ["くがえ"], lambda: "覆さ", lambda: ["くつがえ"], places=lambda: [(0, 1)])
@@ -567,12 +576,16 @@ class TestKanaOverTheirKanji(unittest.TestCase):
     def test_a_reading_is_cut_only_where_the_kanji_can_be_read_that_way(self) -> None:
         web = Path(__file__).resolve().parents[1] / "src" / "mofu" / "web"
         cases = [("魔王", "まおう"), ("話成績", "わせいせき"), ("学校", "がっこう"), ("人々", "ひとびと"), ("勉強", "ベンキョウ"),
-                 ("今日", "きょう"), ("真面目", "まじめ"), ("女の人", "リリさん"), ("王", "おう")]
+                 ("今日", "きょう"), ("真面目", "まじめ"), ("女の人", "リリさん"), ("王", "おう"),
+                 ("六楔臣", "ろくけつしん"), ("六楔臣", "ろくけっしん"), ("楔臣", "けつしん"), ("六楔", "ろくけつ"),
+                 ("伊達", "だて"), ("1人", "ひとり"), ("六楔楔", "ろくけつけつ")]
         script = "".join((web / name).read_text(encoding="utf-8") for name in ("readings.js", "furigana.js"))
         script += f"process.stdout.write(JSON.stringify({json.dumps(cases)}.map(c => FURIGANA.split(...c))))"
         done = subprocess.run(["node"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(json.loads(done.stdout), [["ま", "おう"], ["わ", "せい", "せき"], ["がっ", "こう"], ["ひと", "びと"],
-                                                   ["ベン", "キョウ"], None, None, None, None], done.stderr)
+                                                   ["ベン", "キョウ"], None, None, None, None,
+                                                   ["ろく", "けつ", "しん"], ["ろく", "けっ", "しん"], ["けつ", "しん"], ["ろく", "けつ"],
+                                                   None, None, None], done.stderr)
 
 
 class TestIdleFurigana(unittest.TestCase):
@@ -735,6 +748,51 @@ class TestFurigana(unittest.TestCase):
             gray[38:50, left:left + 14] = 0                          # furigana above the first line
         box = (36, 58, 244, 180)                                     # wider than tall, not one flat line
         self.assertLessEqual(ruby.box_with_furigana(gray, box, "｜会計《かいけい》照井")[1], 38)
+
+    def test_half_strips_finds_furigana_when_lower_strokes_bridge_the_gap(self) -> None:
+        gray = np.full((260, 140), 255, np.uint8)
+        for top in (15, 70, 140, 195):
+            gray[top:top + 42, 20:62] = 0
+            gray[top + 10:top + 32, 30:52] = 255
+        for top in (22, 76):
+            gray[top:top + 16, 72:86] = 0
+        gray[205:213, 60:78] = 0                                     # stroke in lower half bridging the column gap
+        columns, small = ruby.strips(gray, (16, 12, 70, 245))
+        self.assertEqual(len(columns), 1)
+        self.assertLessEqual(columns[0][1], 20)
+        self.assertGreaterEqual(columns[0][3], 230)
+        self.assertEqual(len(small), 2)
+        self.assertEqual(ruby.strips(gray, (16, 12, 70, 245), allow_half=False)[1], [])
+
+        speck = gray.copy()
+        speck[20:95, 70:90] = 255                                    # remove real kana; leave only a tiny 6x7 speck
+        speck[25:32, 72:78] = 0
+        self.assertEqual(ruby.strips(speck, (16, 12, 70, 245))[1], [])
+
+        # Two columns bridged at the bottom so the whole box looks like 1 column: must not map a 2-col half onto it
+        two = np.full((260, 160), 255, np.uint8)
+        for left in (20, 80):
+            for top in (15, 70, 140, 195):
+                two[top:top + 42, left:left + 42] = 0
+                two[top + 10:top + 32, left + 10:left + 32] = 255
+        two[22:38, 65:76] = 0
+        two[242:248, 56:86] = 0
+        self.assertEqual(ruby.strips(two, (16, 12, 130, 255))[1], [])
+
+    def test_halftone_dots_do_not_hide_furigana_in_spots_or_box_with_furigana(self) -> None:
+        gray = np.full((200, 160), 255, np.uint8)
+        for top in (15, 70, 125):
+            gray[top:top + 42, 24:66] = 0
+            gray[top + 10:top + 32, 34:56] = 255
+        for top in (22, 76):
+            gray[top:top + 16, 72:86] = 0
+        for y in range(15, 165, 4):
+            for x in range(66, 95, 4):
+                patch = gray[y:y + 2, x:x + 2]
+                patch[patch == 255] = 180
+        page = Image.fromarray(gray).convert("RGB")
+        self.assertEqual(ruby.spots(page, gray, (20, 12, 70, 175), "伊達です", lambda crop: "伊達です"), [(0, 2)])
+        self.assertGreaterEqual(ruby.box_with_furigana(gray, (20, 12, 70, 175), "｜伊達《だて》です")[2], 86)
 
     def test_parallel_strip_reader_matches_sequential_order(self) -> None:
         page = Image.new("RGB", (120, 120), "white")
@@ -914,9 +972,14 @@ class TestMessagesFollowTheLanguage(_Case):
 
 
 class TestSettingsSavedTogether(unittest.TestCase):
+    def test_one_click_edit_defaults_differ_between_app_and_browser(self):
+        self.assertTrue(DEFAULTS["app_one_click_edit"])
+        self.assertFalse(DEFAULTS["one_click_edit"])
+
     def test_no_change_undoes_another(self):
         changes = {"lang": "en", "theme": "light", "textsize": 24, "sound": False, "shift_mark": "hover",
-                   "sfx_read": False, "sfx_export": False, "furigana_read": False, "one_click_edit": True}
+                   "sfx_read": False, "sfx_export": False, "furigana_read": False, "one_click_edit": True,
+                   "app_one_click_edit": False}
         for _ in range(10):
             data = Path(tempfile.mkdtemp())
             self.addCleanup(shutil.rmtree, data, True)

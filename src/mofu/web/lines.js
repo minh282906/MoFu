@@ -23,11 +23,11 @@ function paintBoxes(){
 // dialogue is numbered 1, 2, 3; sound effects, kept after it, S1, S2
 const label = i => lines[i].sfx ? 'S' + (i - lines.findIndex(l => l.sfx) + 1) : i + 1;
 const rowOf = i => list.querySelector(`li[data-i="${i}"]`);
-// In the browser a line is read before it is edited: extensions (Yomitan, Jiten) work on it and text is selected
-// in it, so one click leaves it as it is; a double click or Enter opens it. In the app window one click edits.
-// Proofreaders who work in the browser can turn one-click editing back on in Settings.
+// In the browser one-click editing defaults off so extensions and text selection work without entering edit mode;
+// in the app window it defaults on. Configurable separately in Settings for each mode.
 const inBrowser = () => document.documentElement.dataset.mode === 'browser';
-const reading = () => inBrowser() && !prefs.one_click_edit;
+const oneClickKey = () => inBrowser() ? 'one_click_edit' : 'app_one_click_edit';
+const reading = () => !prefs[oneClickKey()];
 function paint(){
   const row = (line, i) => `<li data-i="${i}" class="${line.sfx ? 'sfx' : ''}"><span class="n" tabindex="0" data-tip="row">${label(i)}</span>
     <div class="t" lang="ja" contenteditable="${quiet() || reading() ? 'false' : 'plaintext-only'}" spellcheck="false">${ruby(line.s)}</div><div class="note" contenteditable="${quiet() ? 'false' : 'plaintext-only'}" spellcheck="false" data-ph="${esc(t().notePh)}">${esc(line.note || '')}</div></li>`;

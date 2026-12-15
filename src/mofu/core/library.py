@@ -14,7 +14,7 @@ from mofu.core.markup import strip_ruby
 
 RECENT_LIMIT = 12
 DEFAULTS = {"lang": "vi", "theme": "dark", "navw": 140, "right": 400, "nonav": False, "furigana_export": True,
-            "furigana_read": True, "sound": True, "shift_mark": "drag", "one_click_edit": False,
+            "furigana_read": True, "sound": True, "shift_mark": "drag", "one_click_edit": False, "app_one_click_edit": True,
             "sfx_read": True, "sfx_export": True, "sfx_open": True, "note_export": True, "notes_all": False, "textsize": 21, "keys": {}, "detect": {},
             "update_check": True, "update_skipped": ""}
 PROJECT_SUFFIX = ".mofu"

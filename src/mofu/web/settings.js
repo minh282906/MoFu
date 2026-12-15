@@ -78,7 +78,7 @@ $('#howto').addEventListener('click', e => {
 async function openSettings(first){
   const found = await api.detect_settings();
   draft = {lang, theme: document.documentElement.dataset.theme, furigana_export: furiExport, furigana_read: prefs.furigana_read,
-           sound: prefs.sound, one_click_edit: prefs.one_click_edit, shift_mark: prefs.shift_mark, sfx_read: prefs.sfx_read, sfx_export: prefs.sfx_export, note_export: prefs.note_export, keys: {...keymap}, detect: found, seeAll: !!prefs.seeAll, textsize: prefs.textsize, touched: false};
+           sound: prefs.sound, one_click_edit: prefs[oneClickKey()], shift_mark: prefs.shift_mark, sfx_read: prefs.sfx_read, sfx_export: prefs.sfx_export, note_export: prefs.note_export, keys: {...keymap}, detect: found, seeAll: !!prefs.seeAll, textsize: prefs.textsize, touched: false};
   category = first || 'general'; paintSettings(); $('#settings').showModal();
   $('#settings .cats [aria-selected=true]').focus();     // not the first button, which would look picked too
 }
@@ -103,8 +103,7 @@ function paintSettings(){
     option(w.sfxExport, check('sfx_export', draft.sfx_export)) +
     option(w.noteExport, check('note_export', draft.note_export)) +
     option(w.sound, check('sound', draft.sound)) +
-    // the app window always edits on one click: the choice only means something in the browser
-    (inBrowser() ? option(w.oneClick, check('one_click_edit', draft.one_click_edit), w.oneClickNote) : '');
+    option(w.oneClick, check('one_click_edit', draft.one_click_edit), w.oneClickNote);
   else if (category === 'detect') pane.innerHTML =
     option(w.detector, `<select data-det="detector">${[['yolo+ogkalu', 'YOLO + ogkalu'], ['yolo', 'YOLO'], ['ogkalu', 'ogkalu']].map(([v, l]) => `<option value="${v}" ${d.detector === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`) +
     option(w.conf, number('conf', d.conf)) + option(w.conf2, number('conf2', d.conf2)) + option(w.sfx_conf, number('sfx_conf', d.sfx_conf)) + option(w.iou, number('iou', d.iou)) +
@@ -166,7 +165,8 @@ function applySettings(){
   keymap = draft.keys; api.set_setting('keys', keymap);
   prefs.furigana_read = draft.furigana_read; api.set_setting('furigana_read', draft.furigana_read);
   prefs.sound = draft.sound; api.set_setting('sound', draft.sound);
-  if (prefs.one_click_edit !== draft.one_click_edit){prefs.one_click_edit = draft.one_click_edit; api.set_setting('one_click_edit', draft.one_click_edit); if (chapter) paint()}
+  const clickKey = oneClickKey();
+  if (prefs[clickKey] !== draft.one_click_edit){prefs[clickKey] = draft.one_click_edit; api.set_setting(clickKey, draft.one_click_edit); if (chapter) paint()}
   prefs.shift_mark = draft.shift_mark === 'hover' ? 'hover' : 'drag'; api.set_setting('shift_mark', prefs.shift_mark);
   setTextSize(draft.textsize); api.set_setting('textsize', prefs.textsize);
   for (const name of ['sfx_read', 'sfx_export', 'note_export']){prefs[name] = draft[name]; api.set_setting(name, draft[name])}

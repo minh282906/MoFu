@@ -54,7 +54,32 @@ def _runs(filled: np.ndarray, gap: int) -> list[tuple[int, int]]:
     return [(int(a), int(b)) for a, b in found]
 
 
-def strips(gray: np.ndarray, box: tuple) -> tuple[list[tuple], list[tuple]]:
+def _kana_sized(small: list[tuple]) -> list[tuple]:
+    """Keep only strips large enough to be printed kana rather than halftone specks or punctuation."""
+    return [(r, n) for r, n in small if min(r[2] - r[0], r[3] - r[1]) >= 8 and max(r[2] - r[0], r[3] - r[1]) >= 10]
+
+
+def _half_strips(gray: np.ndarray, box: tuple, full_cols: list[tuple]) -> list[tuple]:
+    """Fallback when strokes at one end of a tall single-column box join the column to its furigana across
+    the whole height: look in each half separately, mapping kana-sized strips back to the full column."""
+    x1, y1, x2, y2 = (int(v) for v in box[:4])
+    if len(full_cols) != 1 or y2 - y1 < 100 or x2 - x1 > FLAT_LINE * (y2 - y1):
+        return []
+    mid = (y1 + y2) // 2
+    found: list[tuple] = []
+    fc = full_cols[0]
+    for sub in ((x1, y1, x2, mid), (x1, mid, x2, y2)):
+        sub_cols, sub_small = _strips(gray, sub, drop_lines=False)
+        if len(sub_cols) != 1:
+            continue
+        for rect, n in _kana_sized(sub_small):
+            sc = sub_cols[n]
+            if min(sc[2], fc[2]) - max(sc[0], fc[0]) > 0:
+                found.append((rect, 0))
+    return found
+
+
+def strips(gray: np.ndarray, box: tuple, allow_half: bool = True) -> tuple[list[tuple], list[tuple]]:
     """(columns right to left, [(rect of small text, number of its column)]) of a block of vertical text."""
     found = _strips(gray, box, drop_lines=False)
     if not found[1]:
@@ -65,7 +90,18 @@ def strips(gray: np.ndarray, box: tuple) -> tuple[list[tuple], list[tuple]]:
         small = [(r, n) for r, n in small if r[3] - r[1] >= 1.4 * (r[2] - r[0])]
         if small:
             return columns, small
+        if allow_half and len(found[0]) == 1:
+            half = _half_strips(gray, box, found[0])
+            if half:
+                return found[0], half
     return found
+
+
+def _raw_single_strips(raw_seen: np.ndarray, target_box: tuple) -> tuple[list[tuple], list[tuple]]:
+    """Fallback at < 140 when a bright threshold turned halftone into ink: single vertical column only."""
+    raw_cols, raw_small = strips(raw_seen, target_box, allow_half=True)
+    raw_small = _kana_sized(raw_small)
+    return (raw_cols, raw_small) if len(raw_cols) == 1 and raw_small else ([], [])
 
 
 def _strips(gray: np.ndarray, box: tuple, drop_lines: bool) -> tuple[list[tuple], list[tuple]]:
@@ -447,10 +483,29 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                 spread.add((a, b))
         return chosen
 
+    def first_kanji(chosen: list) -> list:
+        """One kana piece a kanji from the second character on (て over 達) with the first kanji bare and the
+        preceding listed piece unused (だ): that piece is the bare kanji's, when small print stands by it, or a
+        strip there starts with it."""
+        for a, b in runs:
+            inside = sorted(c for c in chosen if a <= c[0] and c[1] <= b)
+            k = len(inside)
+            if not places or k == 0 or b - a != k + 1 or [(c[0], c[1]) for c in inside] != [(a + 1 + i, a + 2 + i) for i in range(k)]:
+                continue
+            said = [c[2] for c in inside]
+            at = next((i for i in range(1, len(words) - k + 1) if words[i:i + k] == said), None)
+            if at is None or any(c[2] == words[at - 1] for c in chosen):
+                continue
+            read = any(x < a + 1 and a < y and _loose(seen).startswith(_loose(words[at - 1])) for (x, y), seen in marked)
+            if read or any(p < a + 1 and a < q for p, q in places()):
+                chosen = sorted(chosen + [[a, a + 1, words[at - 1]]])
+                spread.add((a, b))
+        return chosen
+
     def finish(chosen: list, evidence: Callable[[], str]) -> str:
         # kanji read one by one stay a word
         joined = []
-        for start, end, reading in last_kanji(whole_words(chosen)):
+        for start, end, reading in first_kanji(last_kanji(whole_words(chosen))):
             if joined and end - start == 1 and joined[-1][1] == start and joined[-1][3] and KANJI.fullmatch(text[joined[-1][0]:end]):
                 joined[-1][1], joined[-1][2] = end, joined[-1][2] + reading
             else:
@@ -649,9 +704,14 @@ def spots(page: Image.Image, gray: np.ndarray, box: tuple, text: str,
     level = int(min(205, max(140, np.percentile(inside, 75) - 45)))       # under the paper, or its screentone
     flat = x2 - x1 > FLAT_LINE * (y2 - y1)
     height = gray.shape[0]
-    seen = np.rot90(gray, -1) if flat else gray
-    seen = np.where(seen < level, 0, 255).astype(np.uint8)
-    columns, small = strips(seen, (height - y2, x1, height - y1, x2) if flat else box)
+    raw_seen = np.rot90(gray, -1) if flat else gray
+    seen = np.where(raw_seen < level, 0, 255).astype(np.uint8)
+    target_box = (height - y2, x1, height - y1, x2) if flat else box
+    columns, small = strips(seen, target_box, allow_half=not flat)
+    if not flat and not small and level > 140:
+        raw_cols, raw_small = _raw_single_strips(raw_seen, target_box)
+        if raw_small:
+            columns, small, seen = raw_cols, raw_small, raw_seen
     if not columns or not small or not units(text):
         return []
 
@@ -707,7 +767,7 @@ def annotate(page: Image.Image, gray: np.ndarray, box: tuple, text: str, read: C
     flat = box[2] - box[0] > FLAT_LINE * (box[3] - box[1])
     height = gray.shape[0]
     seen = np.rot90(gray, -1) if flat else gray                  # turned a quarter: above becomes right
-    columns, small = strips(seen, (height - box[3], box[0], height - box[1], box[2]) if flat else box)
+    columns, small = strips(seen, (height - box[3], box[0], height - box[1], box[2]) if flat else box, allow_half=not flat)
 
     def printed(r: tuple) -> tuple:
         return (r[1], height - r[2], r[3], height - r[0]) if flat else r
@@ -776,9 +836,14 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
         flat = x2 - x1 > FLAT_LINE * (y2 - y1)
     if flat and not marked:
         return box
-    seen = np.rot90(gray, -1) if flat else gray
-    seen = np.where(seen < level, 0, 255).astype(np.uint8)
-    columns, small = strips(seen, (height - y2, x1, height - y1, x2) if flat else (x1, y1, x2, y2))
+    raw_seen = np.rot90(gray, -1) if flat else gray
+    seen = np.where(raw_seen < level, 0, 255).astype(np.uint8)
+    target_box = (height - y2, x1, height - y1, x2) if flat else (x1, y1, x2, y2)
+    columns, small = strips(seen, target_box, allow_half=not flat)
+    if not flat and not small and level > 140:
+        raw_cols, raw_small = _raw_single_strips(raw_seen, target_box)
+        if raw_small:
+            columns, small = raw_cols, raw_small
 
     def printed(r: tuple) -> tuple:
         return (r[1], height - r[2], r[3], height - r[0]) if flat else r

@@ -21,21 +21,38 @@ const FURIGANA = (() => {
   }
   // the reading of each character of base, or null when it does not share out
   function split(base, reading){
-    const chars = [...base], sound = plain(reading), dead = new Set();
-    function from(i, j){
-      if (i === chars.length) return j === sound.length ? [] : null;
-      if (dead.has(i * 1000 + j)) return null;
-      const c = chars[i], kana = /[ぁ-ヿ]/.test(c);
-      const choices = kana ? [plain(c)] : shapes(c === '々' && i ? chars[i - 1] : c, i === 0, i === chars.length - 1);
-      for (const shape of choices){
-        if (!sound.startsWith(shape, j)) continue;
-        const rest = from(i + 1, j + shape.length);
-        if (rest) return [kana ? '' : reading.slice(j, j + shape.length), ...rest];
+    const chars = [...base], sound = plain(reading);
+    if (chars.length <= 1) return null;
+    function match(unknown){
+      const dead = new Set();
+      function from(i, j){
+        if (i === chars.length) return j === sound.length ? [] : null;
+        if (dead.has(i * 1000 + j)) return null;
+        if (i === unknown){
+          for (let end = j + 1; end <= sound.length; end++){
+            const rest = from(i + 1, end);
+            if (rest) return [reading.slice(j, end), ...rest];
+          }
+          dead.add(i * 1000 + j);
+          return null;
+        }
+        const c = chars[i], kana = /[ぁ-ヿ]/.test(c);
+        const choices = kana ? [plain(c)] : shapes(c === '々' && i ? chars[i - 1] : c, i === 0, i === chars.length - 1);
+        for (const shape of choices){
+          if (!sound.startsWith(shape, j)) continue;
+          const rest = from(i + 1, j + shape.length);
+          if (rest) return [kana ? '' : reading.slice(j, j + shape.length), ...rest];
+        }
+        dead.add(i * 1000 + j);
+        return null;
       }
-      dead.add(i * 1000 + j);
-      return null;
+      return from(0, 0);
     }
-    return chars.length > 1 ? from(0, 0) : null;
+    const exact = match(-1);
+    if (exact) return exact;
+    // when exactly one kanji is missing from READINGS (rare kanji like 楔 in 六楔臣), let it take the leftover kana if all others match
+    const unknowns = chars.reduce((acc, c, i) => (/[一-鿿㐀-䶿]/.test(c) && !READINGS[c] ? [...acc, i] : acc), []);
+    return unknowns.length === 1 ? match(unknowns[0]) : null;
   }
   // A reading over a whole word is spread across it, as the page prints it, so that it is seen to belong to all of
   // the word (透桜子《とおこ》). Not over Latin letters, and not when it is longer than the word has room for (two kana
