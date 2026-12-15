@@ -430,7 +430,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
 
     def last_kanji(chosen: list) -> list:
         """One kana piece a kanji (おさな, な over 幼馴) with one kanji of the word left bare and the next listed
-        piece unused: that piece is the bare kanji's (じみ, 染), when small print stands by it."""
+        piece unused: that piece is the bare kanji's (じみ, 染), when small print stands by it, or a strip there ends in it."""
         for a, b in runs:
             inside = sorted(c for c in chosen if a <= c[0] and c[1] <= b)
             k = len(inside)
@@ -440,7 +440,9 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
             at = next((i for i in range(len(words) - k) if words[i:i + k] == said), None)
             if at is None or any(c[2] == words[at + k] for c in chosen):
                 continue
-            if any(p < b and b - 1 < q for p, q in places()):
+            # small print measured there, or a strip beside the word that was read and ends in the piece
+            read = any(x < b and b - 1 < y and _loose(seen).endswith(_loose(words[at + k])) for (x, y), seen in marked)
+            if read or any(p < b and b - 1 < q for p, q in places()):
                 chosen = sorted(chosen + [[b - 1, b, words[at + k]]])
                 spread.add((a, b))
         return chosen

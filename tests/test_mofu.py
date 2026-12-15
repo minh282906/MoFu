@@ -478,6 +478,13 @@ class TestListedFurigana(unittest.TestCase):
         out = ruby.attach("幼馴染", ["おさな な じみ"], lambda: "幼馴染", places=lambda: [(0, 3)])
         self.assertEqual(out, "｜幼馴染《おさななじみ》")
 
+    def test_the_strips_can_stand_in_when_no_small_print_is_measured(self) -> None:
+        # as on a real page: nothing found by shape, but the strip beside the word ends in the left-over piece
+        out = ruby.attach("幼馴染", ["おさな な じみ"], lambda: "｜幼馴染《おさなっなじみ》", places=lambda: [])
+        self.assertEqual(out, "｜幼馴染《おさななじみ》")
+        out = ruby.attach("幼馴染", ["おさな な じみ"], lambda: "｜幼馴《おさなな》染", places=lambda: [])
+        self.assertEqual(out, "｜幼馴《おさなな》染")
+
     def test_the_number_is_taken_in_when_the_reading_is_for_it_and_the_counter_together(self) -> None:
         self.assertEqual(ruby.attach("1人で", ["ひとり"], lambda: "1人で"), "｜1人《ひとり》で")
 
