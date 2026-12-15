@@ -485,6 +485,17 @@ class TestListedFurigana(unittest.TestCase):
         out = ruby.attach("幼馴染", ["おさな な じみ"], lambda: "｜幼馴《おさなな》染", places=lambda: [])
         self.assertEqual(out, "｜幼馴《おさなな》染")
 
+    def test_a_small_tsu_the_listing_dropped_is_taken_from_a_look_that_saw_it(self) -> None:
+        # the closer look saw it
+        out = ruby.attach("覆さ", ["くがえ"], lambda: "覆さ", lambda: ["くつがえ"], places=lambda: [(0, 1)])
+        self.assertEqual(out, "｜覆《くつがえ》さ")
+        # only the strips saw it
+        out = ruby.attach("仰る", ["おしゃ"], lambda: "｜仰《おっしゃ》る", lambda: ["おしゃ"], places=lambda: [(0, 1)])
+        self.assertEqual(out, "｜仰《おっしゃ》る")
+        # nothing saw it: what was listed stays, nothing is made up
+        out = ruby.attach("仰る", ["おしゃ"], lambda: "仰る", lambda: ["おしゃ"], places=lambda: [(0, 1)])
+        self.assertEqual(out, "｜仰《おしゃ》る")
+
     def test_the_number_is_taken_in_when_the_reading_is_for_it_and_the_counter_together(self) -> None:
         self.assertEqual(ruby.attach("1人で", ["ひとり"], lambda: "1人で"), "｜1人《ひとり》で")
 

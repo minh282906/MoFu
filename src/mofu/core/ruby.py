@@ -476,7 +476,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
             if digits and r in NUMBERED and not _can_read(text[x:y], _loose(r)):
                 found[n] = ((x - digits, y), k, r)
                 spread.add((x - digits, y))
-        return mark(text, _believable(text, found, evidence, again, spread))
+        return mark(text, _believable(text, found, evidence, again, spread, located))
 
     chosen, used = search()
     if (not words or used < len(words) or any(KATAKANA.match(r) for _, _, r in chosen)
@@ -549,7 +549,8 @@ def _unusual(text: str, span: tuple[int, int], reading: str) -> bool:
 
 
 def _believable(text: str, found: list, located: Callable[[], str],
-                again: Callable[[], list[str]] | None, trusted: set = frozenset()) -> list:
+                again: Callable[[], list[str]] | None, trusted: set = frozenset(),
+                strips: Callable[[], str] | None = None) -> list:
     """Drop the readings with nothing behind them: the dictionary does not know them for their kanji, the first
     method sees no small print there, and a closer look by the furigana model (again) reads something else. It
     now and then invents one, and an invented one rarely comes out the same twice. Where the closer look reads
@@ -568,6 +569,8 @@ def _believable(text: str, found: list, located: Callable[[], str],
     used = {_loose(reading) for _, _, reading in found}
     if closer:
         found = _settled(text, found, closer, unknown)
+    if strips:
+        found = _with_tsu(text, found, unknown, strips)
     kept = []
     for span, k, reading in found:
         if (span, reading) not in doubted or _loose(reading) in repeated:
@@ -585,6 +588,26 @@ def _bare(reading: str) -> str:
     return plain.replace("\u3099", "").replace("\u309a", "")
 
 
+def _adds_tsu(better: str, reading: str) -> bool:
+    """better is reading with a っ or つ it had dropped (くがえ, くつがえ): the voicing marks may differ too."""
+    a, b = _bare(better), _bare(reading)
+    return len(a) > len(b) and a.replace("つ", "") == b.replace("つ", "")
+
+
+def _with_tsu(text: str, found: list, unknown: Callable, strips: Callable[[], str]) -> list:
+    """A reading still unknown that a っ somewhere would make known (おしゃ over 仰): the strips are read, and their
+    reading of the same characters is taken if it has that っ. Nothing is written that no look saw."""
+    out = list(found)
+    for span, k, reading in found:
+        base, sound = text[span[0]:span[1]], _loose(reading)
+        if not unknown(span, reading) or not any(_can_read(base, sound[:i] + "つ" + sound[i:]) for i in range(len(sound) + 1)):
+            continue
+        seen = dict(_marks_in(strips())).get(span)
+        if seen and _adds_tsu(seen, reading) and _can_read(base, _loose(seen)):
+            out = [(s, j, seen if (s, j) == (span, k) else r) for s, j, r in out]
+    return out
+
+
 def _settled(text: str, found: list, closer: list[str], unknown: Callable) -> list:
     """Readings the dictionary does not know, where the closer look reads the same but for the voicing marks in a
     way it does: one piece over the same kanji, or a piece for each kanji of the whole word (はっぱいちゅう over
@@ -594,7 +617,8 @@ def _settled(text: str, found: list, closer: list[str], unknown: Callable) -> li
         if not unknown(span, reading):
             continue
         word = next((m.span() for m in KANJI.finditer(text) if m.start() <= span[0] and span[1] <= m.end()), span)
-        same = next((w for w in closer if _bare(w) == _bare(reading) and _can_read(text[span[0]:span[1]], _loose(w))), None)
+        same = next((w for w in closer if (_bare(w) == _bare(reading) or _adds_tsu(w, reading))
+                     and _can_read(text[span[0]:span[1]], _loose(w))), None)
         if same:
             out = [(s, j, same if (s, j) == (span, k) else r) for s, j, r in out]
             continue
