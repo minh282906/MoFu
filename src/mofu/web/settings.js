@@ -40,7 +40,7 @@ const GUIDE = {
     keys: () => `<h2>Phím tắt hay dùng</h2><p class="lead">Đây là phím hiện tại của bạn; đổi trong Cài đặt, mục Phím tắt.</p><div class="keys2">` +
       [['Phóng to / thu nhỏ', 'lăn chuột'], ['Di chuyển trang', 'kéo chuột'], ['Vừa khung', kbd('fit')], ['Hiện / ẩn khung', kbd('boxes')],
        ['Lưới trang', kbd('pages')], ['Trang trước / sau', kbd('prev') + ' ' + kbd('next')], ['Đổi sáng / tối', kbd('theme')], ['Toàn màn hình', kbd('full')],
-       ['Lưu', kbd('save')], ['Lưu thành…', kbd('saveAs')], ['Cài đặt', kbd('settings')], ['Cỡ chữ (trên danh sách)', caps('Ctrl', 'lăn chuột')]]
+       ['Lưu', kbd('save')], ['Lưu thành…', kbd('saveAs')], ['Cài đặt', kbd('settings')], ['Cỡ chữ (trên cột thoại)', caps('Ctrl', 'lăn chuột')]]
       .map(([l, k]) => `<div><span>${l}</span><b>${k}</b></div>`).join('') + '</div>',
   },
   en: {
@@ -57,7 +57,7 @@ const GUIDE = {
     keys: () => `<h2>Everyday keys</h2><p class="lead">These are your current keys; change them in Settings, under Keyboard shortcuts.</p><div class="keys2">` +
       [['Zoom', 'mouse wheel'], ['Move the page', 'drag'], ['Fit to window', kbd('fit')], ['Show / hide boxes', kbd('boxes')],
        ['Page grid', kbd('pages')], ['Previous / next page', kbd('prev') + ' ' + kbd('next')], ['Light / dark', kbd('theme')], ['Full screen', kbd('full')],
-       ['Save', kbd('save')], ['Save as…', kbd('saveAs')], ['Settings', kbd('settings')], ['Text size (over the list)', caps('Ctrl', 'wheel')]]
+       ['Save', kbd('save')], ['Save as…', kbd('saveAs')], ['Settings', kbd('settings')], ['Line text size (over text panel)', caps('Ctrl', 'wheel')]]
       .map(([l, k]) => `<div><span>${l}</span><b>${k}</b></div>`).join('') + '</div>',
   },
 };
@@ -82,7 +82,7 @@ async function openSettings(first){
   category = first || 'general'; paintSettings(); $('#settings').showModal();
   $('#settings .cats [aria-selected=true]').focus();     // not the first button, which would look picked too
 }
-const option = (label, control, note) => `<div class="opt"><span>${label}${note ? `<small>${note}</small>` : ''}</span>${control}<span></span></div>`;
+const option = (label, control, note) => `<div class="opt plain"><span>${label}${note ? `<small>${note}</small>` : ''}</span>${control}</div>`;
 const dropdown = (name, value, choices) => `<select data-set="${name}">${choices.map(([v, label]) => `<option value="${v}" ${String(value) === String(v) ? 'selected' : ''}>${label}</option>`).join('')}</select>`;
 const check = (name, value) => `<input type="checkbox" data-set="${name}" ${value ? 'checked' : ''}>`;
 const number = (name, value) => `<input type="number" step="any" data-det="${name}" value="${value}">`;
@@ -93,11 +93,14 @@ function paintSettings(){
   $('#settings [data-act=cancel]').textContent = w.cancel; $('#settings [data-act=ok]').textContent = w.apply;
   const pane = $('#settings .pane');
   if (category === 'general') pane.innerHTML =
+    `<h4>${w.gDisplay}</h4>` +
     option(w.language, dropdown('lang', draft.lang, [['vi', 'Tiếng Việt'], ['en', 'English']])) +
     option(w.themeName, dropdown('theme', draft.theme, [['dark', w.dark], ['light', w.light]])) +
     option(w.textSize, dropdown('textsize', draft.textsize, SIZES.map(s => [s, s + ' px'])), w.textNote) +
+    `<h4>${w.gInteract}</h4>` +
     option(w.shiftMark, dropdown('shift_mark', draft.shift_mark, [['drag', w.shiftDrag], ['hover', w.shiftHover]]), w.shiftNote) +
     option(w.oneClick, dropdown('one_click_edit', draft.one_click_edit, [[true, w.oneClickSingle], [false, w.oneClickDouble]]), w.oneClickNote) +
+    `<h4>${w.gReadSave}</h4>` +
     option(w.exportDefault, dropdown('furigana_export', draft.furigana_export, [[true, w.withFuri], [false, w.plain]])) +
     option(w.furiRead, check('furigana_read', draft.furigana_read), w.furiNote) +
     option(w.sfxRead, check('sfx_read', draft.sfx_read), w.sfxNote) +

@@ -1,6 +1,6 @@
 // Loaded last: buttons, panel widths, hover help and the start of the page.
 'use strict';
-press('#gohome', goHome);
+press('#gohome', () => {closeSaveMenu(); goHome()});
 press('#webmode', () => api.open_in_browser());
 press('#picks .read', readPicks);
 press('#picks .drop', dropPicks);
@@ -8,8 +8,10 @@ press('#openFolder', opener('open_folder'));
 press('#drop', () => {if (inBrowser()) opener('open_folder')()});
 press('#openImages', opener('open_images'));
 press('#navbtn', turnNav);
-for (const name of ['open', 'save', 'ocr', 'reread', 'reset', 'region', 'prev', 'next', 'settings', 'seeBoxes', 'askAI'])
+for (const name of ['open', 'ocr', 'reread', 'reset', 'region', 'prev', 'next', 'seeBoxes', 'askAI'])
   press(`[data-tip="${name}"]`, () => ACTIONS.find(a => a[1] === name)[3]());
+press('[data-tip="save"]', () => toggleSaveMenu($('[data-tip="save"]')));
+press('[data-tip="settings"]', () => {closeSaveMenu(); openSettings()});
 press('#minus', () => step(.8));
 press('#plus', () => step(1.25));
 press('#fit', fitPage);

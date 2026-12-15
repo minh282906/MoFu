@@ -82,8 +82,8 @@ $('#grid').addEventListener('click', e => {const b = e.target.closest('button[da
 const ACTIONS = [
   ['gFile', 'open', 'Ctrl+O', opener('open_folder'), true],
   ['gFile', 'openImages', 'Ctrl+Shift+O', opener('open_images'), true],
-  ['gFile', 'save', 'Ctrl+S', () => save()],
-  ['gFile', 'saveAs', 'Ctrl+Shift+S', () => save(true)],
+  ['gFile', 'save', 'Ctrl+S', () => saveText(false)],
+  ['gFile', 'saveAs', 'Ctrl+Shift+S', () => saveText(true)],
   ['gFile', 'settings', 'Ctrl+,', () => openSettings(), true],
   ['gPage', 'prev', 'ArrowLeft', () => showPage(index - 1)],
   ['gPage', 'next', 'ArrowRight', () => showPage(index + 1)],
@@ -152,6 +152,7 @@ addEventListener('keydown', e => {
   if ($('#ask').open || $('#settings').open || $('#grid').open || $('#about').open || e.isComposing) return;
   const combo = comboOf(e); if (!combo) return;
   if (combo === 'Escape'){
+    if (!$('#savemenu').hidden){e.preventDefault(); return closeSaveMenu()}
     if (e.target.isContentEditable){e.preventDefault(); return discardEdit(e.target)}
     select(-1); return dropPicks();
   }

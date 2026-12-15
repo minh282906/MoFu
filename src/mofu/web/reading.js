@@ -170,25 +170,53 @@ $('#about').oncancel = later;                                                  /
 $('#autoCheck').onchange = e => {prefs.update_check = e.target.checked; api.set_setting('update_check', prefs.update_check)};
 
 // ------------------------------------------------------------ saving
-async function save(saveAs){
+async function saveText(saveAs){
   if (!chapter) return;
   document.activeElement?.blur(); await flush();
-  const furigana = await ask(t().saveTitle, t().saveBody,
-    [[t().cancel, null], [t().project, 'project'], [t().plain, false, !furiExport], [t().withFuri, true, furiExport]]);
-  if (furigana === null) return;
-  if (furigana === 'project'){
-    const kept = await api.save_project(saveAs === true);
-    if (kept.error) return tell(t().error, kept.error);
-    if (kept.saved) toast(t().saved(kept.saved));
-    return;
-  }
-  furiExport = furigana;
-  let result = await api.save_text(furigana, false, saveAs === true);
+  let result = await api.save_text(furiExport, false, saveAs === true);
   if (result.exists){
     if (!await ask(t().existsTitle, t().exists(result.exists), [[t().cancel, false], [t().overwrite, true]])) return;
-    result = await api.save_text(furigana, true);
+    result = await api.save_text(furiExport, true);
   }
   if (result.error) return tell(t().error, result.error);
   if (result.saved) toast(t().saved(result.saved));
 }
+async function saveProject(saveAs){
+  if (!chapter) return;
+  document.activeElement?.blur(); await flush();
+  const kept = await api.save_project(saveAs === true);
+  if (kept.error) return tell(t().error, kept.error);
+  if (kept.saved) toast(t().saved(kept.saved));
+}
+const save = saveAs => saveText(saveAs);
+function closeSaveMenu(){
+  const menu = $('#savemenu');
+  if (menu && !menu.hidden){menu.hidden = true; $('[data-tip="save"]')?.removeAttribute('aria-expanded')}
+}
+function toggleSaveMenu(anchor){
+  const menu = $('#savemenu');
+  if (!chapter || !menu) return;
+  if (!menu.hidden) return closeSaveMenu();
+  const w = t();
+  menu.innerHTML =
+    `<button type="button" role="menuitem" data-save="txt"><span>${esc(w.saveTxt(furiExport))}</span><span class="k">${esc(pretty(keyOf('save')))}</span></button>` +
+    `<button type="button" role="menuitem" data-save="txtAs"><span>${esc(w.saveTxtAs)}</span><span class="k">${esc(pretty(keyOf('saveAs')))}</span></button>` +
+    `<hr><button type="button" role="menuitem" data-save="project"><span>${esc(w.saveProject)}<small>${esc(w.saveProjectNote)}</small></span></button>`;
+  menu.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = Math.max(4, Math.min(innerWidth - menu.offsetWidth - 4, r.left)) + 'px';
+  menu.style.top = (r.bottom + 4) + 'px';
+  anchor.setAttribute('aria-expanded', 'true');
+}
+$('#savemenu').addEventListener('click', e => {
+  const b = e.target.closest('button[data-save]'); if (!b) return;
+  const act = b.dataset.save;
+  closeSaveMenu();
+  if (act === 'txt') saveText(false);
+  else if (act === 'txtAs') saveText(true);
+  else if (act === 'project') saveProject(false);
+});
+addEventListener('pointerdown', e => {
+  if (!e.target.closest('#savemenu, [data-tip="save"]')) closeSaveMenu();
+});
 
