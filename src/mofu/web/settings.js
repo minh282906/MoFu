@@ -97,13 +97,13 @@ function paintSettings(){
     option(w.themeName, dropdown('theme', draft.theme, [['dark', w.dark], ['light', w.light]])) +
     option(w.textSize, dropdown('textsize', draft.textsize, SIZES.map(s => [s, s + ' px'])), w.textNote) +
     option(w.shiftMark, dropdown('shift_mark', draft.shift_mark, [['drag', w.shiftDrag], ['hover', w.shiftHover]]), w.shiftNote) +
+    option(w.oneClick, dropdown('one_click_edit', draft.one_click_edit, [[true, w.oneClickSingle], [false, w.oneClickDouble]]), w.oneClickNote) +
     option(w.exportDefault, dropdown('furigana_export', draft.furigana_export, [[true, w.withFuri], [false, w.plain]])) +
     option(w.furiRead, check('furigana_read', draft.furigana_read), w.furiNote) +
     option(w.sfxRead, check('sfx_read', draft.sfx_read), w.sfxNote) +
     option(w.sfxExport, check('sfx_export', draft.sfx_export)) +
     option(w.noteExport, check('note_export', draft.note_export)) +
-    option(w.sound, check('sound', draft.sound)) +
-    option(w.oneClick, check('one_click_edit', draft.one_click_edit), w.oneClickNote);
+    option(w.sound, check('sound', draft.sound), w.soundNote);
   else if (category === 'detect') pane.innerHTML =
     option(w.detector, `<select data-det="detector">${[['yolo+ogkalu', 'YOLO + ogkalu'], ['yolo', 'YOLO'], ['ogkalu', 'ogkalu']].map(([v, l]) => `<option value="${v}" ${d.detector === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`) +
     option(w.conf, number('conf', d.conf)) + option(w.conf2, number('conf2', d.conf2)) + option(w.sfx_conf, number('sfx_conf', d.sfx_conf)) + option(w.iou, number('iou', d.iou)) +
@@ -142,7 +142,7 @@ $('#settings').addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.set){
     const name = el.dataset.set, value = el.type === 'checkbox' ? el.checked : el.value;
-    draft[name] = name === 'furigana_export' ? value === 'true' : value;
+    draft[name] = (name === 'furigana_export' || name === 'one_click_edit') ? value === 'true' : value;
   } else if (el.dataset.det){
     draft.touched = true;
     if (el.dataset.det === 'detector'){draft.detect = await api.detect_settings(el.value); paintSettings()}
