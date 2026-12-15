@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
-> **Trạng thái:** bản thử nghiệm `0.1.7`. Mình đã thử nhiều hướng và được bản tốt nhất đến giờ, tuy nhiên có những chỗ với hướng hiện tại thì không cải thiện thêm được nữa. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
+> **Trạng thái:** bản thử nghiệm `0.1.8`. Mình đã thử nhiều hướng và được bản tốt nhất đến giờ, tuy nhiên có những chỗ với hướng hiện tại thì không cải thiện thêm được nữa. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
 >
 > **Cần góp sức:** một model local nhỏ đọc chữ Nhật kèm luôn furigana. [Xem lý do và cách tham gia](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -21,9 +21,9 @@ https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
 Không có card đồ hoạ thì app vẫn chạy, nhưng đọc kèm furigana sẽ chậm (khoảng 20 giây mỗi trang, so với 3 giây khi có card).
 
-**Cách 1 - file nén (không cần cài):** giải nén `MoFu-0.1.7-win64.zip` vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
+**Cách 1 - file nén (không cần cài):** giải nén `MoFu-0.1.8-win64.zip` vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
 
-**Cách 2 - trình cài đặt:** chạy `MoFu-Setup-0.1.7.exe`. Không cần quyền quản trị.
+**Cách 2 - trình cài đặt:** chạy `MoFu-Setup-0.1.8.exe`. Không cần quyền quản trị.
 
 Hai file nằm ở mục **Releases** của repo (quá nặng để để trong git: khoảng 1,4 GB mỗi file, vì kèm model).
 

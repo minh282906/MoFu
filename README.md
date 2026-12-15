@@ -6,7 +6,7 @@ Read the text and the **furigana** of Japanese manga on your own computer: no ac
 
 https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
-> **Status:** experimental release `0.1.7`. I have tried many approaches and this is the best version so far, but some things cannot be improved any further with the current approach. See [Known limitations](#known-limitations) for what is still weak.
+> **Status:** experimental release `0.1.8`. I have tried many approaches and this is the best version so far, but some things cannot be improved any further with the current approach. See [Known limitations](#known-limitations) for what is still weak.
 >
 > **Help wanted:** a small local model that reads Japanese text together with its furigana. [Read why, and how to help](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -21,9 +21,9 @@ https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
 The app works without a graphics card, but reading with furigana is slow (about 20 seconds a page, against 3 seconds with a card).
 
-**Option 1, zip (no install):** extract `MoFu-0.1.7-win64.zip` into a folder (keep the `models` folder with it) and run `MoFu.exe`.
+**Option 1, zip (no install):** extract `MoFu-0.1.8-win64.zip` into a folder (keep the `models` folder with it) and run `MoFu.exe`.
 
-**Option 2, installer:** run `MoFu-Setup-0.1.7.exe`. No administrator rights needed.
+**Option 2, installer:** run `MoFu-Setup-0.1.8.exe`. No administrator rights needed.
 
 Both files are on the repository's **Releases** page (too big for git: about 1.4 GB each, because they include the models).
 
