@@ -1,4 +1,4 @@
-# MoFu (漫振)
+# MoFu (<ruby>漫<rt>も</rt>振<rt>ふ</rt></ruby>)
 
 **English** · [Tiếng Việt](README.vi.md)
 
