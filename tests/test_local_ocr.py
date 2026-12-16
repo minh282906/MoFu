@@ -351,5 +351,71 @@ class TestLetterbox(unittest.TestCase):
         self.assertEqual(int(canvas[0, 2, 0]), 0)
 
 
+class TestDarkOgkaluRescue(unittest.TestCase):
+    def test_rescues_dark_ground_japanese_candidate_and_drops_punctuation_or_light_ones(self) -> None:
+        page = np.full((240, 420), 255, np.uint8)
+        page[40:120, 40:160] = 0
+        page[74:86, 65:135] = 255                                  # white lettering inside dark panel (x=40..160)
+        page[40:120, 200:320] = 0
+        page[74:86, 225:295] = 255                                 # second dark candidate returning punctuation
+        image = Image.fromarray(page).convert("RGB")
+
+        ocr = LocalOcr()
+        ocr._reader = object()
+        used = DetectSettings()                                     # yolo+ogkalu, conf=0.35, conf2=0.45
+        sub_dark_jp = (55.0, 55.0, 145.0, 105.0, 0.38, 0)
+        sub_dark_dots = (215.0, 55.0, 305.0, 105.0, 0.34, 0)
+        sub_light = (55.0, 155.0, 145.0, 205.0, 0.39, 0)
+        taken: list[tuple] = []
+
+        patch_calls = 0
+
+        def fake_other(name, patch, floor, conf, s):
+            nonlocal patch_calls
+            patch_calls += 1
+            return [(20.0, 20.0, 120.0, 75.0, 0.81, 0)]
+
+        texts = iter(["ない", "..."])
+        ocr._other = fake_other
+        ocr._read_text = lambda crop: next(texts)
+        try:
+            rescued = ocr._rescue_dark_ogkalu(image, [sub_dark_jp, sub_dark_dots, sub_light], taken, used)
+        finally:
+            if ocr._pool:
+                ocr._pool.shutdown(wait=True)
+
+        self.assertEqual(patch_calls, 2)
+        self.assertEqual(len(rescued), 1)
+        self.assertGreater(rescued[0][4], used.conf)
+        self.assertEqual(rescued[0][5], 0)
+
+    def test_rejects_oversized_patch_box_overlap_with_neighbour_and_looped_ocr(self) -> None:
+        page = np.full((240, 420), 255, np.uint8)
+        page[40:120, 40:160] = 0
+        page[74:86, 65:135] = 255
+        page[40:120, 200:320] = 0
+        page[74:86, 225:295] = 255
+        image = Image.fromarray(page).convert("RGB")
+
+        ocr = LocalOcr()
+        ocr._reader = object()
+        used = DetectSettings()
+        sub_huge = (55.0, 55.0, 145.0, 105.0, 0.38, 0)
+        sub_loop = (215.0, 55.0, 305.0, 105.0, 0.38, 0)
+
+        responses = [
+            [(0.0, 0.0, 170.0, 130.0, 0.90, 0)],                      # huge whole-patch box (area >> cand)
+            [(40.0, 40.0, 130.0, 90.0, 0.85, 0)],                      # tight match, but OCR loops
+        ]
+        ocr._other = lambda *a: responses.pop(0)
+        ocr._read_text = lambda crop: "あ" * 16
+        try:
+            rescued = ocr._rescue_dark_ogkalu(image, [sub_huge, sub_loop], [], used)
+        finally:
+            if ocr._pool:
+                ocr._pool.shutdown(wait=True)
+        self.assertEqual(rescued, [])
+
+
 if __name__ == "__main__":
     unittest.main()

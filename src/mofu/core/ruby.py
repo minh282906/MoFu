@@ -976,12 +976,31 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
         # some room past the measured edge: a kana's voicing marks can fall outside it
         reach = max((r[2] + max(pad, (r[2] - r[0]) // 4) for r, _ in small if r[2] <= limit + pad), default=x2)
         touching = False                               # furigana set so close that it was counted with its column
+        first_mark = MARKED.search(text)
+        col0_has_furi = False
+        if first_mark and columns:
+            plain = MARKED.sub(r"\1", text)
+            m_pos = first_mark.start()
+            heights = [max(1, o[3] - o[1]) for o in columns]
+            col0_has_furi = m_pos + 0.5 <= len(plain) * heights[0] / sum(heights)
         for c in columns:
             others = sorted(o[2] - o[0] for o in columns if o != c)
+            if not others:
+                continue
+            med = others[len(others) // 2]
+            if not (c[2] - c[0] >= 1.25 * med and c[0] < x2 < c[2] <= limit + pad):
+                continue
             # such a column is wider than the rest, and only a sliver of it lies outside: more is art or a screen
-            if (others and c[2] - c[0] >= 1.25 * others[len(others) // 2]
-                    and c[0] < x2 < c[2] <= limit + pad and c[2] - x2 <= (c[2] - c[0]) // 6):
+            if c[2] - x2 <= (c[2] - c[0]) // 6:
                 reach, touching = max(reach, c[2] + pad), True
+            elif col0_has_furi and c == columns[0] and c[2] - c[0] <= 2.3 * med and c[2] - x2 <= int(0.85 * med):
+                # furigana stuck on the right side past x2 (e.g. merged at bright level): accept only when
+                # _stuck() cuts a kana-width strip right outside x2
+                split = _stuck(seen, c, med)
+                if split:
+                    for s in split[1]:
+                        if s[0] >= x2 - 4 and s[2] > x2 and s[2] <= limit + pad:
+                            reach, touching = max(reach, s[2] + max(pad, (s[2] - s[0]) // 4)), True
         if marked and not columns:
             # A tight 1-column box (e.g. two large kanji) has w ≈ x2 - x1, so strips() filters its own glyphs out.
             # Scan the narrow margin right of x2 for the separated furigana band.

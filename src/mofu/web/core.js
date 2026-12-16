@@ -6,7 +6,7 @@ const rubied = (whole, base, reading) => FURIGANA.html(base, reading);
 const ruby = s => esc(s).replace(/｜([^《｜]+)《([^》]*)》/g, rubied)
   .replace(/([一-鿿㐀-䶿々]+)《([^》]*)》/g, rubied);
 
-let api, lang = 'vi', recent = [], chapter = null, index = 0, size = [1, 1];
+let api, lang = 'vi', recent = [], chapter = null, index = 0, size = [1, 1], pageIds = [], nextPageId = 0;
 let zoom = 0, seen = null, keymap = {}, prefs = {}, model = {state:'idle', detail:''}, batch = null, singleRun = null, furiExport = true;
 const editor = EDITOR.create();
 const t = () => TEXT[lang];
@@ -113,7 +113,7 @@ function paintRecent(){
   $('#recent').innerHTML = recent.map(r => `<button data-key="${esc(r.key)}"><span class="cover"><img src="${r.cover}" alt=""></span>
     <b>${esc(r.name)}</b><small>${esc(t().meta(r.read, r.total, ago(r.when)))}</small></button>`).join('');
 }
-async function goHome(){await flush(); recent = await api.recent(); fade(() => {body.classList.add('home'); paintRecent()})}
+async function goHome(){await flush(); editor.clearHistory(); pageIds = []; recent = await api.recent(); fade(() => {body.classList.add('home'); paintRecent()})}
 
 // ------------------------------------------------------------ a chapter and its pages
 const thumbs = new IntersectionObserver(seen => seen.forEach(async entry => {
@@ -126,7 +126,8 @@ async function openChapter(opened){
   if (!opened){toast(t().noImages); return}
   await flush();
   endSingle();
-  chapter = opened; batch = null; $('#progress').hidden = true; lock();
+  editor.clearHistory();
+  chapter = opened; pageIds = chapter.labels.map(() => ++nextPageId); batch = null; $('#progress').hidden = true; lock();
   if (opened.left_out) toast(t().leftOut(opened.left_out));
   else if (opened.copied) toast(t().copiedIn);
   $('#pages').innerHTML = chapter.labels.map((name, i) =>
@@ -143,6 +144,8 @@ async function removePage(i){
   const res = await api.remove_page(i);
   if (!res || res.error){if (res?.error) toast(res.error); return}
   if (res.closed){chapter = null; return goHome()}
+  const [gone] = pageIds.splice(i, 1);
+  editor.dropHistory(gone);
   chapter.labels = res.labels; chapter.counts = res.counts; chapter.page = res.page;
   oldSrcs.splice(i, 1);
   $('#pages').innerHTML = chapter.labels.map((name, k) =>
@@ -159,7 +162,7 @@ async function showPage(i, byBatch){
   await flush();
   const turn = ++showing, data = await api.page(i);
   if (turn !== showing) return;                       // a later page was asked for meanwhile
-  index = i; size = data.size; editor.loadPage(data.lines); seen = null; picks = []; cancelShiftDraw();
+  index = i; size = data.size; editor.loadPage(data.lines, pageIds[i]); seen = null; picks = []; cancelShiftDraw();
   $('#page').src = data.image;
   $('#pager').textContent = `${i+1} / ${chapter.labels.length}`;
   $$('#pages figure').forEach(f => f.toggleAttribute('aria-current', +f.dataset.i === i));

@@ -871,6 +871,25 @@ class TestFurigana(unittest.TestCase):
         self.assertEqual(ruby.spots(page, gray, box, "生徒会にも穴はある!", lambda crop: "生徒会にも穴はある!"), [])
         self.assertEqual(ruby.box_with_furigana(gray, box, "生徒会にも穴はある!"), box)
 
+    def test_box_with_furigana_expands_over_stuck_furigana_via_valley_cut(self) -> None:
+        gray = np.full((240, 220), 255, np.uint8)
+        for top in (24, 62, 100, 138, 176):                          # stacked 18x26 characters across 3 columns
+            for left in (30, 58, 86):
+                gray[top:top + 26, left:left + 18] = 0
+        gray[42:56, 102:118] = 0                                     # furigana fused past x2=105 (13px > w//6=5px)
+        gray[70:84, 108:118] = 0
+        box = (28, 18, 105, 206)
+        grown = ruby.box_with_furigana(gray, box, "｜以上《いじょう》です")
+        self.assertGreaterEqual(grown[2], 116)
+        self.assertEqual(ruby.box_with_furigana(gray, box, "いじょうです"), box)
+        # furigana only in a later column (not col 0) -> do not expand into right-edge art/lines
+        self.assertEqual(ruby.box_with_furigana(gray, box, "あああああ｜以上《いじょう》"), box)
+        # exceeds 0.85 * med outside x2 (123 - 105 = 18 > 15) -> treated as wide art, not expanded
+        wide_art = gray.copy()
+        wide_art[42:56, 102:123] = 0
+        wide_art[70:84, 102:123] = 0
+        self.assertEqual(ruby.box_with_furigana(wide_art, box, "｜以上《いじょう》です"), box)
+
     def test_parallel_strip_reader_matches_sequential_order(self) -> None:
         page = Image.new("RGB", (120, 120), "white")
         gray = np.asarray(page.convert("L"))
@@ -1273,6 +1292,52 @@ assert.deepStrictEqual(ed.lines.map(l => [l.s, !!l.sfx]), [['second', false], ['
 assert.strictEqual(ed.undo(), true);
 assert.strictEqual(ed.editOrigin, null);
 assert.deepStrictEqual(ed.lines.map(l => l.s), ['hello world', 'second', 'boom']);
+        """)
+
+    def test_per_page_undo_redo_survives_page_switches_and_drops_on_reread_or_close(self) -> None:
+        self._run("""
+const ed = EDITOR.create();
+ed.loadPage([{s: 'A0', box: null}], 1);
+ed.beginEdit(0);
+ed.setText(0, 'A1');
+ed.endEdit(0);
+assert.strictEqual(ed.undoCount, 1);
+
+// Switching to page 2 starts empty history for page 2, without wiping page 1
+ed.loadPage([{s: 'B0', box: null}], 2);
+assert.strictEqual(ed.undoCount, 0);
+assert.strictEqual(ed.undo(), false);
+ed.beginEdit(0);
+ed.setText(0, 'B1');
+ed.endEdit(0);
+assert.strictEqual(ed.undoCount, 1);
+
+// Switching back to page 1 restores page 1's undo/redo stack
+ed.loadPage([{s: 'A1', box: null}], 1);
+assert.strictEqual(ed.undoCount, 1);
+assert.strictEqual(ed.undo(), true);
+assert.strictEqual(ed.lines[0].s, 'A0');
+assert.strictEqual(ed.redoCount, 1);
+
+// Visiting page 2 and coming back preserves redo stack on page 1 too
+ed.loadPage([{s: 'B1', box: null}], 2);
+assert.strictEqual(ed.undo(), true);
+assert.strictEqual(ed.lines[0].s, 'B0');
+ed.loadPage([{s: 'A0', box: null}], 1);
+assert.strictEqual(ed.redo(), true);
+assert.strictEqual(ed.lines[0].s, 'A1');
+
+// Dropping page 2 history clears only page 2
+ed.dropHistory(2);
+ed.loadPage([{s: 'B0', box: null}], 2);
+assert.strictEqual(ed.undoCount, 0);
+ed.loadPage([{s: 'A1', box: null}], 1);
+assert.strictEqual(ed.undoCount, 1);
+
+// Clear all history on chapter close
+ed.clearHistory();
+ed.loadPage([{s: 'A1', box: null}], 1);
+assert.strictEqual(ed.undoCount, 0);
         """)
 
 

@@ -15,6 +15,7 @@ const app = {busy: () => !!(batch || singleRun), on(event, data){
   } else if (event === 'page'){
     if (!chapter) return;
     chapter.counts[data.index] = data.lines.length;
+    if (data.index !== index) editor.dropHistory(pageIds[data.index]);
     if (batch){batch.finished++; batch.done.add(data.index); batch.latest = data.index; paintRun(); paintDone()}
     // the view stays on the page just read until the next one is ready; never pull text from under typing
     if (list.contains(document.activeElement)) return;

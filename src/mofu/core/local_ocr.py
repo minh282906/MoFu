@@ -66,6 +66,10 @@ BLOCKER_CONF = 0.05            # even a doubtful box stops its neighbours' crops
 WIDE_VIEW = 640                # page size of the second look for big sound effects
 WIDE_EFFECT = 1.5              # a sound effect this much wider than tall is read without a margin
 INTRUDING_SPEECH_AREA = 0.35   # a smaller speech box inside a larger one's crop (L-shaped wrap) is masked out when reading the larger
+DARK_OGKALU_FLOOR = 0.30       # sub-threshold dark-ground ogkalu candidates re-checked on an inverted patch
+DARK_OGKALU_CONFIRM = 0.50     # inverted patch ogkalu confidence required to rescue a dark-ground text box
+DARK_OGKALU_PAD = 40
+_JP_CHAR = re.compile(r"[ぁ-ゟァ-ヿ一-鿿々]")
 DETECTOR_FILE = "manga-text.onnx"   # exported from the detector's best.pt; accepts any size
 OCR_FOLDER = "hayai-onnx"
 READER_PRECISION = "int8"      # what the model's author ships for processors
@@ -498,6 +502,54 @@ class LocalOcr:
             items = split
         return items
 
+    def _rescue_dark_ogkalu(self, image: Image.Image, og_all: list[tuple],
+                            taken: list[tuple], used: DetectSettings) -> list[tuple]:
+        """Re-check sub-threshold ogkalu text candidates on dark backgrounds using a local inverted patch."""
+        subs = [b for b in og_all if DARK_OGKALU_FLOOR <= b[4] < used.conf2 and b[5] == TEXT_CLASS]
+        if not subs:
+            return []
+        gray = np.asarray(image.convert("L"), dtype=np.uint8)
+        w, h = image.size
+        seen = list(taken)
+        rescued: list[tuple] = []
+        confirm_floor = max(used.conf2, DARK_OGKALU_CONFIRM)
+        for box in subs:
+            if any(overlap_area(box, t) >= 0.3 * min(area(box), area(t)) for t in seen):
+                continue
+            if not is_dark_ground(gray, box[:4]):
+                continue
+            rx1 = max(0, int(box[0]) - DARK_OGKALU_PAD)
+            ry1 = max(0, int(box[1]) - DARK_OGKALU_PAD)
+            rx2 = min(w, int(box[2]) + DARK_OGKALU_PAD)
+            ry2 = min(h, int(box[3]) + DARK_OGKALU_PAD)
+            patch = ImageOps.invert(image.crop((rx1, ry1, rx2, ry2)))
+            hits = self._other("ogkalu", patch, confirm_floor, used.conf2, used)
+            cand = (box[0] - rx1, box[1] - ry1, box[2] - rx1, box[3] - ry1)
+            best = max(
+                (b for b in hits if b[5] == TEXT_CLASS and overlap_area(b, cand) >= 0.4 * max(area(b), area(cand))),
+                key=lambda b: b[4],
+                default=None,
+            )
+            if best is None:
+                continue
+            mapped = (best[0] + rx1, best[1] + ry1, best[2] + rx1, best[3] + ry1)
+            if any(overlap_area(mapped, t) >= 0.3 * min(area(mapped), area(t)) for t in seen):
+                continue
+            if self._reader is not None:
+                inv_box = ImageOps.invert(image.crop((
+                    max(0, int(mapped[0]) - 8),
+                    max(0, int(mapped[1]) - 8),
+                    min(w, int(mapped[2]) + 8),
+                    min(h, int(mapped[3]) + 8),
+                )))
+                txt = self._read_text(inv_box)
+                if looped(txt) or len(_JP_CHAR.findall(txt)) < 2:
+                    continue
+            item = (*mapped, max(best[4], used.conf + 0.001), TEXT_CLASS)
+            rescued.append(item)
+            seen.append(item)
+        return rescued
+
     def _candidates(self, image: Image.Image, floor: float, used: DetectSettings) -> list[tuple]:
         """[(x1, y1, x2, y2, confidence, class)] above floor, from the detector(s) chosen in used."""
         if used.detector == "yolo":
@@ -506,13 +558,16 @@ class LocalOcr:
             return self._other(used.detector, image, floor, used.conf, used)
         # the first detector's boxes, plus the second's where the first one found nothing
         first = self._yolo(image, floor, used)
-        second = self._other("ogkalu", image, used.conf2, used.conf2, used)
+        og_all = self._other("ogkalu", image, min(used.conf2, DARK_OGKALU_FLOOR), used.conf2, used)
+        second = [b for b in og_all if b[4] >= used.conf2]
         first = split_lumps(first, second, used.conf)
         taken = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
         for box in second:
             if all(overlap_area(box, t) < 0.3 * min(area(box), area(t)) for t in taken):
                 # its own threshold has been applied; make sure the first detector's does not drop it again
                 first.append((*box[:4], max(box[4], used.conf + 0.001), box[5]))
+        all_taken = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
+        first.extend(self._rescue_dark_ogkalu(image, og_all, all_taken, used))
         return first
 
     def _other(self, name: str, image: Image.Image, floor: float, conf: float, used: DetectSettings) -> list[tuple]:

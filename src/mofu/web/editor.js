@@ -9,11 +9,11 @@ const EDITOR = (() => {
 
   function create(){
     let lines = [], unread = false, current = -1, anchor = -1, pickedRows = new Set();
-    let undos = [], redos = [], typed = false, editOrigin = null;
+    let history = new Map(), pageKey = null, undos = [], redos = [], typed = false, editOrigin = null;
 
     const clearSelection = () => {current = -1; anchor = -1; pickedRows = new Set()};
     const clearEdit = () => {typed = false; editOrigin = null};
-    const remember = () => {undos.push(JSON.stringify(lines)); if (undos.length > UNDO_LIMIT) undos.shift(); redos = []; typed = false};
+    const remember = () => {undos.push(JSON.stringify(lines)); if (undos.length > UNDO_LIMIT) undos.shift(); redos.length = 0; typed = false};
     const talkEnd = () => {const first = lines.findIndex(l => l.sfx); return first < 0 ? lines.length : first};
 
     function normalizeOrder(keepSelection){
@@ -71,6 +71,7 @@ const EDITOR = (() => {
       get editOrigin(){return editOrigin},
       get typed(){return typed},
       get undoCount(){return undos.length},
+      get redoCount(){return redos.length},
       isPicked: i => pickedRows.has(i),
       isContiguous,
       selectedIndices,
@@ -80,16 +81,32 @@ const EDITOR = (() => {
         ...(l.conf != null ? {conf: l.conf} : {}),
         ...(l.note ? {note: l.note} : {}),
       })),
-      loadPage(newLines){
+      loadPage(newLines, key = null){
         unread = newLines === null;
         lines = newLines ? newLines.map(l => ({...l})) : [];
-        undos = []; redos = [];
+        if (key != null){
+          pageKey = key;
+          let entry = history.get(key);
+          if (!entry){entry = {undos: [], redos: []}; history.set(key, entry)}
+          undos = entry.undos; redos = entry.redos;
+        } else {
+          pageKey = null; undos = []; redos = [];
+        }
         clearSelection();
         clearEdit();
       },
+      clearHistory(){
+        history.clear();
+        pageKey = null; undos = []; redos = [];
+      },
+      dropHistory(key){
+        if (key == null) return;
+        history.delete(key);
+        if (pageKey === key){pageKey = null; undos = []; redos = []}
+      },
       replaceFromOcr(newLines, {keepUndo = false} = {}){
         if (keepUndo) remember();
-        else {undos = []; redos = []}
+        else {undos.length = 0; redos.length = 0}
         lines = newLines ? newLines.map(l => ({...l})) : [];
         unread = false;
         clearSelection();
