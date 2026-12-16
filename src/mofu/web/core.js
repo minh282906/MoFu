@@ -63,6 +63,10 @@ function paintStatus(){
   const effects = editor.lines.filter(l => l.sfx).length;
   $('#count').textContent = chapter ? w.count(editor.lines.length - effects) + (effects ? ` · ${effects} SFX` : '') : '';
   $('#dims').textContent = chapter ? `${size[0]} × ${size[1]}` : '';
+  const name = chapter ? (chapter.labels[index] || '') : '';
+  const fn = $('#filename');
+  fn.textContent = name;
+  fn.title = name;
 }
 // what each part runs on, short in the corner; the card's name and why the processor is used on hover
 function deviceLine({detector, furigana}){

@@ -71,7 +71,12 @@ aside{display:flex;flex-direction:column;min-height:0;min-width:0}
 #list li.dragging{opacity:.45}
 body.dragging-row,body.dragging-row .n{cursor:grabbing!important}
 
-footer{grid-column:1/-1;display:flex;align-items:center;gap:20px;padding:0 10px;background:var(--chrome);border-top:1px solid var(--line);color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+footer{grid-column:1/-1;display:flex;align-items:center;gap:20px;padding:0 10px;background:var(--chrome);border-top:1px solid var(--line);color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums;min-width:0}
+footer>*{flex:none}
+footer .grow{flex:1 1 0;min-width:0}
+#filename{flex:0 1 auto;min-width:0;max-width:min(320px,35vw);overflow:hidden;text-overflow:ellipsis;
+  border-left:1px solid var(--soft);padding-left:12px;margin-left:-6px;color:var(--ink);opacity:.82}
+#filename:empty{display:none}
 @media(max-width:1180px){body{--right:320px}header button{width:34px}}
 #tip{position:fixed;z-index:9;pointer-events:none;padding:4px 9px;background:var(--chrome);color:var(--ink);border:1px solid var(--line);
   box-shadow:0 2px 8px #0006;white-space:nowrap;opacity:0;transition:opacity .1s}
