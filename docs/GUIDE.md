@@ -4,18 +4,55 @@
 
 ## Usage
 
-1. **Open a chapter:** `Ctrl+O`, or drag a folder or images onto the window (`Ctrl+Shift+O` opens single images).
-2. **Read:** `F5` reads the whole chapter (when 2 or more pages are open), `F6` reads or rereads the current page. While a chapter is being read the page buttons are locked, but the thumbnail column still scrolls; results appear when it finishes or when you pause it.
-3. **Read one more area:** `Shift` + drag around the text that was missed (Settings or `M` turns on plain dragging), then press `Space` (or *Read marked areas*; there is a *Stop* button when several are being read). `Esc` clears all marked areas.
-4. **Fix by hand:** click a box on the page or a line number to select a line (`↑` / `↓` moves, `Shift` + click or `Shift` + `↑` / `↓` selects a range to move or delete together, `Ctrl` + click picks several separate lines); double-click, press `Enter` or click the text to edit in place (the line being edited shows its `《》`). While editing, `Enter` saves and returns to selecting, `Esc` discards what you typed, `Shift+Enter` splits the line at the cursor, `Backspace` at the start merges it with the line above. `Ctrl+↑/↓` or dragging the number column reorders; `Delete` / `Ctrl+Delete` removes the selected lines; `Ctrl+Z` / `Ctrl+Y` undo and redo.
-5. **Furigana:** the **ふり** button (`R`) shows or hides it.
-   - **Translations and notes:** you can type a translation or a note under each line (select a line to see the empty field; `Shift+Enter` for a new line; the notes button on the toolbar opens the field for every line). Notes are saved with their lines, survive rereading the page, and are in the .mofu and .txt files. MoFu does not translate.
-6. **Save:** `Ctrl+S` saves `<folder name>.txt` directly into the chapter folder using your chosen text style in Settings (with or without furigana; if the images come from several folders, it asks where to save). `Ctrl+Shift+S` opens **Save .txt as…**, and clicking the Save button on the toolbar opens a menu with **Save .txt**, **Save .txt as…**, and **Save project (.mofu)** — a file next to the images that keeps the text and your edits and updates itself from then on. The app also recognises pages it has read by their content, even if you rename or move them.
+1. **Open a chapter:** open a folder, or drag a folder or images onto the window (single images can also be opened).
+2. **Read:** read the whole chapter (2 or more pages) or read/reread the current page. While a chapter is being read the page buttons are locked, but the thumbnail column still scrolls; results appear when it finishes or when you pause it.
+3. **Read one more area:** drag around the text that was missed (plain dragging can be turned on in Settings), then run *Read marked areas* (a *Stop* button appears when several are being read).
+4. **Fix by hand:** click a box on the page or a line number to select a line and edit it in place (the line being edited shows its `《》`). You can select contiguous or separate rows to reorder or delete together, drag the number column to sort, and undo/redo per page within the session.
+5. **Furigana, translations & notes:** the **ふり** button shows or hides furigana. Under each line you can type a translation or a note (select a line to see the empty field; the notes button on the toolbar opens the field for every line). Notes are saved with their lines, survive rereading the page, and appear in `.mofu` and `.txt` files. MoFu does not translate.
+6. **Save:** saves `<folder name>.txt` directly into the chapter folder using your chosen text style in Settings (with or without furigana; if the images come from several folders, it asks where to save). Clicking the Save button on the toolbar opens a menu with **Save .txt**, **Save .txt as…**, and **Save project (.mofu)** — a file next to the images that keeps the text and your edits and updates itself from then on. The app also recognises pages it has read by their content, even if you rename or move them.
 7. **Updates:** when there is a new version the app says so once at start (*Later* means it will not mention that version again); the **Version** section on the start screen shows the version and checks again, with a dot while a newer one exists. An update package holds only the app (about 100 MB); the models stay.
 
-Also: **right-click** a line to copy it as plain text (without `｜《》`), `←` / `→` changes page, `Ctrl+G` page grid, `Ctrl+wheel` list text size, `B` shows or hides boxes, `Ctrl+T` light or dark, `F11` full screen, `Ctrl+,` Settings.
-
 Furigana format in files: `漢字《かんじ》`; when a reading covers several characters in a row, `｜` marks where the base text starts, for example `｜今世《こんせ》のわたし`.
+
+## Shortcuts & actions
+
+### Open, read & save
+
+| Shortcut / Action | Description |
+| :--- | :--- |
+| <kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> (or drag & drop) | Open chapter folder / Open single images |
+| <kbd>F5</kbd> / <kbd>F6</kbd> | Read whole chapter (2+ pages) / Read or reread current page |
+| <kbd>Shift</kbd> + drag (or <kbd>M</kbd>) | Mark a missed text area on the page |
+| <kbd>Space</kbd> / <kbd>Esc</kbd> | Read marked areas / Clear marked areas (or clear row selection) |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Save `<folder name>.txt` using Settings style / **Save .txt as…** |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> | Open Settings |
+
+### Editing lines
+
+| Shortcut / Action | Description |
+| :--- | :--- |
+| <kbd>↑</kbd> / <kbd>↓</kbd> | Move between dialogue lines |
+| <kbd>Shift</kbd> + click or <kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Select a range of rows (<kbd>Ctrl</kbd> + click picks separate rows) |
+| <kbd>Enter</kbd> (or click text / double-click) | Edit in place (shows `《》`); while editing: <kbd>Enter</kbd> saves & exits, <kbd>Esc</kbd> discards |
+| <kbd>Shift</kbd>+<kbd>Enter</kbd> | Split line at cursor (or insert newline inside a note field) |
+| <kbd>Backspace</kbd> (at start of line) | Merge with the previous row |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Add a new line |
+| <kbd>Ctrl</kbd>+<kbd>↑</kbd> / <kbd>Ctrl</kbd>+<kbd>↓</kbd> or drag number column | Reorder selected row / selection group |
+| <kbd>Delete</kbd> / <kbd>Ctrl</kbd>+<kbd>Delete</kbd> | Delete selected row or selection group |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>) | Undo / Redo (kept per page during the session) |
+| Right-click a line | Copy line as plain text (without `｜《》`) |
+
+### Navigation & display
+
+| Shortcut / Action | Description |
+| :--- | :--- |
+| <kbd>←</kbd> / <kbd>→</kbd> | Previous / Next page |
+| <kbd>Ctrl</kbd>+<kbd>G</kbd> | Open quick page grid |
+| <kbd>Ctrl</kbd>+<kbd>B</kbd> | Show / hide thumbnail sidebar |
+| <kbd>R</kbd> / <kbd>B</kbd> | Toggle furigana (**ふり**) / Show or hide text boxes on the page |
+| <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> | Zoom in / Zoom out / Fit page (or mouse wheel / drag image) |
+| <kbd>Ctrl</kbd> + mouse wheel (over line list) | Change dialogue list text size |
+| <kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>F11</kbd> | Toggle light or dark theme / Full screen |
 
 ## Browser mode
 

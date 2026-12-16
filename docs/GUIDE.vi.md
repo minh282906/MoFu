@@ -4,18 +4,55 @@
 
 ## Cách dùng
 
-1. **Mở chương:** `Ctrl+O` hoặc kéo thả thư mục/ảnh vào cửa sổ (`Ctrl+Shift+O` để mở ảnh lẻ).
-2. **Đọc:** `F5` đọc cả chương (khi mở từ 2 trang trở lên), `F6` đọc hoặc đọc lại trang đang xem. Khi đang đọc cả chương, các nút chuyển trang bị khoá còn cột ảnh thu nhỏ vẫn cuộn tự do; kết quả hiện ra khi đọc xong hoặc khi bạn tạm dừng.
-3. **Đọc thêm một vùng:** `Shift` + kéo chuột quanh chữ bị sót (có thể bật kiểu rê chuột trong Cài đặt hoặc bấm `M`), rồi nhấn `Space` (hoặc nút *Đọc các khung đã chọn*; có nút *Dừng* khi đọc nhiều khung). `Esc` xoá toàn bộ khung đang chọn.
-4. **Chỉnh tay:** bấm khung trên trang hoặc bấm số thứ tự để chọn dòng (`↑` / `↓` chuyển dòng, `Shift` + bấm hoặc `Shift` + `↑` / `↓` chọn cả dải để dời/xoá cùng lúc, `Ctrl` + bấm chọn nhiều dòng rời để xoá hàng loạt); bấm đúp, nhấn `Enter` hoặc bấm thẳng vào chữ để sửa tại chỗ (dòng đang sửa hiện cả `《》`). Khi đang sửa, `Enter` lưu và thoát về chế độ chọn, `Esc` huỷ phần vừa gõ, `Shift+Enter` tách câu tại vị trí trỏ, `Backspace` ở đầu dòng gộp với dòng trên. `Ctrl+↑/↓` hoặc kéo cột số để đổi thứ tự; `Delete` / `Ctrl+Delete` xoá các dòng đang chọn; `Ctrl+Z` / `Ctrl+Y` hoàn tác / làm lại.
-5. **Furigana:** nút **ふり** (phím `R`) bật/tắt hiển thị.
-   - **Dịch và ghi chú:** dưới mỗi câu có thể gõ bản dịch hoặc ghi chú (chọn câu là thấy ô trống; Shift+Enter xuống dòng; nút ghi chú trên thanh công cụ mở ô cho mọi câu). Ghi chú lưu cùng câu, đọc lại trang vẫn còn, có trong .mofu và file .txt. MoFu không tự dịch.
-6. **Lưu:** `Ctrl+S` ghi thẳng `<tên thư mục>.txt` vào thư mục chương theo kiểu chữ đã chọn trong Cài đặt (kèm furigana hay chữ thuần; mở ảnh lẻ từ nhiều thư mục thì hỏi nơi lưu). `Ctrl+Shift+S` mở **Lưu .txt thành…**, còn bấm nút Lưu trên thanh công cụ sẽ xổ menu 3 mục (**Lưu .txt**, **Lưu .txt thành…**, **Lưu dự án (.mofu)**) — file `.mofu` nằm cạnh ảnh, giữ chữ đã đọc và đã sửa, tự cập nhật từ đó về sau. App cũng tự nhận lại trang đã đọc theo nội dung ảnh, dù bạn đổi tên hay chuyển thư mục.
+1. **Mở chương:** mở thư mục hoặc kéo thả thư mục/ảnh vào cửa sổ (cũng có thể mở ảnh lẻ).
+2. **Đọc:** đọc cả chương (từ 2 trang trở lên) hoặc đọc/đọc lại trang đang xem. Khi đang đọc cả chương, các nút chuyển trang bị khoá còn cột ảnh thu nhỏ vẫn cuộn tự do; kết quả hiện ra khi đọc xong hoặc khi bạn tạm dừng.
+3. **Đọc thêm một vùng:** khoanh quanh chữ bị sót (có thể bật chế độ kéo thường trong Cài đặt), rồi bấm đọc các khung đã chọn (có nút *Dừng* khi đọc nhiều khung).
+4. **Chỉnh tay:** bấm khung trên trang hoặc bấm số thứ tự để chọn dòng rồi sửa tại chỗ (dòng đang sửa hiện cả `《》`). Có thể chọn nhiều dòng liên tiếp hoặc rời để đổi thứ tự hoặc xoá hàng loạt, kéo cột số để sắp xếp lại, và hoàn tác / làm lại riêng theo từng trang trong phiên.
+5. **Furigana, dịch & ghi chú:** nút **ふり** bật/tắt hiển thị furigana. Dưới mỗi câu có thể gõ bản dịch hoặc ghi chú (chọn câu là thấy ô trống; nút ghi chú trên thanh công cụ mở ô cho mọi câu). Ghi chú lưu cùng câu, đọc lại trang vẫn còn, có trong `.mofu` và `.txt`. MoFu không tự dịch.
+6. **Lưu:** ghi thẳng `<tên thư mục>.txt` vào thư mục chương theo kiểu chữ đã chọn trong Cài đặt (kèm furigana hay chữ thuần; mở ảnh lẻ từ nhiều thư mục thì hỏi nơi lưu). Bấm nút Lưu trên thanh công cụ xổ menu 3 mục (**Lưu .txt**, **Lưu .txt thành…**, **Lưu dự án (.mofu)**) — file `.mofu` nằm cạnh ảnh, giữ chữ đã đọc và đã sửa, tự cập nhật từ đó về sau. App cũng tự nhận lại trang đã đọc theo nội dung ảnh, dù bạn đổi tên hay chuyển thư mục.
 7. **Cập nhật:** có bản mới thì app báo một lần khi mở (bấm *Để sau* thì không báo lại bản đó); xem phiên bản và kiểm tra lại ở mục **Phiên bản** trên màn hình đầu, mục này có chấm khi còn bản mới. Gói cập nhật chỉ chứa phần app (khoảng 100 MB), model giữ nguyên.
 
-Khác: **chuột phải** vào một dòng để copy câu đó ở dạng chữ thường (không kèm `｜《》`), `←` / `→` chuyển trang, `Ctrl+G` lưới trang, `Ctrl+lăn chuột` đổi cỡ chữ danh sách, `B` hiện/ẩn khung, `Ctrl+T` đổi sáng/tối, `F11` toàn màn hình, `Ctrl+,` Cài đặt.
-
 Định dạng furigana trong file: `漢字《かんじ》`; khi cách đọc ứng với nhiều chữ liền nhau dùng `｜` đánh dấu đầu chữ gốc, ví dụ `｜今世《こんせ》のわたし`.
+
+## Phím tắt & thao tác
+
+### Mở, đọc & lưu
+
+| Phím tắt / Thao tác | Chức năng |
+| :--- | :--- |
+| <kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> (hoặc kéo thả) | Mở thư mục chương / Mở ảnh lẻ |
+| <kbd>F5</kbd> / <kbd>F6</kbd> | Đọc cả chương (≥ 2 trang) / Đọc hoặc đọc lại trang đang xem |
+| <kbd>Shift</kbd> + kéo chuột (hoặc <kbd>M</kbd>) | Khoanh vùng đọc chữ bị sót |
+| <kbd>Space</kbd> / <kbd>Esc</kbd> | Đọc các khung đã khoanh / Xoá khung đang khoanh (hoặc bỏ chọn dòng) |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Lưu thẳng `<tên thư mục>.txt` theo kiểu chữ trong Cài đặt / **Lưu .txt thành…** |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> | Mở Cài đặt |
+
+### Chỉnh sửa lời thoại
+
+| Phím tắt / Thao tác | Chức năng |
+| :--- | :--- |
+| <kbd>↑</kbd> / <kbd>↓</kbd> | Di chuyển giữa các dòng thoại |
+| <kbd>Shift</kbd> + bấm hoặc <kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Chọn dải dòng liên tiếp (<kbd>Ctrl</kbd> + bấm chọn nhiều dòng rời) |
+| <kbd>Enter</kbd> (hoặc bấm chữ / bấm đúp) | Mở sửa tại chỗ (hiện cả `《》`); khi đang sửa: <kbd>Enter</kbd> lưu & thoát, <kbd>Esc</kbd> huỷ phần vừa gõ |
+| <kbd>Shift</kbd>+<kbd>Enter</kbd> | Tách câu tại vị trí trỏ (hoặc xuống dòng trong ô ghi chú) |
+| <kbd>Backspace</kbd> (ở đầu dòng) | Gộp với dòng phía trên |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Thêm dòng mới |
+| <kbd>Ctrl</kbd>+<kbd>↑</kbd> / <kbd>Ctrl</kbd>+<kbd>↓</kbd> hoặc kéo cột số | Đổi thứ tự dòng / nhóm dòng đang chọn |
+| <kbd>Delete</kbd> / <kbd>Ctrl</kbd>+<kbd>Delete</kbd> | Xoá dòng hoặc nhóm dòng đang chọn |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>) | Hoàn tác / Làm lại (lưu riêng cho từng trang trong phiên) |
+| Chuột phải vào dòng | Sao chép câu ở dạng chữ thuần (không kèm `｜《》`) |
+
+### Điều hướng & hiển thị
+
+| Phím tắt / Thao tác | Chức năng |
+| :--- | :--- |
+| <kbd>←</kbd> / <kbd>→</kbd> | Trang trước / Trang sau |
+| <kbd>Ctrl</kbd>+<kbd>G</kbd> | Mở lưới chọn trang nhanh |
+| <kbd>Ctrl</kbd>+<kbd>B</kbd> | Hiện / ẩn cột ảnh thu nhỏ |
+| <kbd>R</kbd> / <kbd>B</kbd> | Bật / tắt hiển thị furigana (**ふり**) / Hiện hoặc ẩn khung chữ trên trang |
+| <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> | Phóng to / Thu nhỏ / Vừa khung (hoặc lăn chuột / kéo ảnh) |
+| <kbd>Ctrl</kbd> + lăn chuột (ở cột thoại) | Đổi cỡ chữ danh sách |
+| <kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>F11</kbd> | Đổi sáng–tối / Toàn màn hình |
 
 ## Chế độ trình duyệt
 
