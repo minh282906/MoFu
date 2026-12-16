@@ -45,7 +45,7 @@ const TEXT = {
     leftOut: n => `Chương quá dài: ${n} trang cuối chưa được mở.`,
     updateNow:'Cập nhật', openPage:'Mở trang tải', later:'Để sau', downloading: p => `Đang tải bản mới… ${p}%`, withFuri:'Kèm furigana', plain:'Chữ thuần',
     existsTitle:'File đã có sẵn', exists: f => `${f} đã có trong thư mục chương.`, overwrite:'Ghi đè', saved: p => 'Đã lưu: ' + p,
-    error:'Có lỗi', guideBody:'1. Mở thư mục một chương.\n2. Nhấn F5 để đọc cả chương.\n3. Soát từng trang: mỗi khung là một dòng. Cách đọc viết là 漢字《かんじ》.\n   Shift+Enter tách câu, Backspace ở đầu dòng gộp với câu trên, ↑ ↓ đổi dòng.\n4. Lăn chuột để phóng, kéo để di chuyển trang, Shift + kéo để khoanh vùng (khoanh nhiều chỗ được), rồi Space để đọc.\n5. Nhấn Ctrl+S để lưu.'},
+    error:'Có lỗi'},
   en: {nav:'Show or hide pages', open:'Open a chapter folder', save:'Save text as .txt',
     ocr:'Read the unread pages', ocrAgain:'Read the whole chapter again', readPage:'Read this page', reread:'Read this page again', region:'Mark areas to read (or Shift + drag)', readPicks: n => `Read marked areas (${n})`, dropPicks:'Clear all', nothingNew:'All of that is already listed.', readingPick: (i, n) => `Reading area ${i} / ${n}…`, readingPickOne:'Reading marked area…', readingPage:'Reading…', readingAI:'Asking AI…', stopping:'Stopping…',
     prev:'Previous page', next:'Next page', zoomout:'Zoom out', fit:'Fit page', zoomin:'Zoom in',
@@ -89,6 +89,6 @@ const TEXT = {
     leftOut: n => `Too many pages: the last ${n} were not opened.`,
     updateNow:'Update', openPage:'Open the download page', later:'Later', downloading: p => `Downloading the new version… ${p}%`, withFuri:'With furigana', plain:'Plain text',
     existsTitle:'File already exists', exists: f => `${f} is already in the chapter folder.`, overwrite:'Overwrite', saved: p => 'Saved: ' + p,
-    error:'Something went wrong', guideBody:'1. Open a chapter folder.\n2. Press F5 to read the whole chapter.\n3. Check each page: one line per box. Readings are written 漢字《かんじ》.\n   Shift+Enter splits a line, Backspace at its start joins it to the one above, ↑ ↓ move.\n4. Wheel zooms, drag moves the page, Shift + drag marks areas (as many as you like), Space reads them.\n5. Press Ctrl+S to save.'}};
+    error:'Something went wrong'}};
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];

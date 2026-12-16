@@ -80,15 +80,19 @@ const caret = field => {const s = getSelection(); if (!s.rangeCount) return [0, 
   return [before.toString().length, r.toString().length]};
 
 // saving what was typed: shortly after the last key, and before leaving the page
-let pending = null, timer = 0;
+let pending = null, timer = 0, flushing = Promise.resolve();
 function changed(){
   pending = {index, lines: editor.serialize()};
   chapter.counts[index] = editor.lines.length; clearTimeout(timer); timer = setTimeout(flush, 400); paintFuri();
 }
 async function flush(){
   clearTimeout(timer);
-  if (!pending) return;
-  const job = pending; pending = null; await api.set_lines(job.index, job.lines);
+  if (pending){
+    const job = pending; pending = null;
+    const prev = flushing;
+    flushing = prev.catch(() => {}).then(() => api.set_lines(job.index, job.lines));
+  }
+  await flushing;
 }
 const undo = () => {if (editor.undo()){document.activeElement?.blur(); changed(); paint()}};
 const redo = () => {if (editor.redo()){document.activeElement?.blur(); changed(); paint()}};
@@ -231,7 +235,7 @@ list.addEventListener('mousedown', e => {if (e.button === 2 && rowToCopy(e)) e.p
 list.addEventListener('contextmenu', async e => {
   const row = rowToCopy(e); if (!row) return;
   e.preventDefault();
-  await navigator.clipboard.writeText(editor.lines[+row.dataset.i].s.replace(/｜([^《｜]+)《[^》]*》/g, '$1'));
+  await navigator.clipboard.writeText(stripRuby(editor.lines[+row.dataset.i].s));
   toast(t().copied, e);
 });
 // instant drag-to-reorder via Pointer Events + Shift-click range selection

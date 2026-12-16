@@ -5,6 +5,8 @@ const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"
 const rubied = (whole, base, reading) => FURIGANA.html(base, reading);
 const ruby = s => esc(s).replace(/｜([^《｜]+)《([^》]*)》/g, rubied)
   .replace(/([一-鿿㐀-䶿々]+)《([^》]*)》/g, rubied);
+const stripRuby = s => s.replace(/[｜|]([^《｜|]+)《[^》]*》/g, '$1')
+  .replace(/([一-鿿㐀-䶿々〆ヵヶ]+)《[^》]*》/g, '$1');
 
 let api, lang = 'vi', recent = [], chapter = null, index = 0, size = [1, 1], pageIds = [], nextPageId = 0;
 let zoom = 0, seen = null, keymap = {}, prefs = {}, model = {state:'idle', detail:''}, batch = null, singleRun = null, furiExport = true;

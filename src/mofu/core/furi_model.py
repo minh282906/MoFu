@@ -128,16 +128,17 @@ class FuriganaModel:
         # flash attention is off: with it this model reads nonsense on the graphics card
         # on the processor it would otherwise take every core, and a computer held at its limit for minutes may not cope
         where = ["--device", device, "-ngl", "99"] if device else ["--device", "none", "-t", str(max(2, (os.cpu_count() or 4) // 2))]
-        self._process = subprocess.Popen(
+        proc = subprocess.Popen(
             [str(server), "-m", str(self.models / FOLDER / WEIGHTS), "--mmproj", str(self.models / FOLDER / PROJECTOR),
              "--jinja", "-c", "4096", "-np", "1", "--temp", "0", "-fa", "off", "--cache-ram", "0", "--host", "127.0.0.1",
              "--port", str(port), "--api-key", self._key, *where],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=HIDDEN)
-        _end_with_this_program(self._process)
+        self._process = proc
+        _end_with_this_program(proc)
         self._address = f"http://127.0.0.1:{port}"
         self.device = card if device else "CPU"
         deadline = time.monotonic() + START_SECONDS
-        while time.monotonic() < deadline and self._process.poll() is None:
+        while time.monotonic() < deadline and proc.poll() is None and self._process is proc:
             try:
                 urllib.request.urlopen(self._address + "/health", timeout=3).close()
                 return
@@ -169,6 +170,8 @@ class FuriganaModel:
 
     def close(self) -> None:
         process, self._process = self._process, None
+        self.device = ""
+        self._address = ""
         if process is not None and process.poll() is None:
             process.terminate()
             try:

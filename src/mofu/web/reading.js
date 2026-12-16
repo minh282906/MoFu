@@ -108,10 +108,10 @@ async function readChapter(){
   await flush();
   batch = newBatch(index);
   let redo = false, total = await api.start_batch(false);
-  if (!total){
+  if (total === 0){
     if (await ask(t().allReadTitle, t().allRead, [[t().cancel, false], [t().again, true]])){redo = true; total = await api.start_batch(true)}
   }
-  if (!total){batch = null; return}
+  if (total <= 0){batch = null; return}
   batch.redo = redo;
   $('#pfill').style.width = '0'; batch.total = total; startTimer(); lock();
   $('#pause .i').textContent = '';

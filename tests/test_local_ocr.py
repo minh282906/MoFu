@@ -370,7 +370,7 @@ class TestDarkOgkaluRescue(unittest.TestCase):
 
         patch_calls = 0
 
-        def fake_other(name, patch, floor, conf, s):
+        def fake_other(name, patch, floor, s):
             nonlocal patch_calls
             patch_calls += 1
             return [(20.0, 20.0, 120.0, 75.0, 0.81, 0)]

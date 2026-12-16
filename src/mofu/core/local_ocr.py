@@ -152,7 +152,17 @@ class LocalOcr:
         """Give the memory back when furigana reading is turned off."""
         if self._furi_timer:
             self._furi_timer.cancel()
-        self._furi.close()
+
+        def close() -> None:
+            with self._read_lock:
+                if not self.furigana:
+                    self._furi.close()
+
+        if self._thread._thread is not None and self._furi.running:
+            self._thread.run(close)
+        else:
+            with self._read_lock:
+                self._furi.close()
 
     def _furigana_used(self) -> None:
         """Count the quiet time from now. It is started again by the next block that needs it."""
@@ -523,7 +533,7 @@ class LocalOcr:
             rx2 = min(w, int(box[2]) + DARK_OGKALU_PAD)
             ry2 = min(h, int(box[3]) + DARK_OGKALU_PAD)
             patch = ImageOps.invert(image.crop((rx1, ry1, rx2, ry2)))
-            hits = self._other("ogkalu", patch, confirm_floor, used.conf2, used)
+            hits = self._other("ogkalu", patch, confirm_floor, used)
             cand = (box[0] - rx1, box[1] - ry1, box[2] - rx1, box[3] - ry1)
             best = max(
                 (b for b in hits if b[5] == TEXT_CLASS and overlap_area(b, cand) >= 0.4 * max(area(b), area(cand))),
@@ -555,10 +565,10 @@ class LocalOcr:
         if used.detector == "yolo":
             return self._yolo(image, floor, used)
         if used.detector != "yolo+ogkalu":
-            return self._other(used.detector, image, floor, used.conf, used)
+            return self._other(used.detector, image, floor, used)
         # the first detector's boxes, plus the second's where the first one found nothing
         first = self._yolo(image, floor, used)
-        og_all = self._other("ogkalu", image, min(used.conf2, DARK_OGKALU_FLOOR), used.conf2, used)
+        og_all = self._other("ogkalu", image, min(used.conf2, DARK_OGKALU_FLOOR), used)
         second = [b for b in og_all if b[4] >= used.conf2]
         first = split_lumps(first, second, used.conf)
         taken = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
@@ -570,7 +580,7 @@ class LocalOcr:
         first.extend(self._rescue_dark_ogkalu(image, og_all, all_taken, used))
         return first
 
-    def _other(self, name: str, image: Image.Image, floor: float, conf: float, used: DetectSettings) -> list[tuple]:
+    def _other(self, name: str, image: Image.Image, floor: float, used: DetectSettings) -> list[tuple]:
         """An ONNX-only detector, loaded the first time it is chosen."""
         detector = self._extra.get(name)
         if detector is None:
@@ -657,9 +667,8 @@ class LocalOcr:
             if opinion:
                 text = effect_choice(text, opinion.result())
             if wide and re.search(r"(.)\1", text):
-                bare = shown.crop(crop)
-                text = agreed(text, [self._read_text(bare.resize((max(1, bare.width // 2), bare.height))),
-                                     self._read_text(bare.convert("L").point(lambda v: 0 if v < 100 else 255))])
+                text = agreed(text, [self._read_text(picture.resize((max(1, picture.width // 2), picture.height))),
+                                     self._read_text(picture.convert("L").point(lambda v: 0 if v < 100 else 255))])
             # a drawn cross or sparkle reads as a bare symbol, a doubted drawing as one stray letter
             if any(c.isalpha() for c in text) and not weak_effect(text, sure[box]):
                 found.append((text, box, True))

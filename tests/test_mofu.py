@@ -1334,11 +1334,93 @@ assert.strictEqual(ed.undoCount, 0);
 ed.loadPage([{s: 'A1', box: null}], 1);
 assert.strictEqual(ed.undoCount, 1);
 
-// Clear all history on chapter close
-ed.clearHistory();
-ed.loadPage([{s: 'A1', box: null}], 1);
-assert.strictEqual(ed.undoCount, 0);
+        // Clear all history on chapter close
+        ed.clearHistory();
+        ed.loadPage([{s: 'A1', box: null}], 1);
+        assert.strictEqual(ed.undoCount, 0);
         """)
+
+    def test_strip_ruby_in_core_js_handles_marked_and_bare_kanji_readings(self) -> None:
+        import re
+
+        web = Path(__file__).resolve().parents[1] / "src" / "mofu" / "web"
+        core_src = (web / "core.js").read_text(encoding="utf-8")
+        match = re.search(r"const stripRuby = [\s\S]*?;", core_src)
+        self.assertIsNotNone(match, "stripRuby helper missing from core.js")
+        script = match.group(0) + """
+const assert = require('assert');
+assert.strictEqual(stripRuby('｜今世《こんせ》と漢字《かんじ》と|別《べつ》と普通'), '今世と漢字と別と普通');
+assert.strictEqual(stripRuby('そのままの文。'), 'そのままの文。');
+"""
+        done = subprocess.run(["node"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+
+class TestAuditFixes(_Case):
+    @staticmethod
+    def _save_page(path: Path) -> None:
+        Image.new("RGB", (40, 60), "white").save(path)
+
+    def test_furigana_model_close_resets_device_and_address(self) -> None:
+        from mofu.core.furi_model import FuriganaModel
+
+        model = FuriganaModel(Path(tempfile.mkdtemp()))
+        model.device = "NVIDIA GeForce RTX 3070 Laptop GPU"
+        model._address = "http://127.0.0.1:12345"
+        model.close()
+        self.assertEqual(model.device, "")
+        self.assertEqual(model._address, "")
+
+    def test_start_batch_returns_minus_one_when_previous_batch_is_alive(self) -> None:
+        self.api.open_paths([str(self.chapter)])
+        blocker = threading.Event()
+        alive = threading.Thread(target=blocker.wait, args=(5,), daemon=True)
+        alive.start()
+        self.api._batch = alive
+        try:
+            self.assertEqual(self.api.start_batch(False), -1)
+        finally:
+            blocker.set()
+            alive.join(timeout=2)
+
+    def test_set_lines_ignores_closed_chapter_and_out_of_bounds_index(self) -> None:
+        self.api.set_lines(0, [{"s": "orphan", "box": [0, 0, 10, 10]}])
+        self.api.open_paths([str(self.chapter)])
+        self.api.set_lines(-1, [{"s": "neg", "box": [0, 0, 10, 10]}])
+        self.api.set_lines(3, [{"s": "oob", "box": [0, 0, 10, 10]}])
+        self.assertNotIn(-1, self.api._chapter.pages)
+        self.assertNotIn(3, self.api._chapter.pages)
+
+    def test_recent_prunes_stale_cover_cache_entries(self) -> None:
+        self.api.open_paths([str(self.chapter)])
+        self.api._covers["stale_key"] = "data:image/jpeg;base64,old"
+        entries = self.api.recent()
+        self.assertEqual(len(entries), 1)
+        self.assertNotIn("stale_key", self.api._covers)
+        self.assertIn(entries[0]["key"], self.api._covers)
+
+    def test_busy_tracks_single_read_and_keep_skips_stale_chapter_remember(self) -> None:
+        folder2 = self.root / "ch2"
+        folder2.mkdir()
+        self._save_page(folder2 / "1.png")
+        seen_busy = []
+        orig_read = self.engine.read_page
+
+        def spying_read(path):
+            seen_busy.append(self.api._busy())
+            return orig_read(path)
+
+        self.engine.read_page = spying_read
+        self.api.open_paths([str(self.chapter)])
+        ch1 = self.api._chapter
+        self.api.read_page(0)
+        self.assertEqual(seen_busy, [True])
+        self.assertFalse(self.api._busy())
+
+        self.api.open_paths([str(folder2)])
+        ch2 = self.api._chapter
+        self.api._keep(ch1, 0, [{"s": "late", "box": [0, 0, 10, 10]}])
+        self.assertEqual(self.api._library.recent()[0]["key"], ch2.key)
 
 
 if __name__ == "__main__":

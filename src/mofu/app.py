@@ -71,9 +71,13 @@ class Api:
         self._model = {"state": "idle", "detail": ""}
         self._model_error: Exception | None = None
         self._batch: threading.Thread | None = None
+        self._reading = 0
         self._go = threading.Event()
         self._stop = threading.Event()
         self._apply(self._library.settings())
+
+    def _busy(self) -> bool:
+        return (self._batch is not None and self._batch.is_alive()) or self._reading > 0
 
     def _apply(self, settings: dict) -> None:
         """Hand the reading choices to the models."""
@@ -179,8 +183,11 @@ class Api:
 
     # ---------------------------------------------------------------- opening
     def recent(self) -> list[dict]:
+        items = self._library.recent()
+        keep = {item["key"] for item in items}
+        self._covers = {k: v for k, v in self._covers.items() if k in keep}
         entries = []
-        for item in self._library.recent():
+        for item in items:
             cover = self._covers.get(item["key"])
             if cover is None:
                 try:
@@ -282,6 +289,8 @@ class Api:
     def set_lines(self, index: int, lines: list[dict]) -> None:
         """What the user typed, reordered or deleted."""
         with self._lock:
+            if self._chapter is None or not (0 <= index < len(self._chapter.files)):
+                return
             self._chapter.pages[index] = [
                 _line(str(x["s"]), x["box"], x.get("sfx"), bool(x.get("manual")), x.get("conf"), str(x.get("note") or ""))
                 for x in lines
@@ -313,22 +322,29 @@ class Api:
             chapter.pages[index] = noted
             chapter.original[index] = lines
             chapter.save()
-            self._library.remember(chapter)
+            if chapter is self._chapter:
+                self._library.remember(chapter)
         return noted
 
     def read_page(self, index: int) -> dict:
         chapter = self._chapter
+        with self._lock:
+            self._reading += 1
         try:
             items = self._engine.read_page(chapter.files[index])
         except Exception as exc:
             return {"error": self._say(exc)}
         finally:
+            with self._lock:
+                self._reading -= 1
             self._refresh_devices()
         return {"lines": self._keep(chapter, index, _lines(items))}
 
     def read_region(self, index: int, region: list[float]) -> dict:
         """Read a hand-drawn area (x1, y1, x2, y2 as shares of the page) and return its lines."""
         chapter = self._chapter
+        with self._lock:
+            self._reading += 1
         try:
             width, height = load_rgb_image(chapter.files[index]).size
             pixels = (int(region[0] * width), int(region[1] * height),
@@ -337,6 +353,8 @@ class Api:
         except Exception as exc:
             return {"error": self._say(exc)}
         finally:
+            with self._lock:
+                self._reading -= 1
             self._refresh_devices()
         return {"lines": _lines(items)}
 
@@ -358,10 +376,12 @@ class Api:
 
     # ---------------------------------------------------------------- the whole chapter
     def start_batch(self, redo: bool = False) -> int:
-        """Read every page not read yet (every page with redo) in the background. Returns how many."""
+        """Read every page not read yet (every page with redo) in the background. Returns how many, or -1 if busy."""
         if self._batch is not None and self._batch.is_alive():
-            return 0
+            return -1
         chapter = self._chapter
+        if chapter is None:
+            return 0
         todo = [i for i in range(len(chapter.files)) if redo or i not in chapter.pages]
         if not todo:
             return 0
@@ -494,6 +514,8 @@ def _accept_drops(window, api: Api) -> None:
     """Folders and images dropped anywhere on the window open as a chapter."""
 
     def dropped(event) -> None:
+        if api._busy():
+            return
         paths = [f.get("pywebviewFullPath") for f in event["dataTransfer"]["files"]]
         paths = [p for p in paths if p]
         if paths:
