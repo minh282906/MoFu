@@ -3,9 +3,18 @@
 import unittest
 
 import numpy as np
+from PIL import Image
 
 from mofu.core.boxes import contact_padded, drop_nested, label_candidates
-from mofu.core.detectors import DETECTOR_LABELS, DetectSettings, letterbox, split_dot_columns, tighten_to_ink
+from mofu.core.detectors import (
+    DETECTOR_LABELS,
+    DetectSettings,
+    is_dark_ground,
+    letterbox,
+    split_dot_columns,
+    tighten_to_ink,
+)
+from mofu.core.local_ocr import LocalOcr
 
 HUGE = (1016, 13, 1445, 1297)
 TIGHT = (1106, 657, 1196, 837)
@@ -72,6 +81,164 @@ class TestTighteningOntoInk(unittest.TestCase):
         page[100:130, 100:130] = 0
         page[0:300, 145:148] = 0                       # a panel line crossing the box
         self.assertEqual(tighten_to_ink(page, (90, 90, 150, 160)), (100, 100, 130, 130))
+
+    def test_dark_ground_with_large_white_letters_and_top_furigana_stays_whole(self) -> None:
+        page = np.full((200, 200), 255, np.uint8)
+        page[30:130, 30:130] = 20                      # dark box with light border
+        page[36:44, 55:95] = 250                       # top furigana
+        page[55:118, 42:118] = 250                     # large white lettering pushing interior dark share < 0.55
+        self.assertTrue(is_dark_ground(page, (30, 30, 130, 130)))
+        self.assertLess((page[30:130, 30:130] < 128).mean(), 0.55)
+        tight = tighten_to_ink(page, (30, 30, 130, 130))
+        self.assertLessEqual(tight[1], 36)
+        self.assertGreaterEqual(tight[3], 118)
+
+    def test_faint_grey_ink_leaves_box_untouched(self) -> None:
+        page = np.full((200, 200), 255, np.uint8)
+        page[50:150, 80:110] = 155                     # faint/colored ink (< 3.5% under 128)
+        tight = tighten_to_ink(page, (70, 40, 120, 160))
+        self.assertEqual(tight, (70, 40, 120, 160))
+
+    def test_halftone_beside_normal_black_ink_still_uses_128(self) -> None:
+        page = np.full((200, 200), 255, np.uint8)
+        page[60:140, 80:110] = 0                       # normal black lettering (>= 3.5% under 128)
+        page[60:140, 120:135] = 155                    # adjacent grey halftone that should be ignored
+        tight = tighten_to_ink(page, (70, 50, 145, 150))
+        self.assertEqual(tight, (80, 60, 110, 140))
+
+
+class TestIsDarkGround(unittest.TestCase):
+    def test_border_distinguishes_dark_ground_from_light_ground_and_handles_tiny_boxes(self) -> None:
+        page = np.full((120, 120), 255, np.uint8)
+        page[10:90, 10:90] = 15
+        page[22:78, 22:78] = 250                       # interior ~49% dark (>=45%), border dark -> True
+        self.assertTrue(is_dark_ground(page, (10, 10, 90, 90)))
+        framed = np.full((120, 120), 255, np.uint8)
+        framed[10:90, 10:90] = 15
+        framed[14:86, 14:86] = 250                     # thick black border around white interior (<45% dark)
+        self.assertFalse(is_dark_ground(framed, (10, 10, 90, 90)))
+        halo = np.full((120, 120), 15, np.uint8)
+        halo[20:100, 20:100] = 250                     # white halo enclosing black strokes inside (>=8% dark)
+        halo[35:85, 35:85] = 15
+        self.assertFalse(is_dark_ground(halo, (10, 10, 110, 110)))
+        light = np.full((100, 100), 255, np.uint8)
+        light[30:70, 30:70] = 0
+        self.assertFalse(is_dark_ground(light, (10, 10, 90, 90)))
+        self.assertFalse(is_dark_ground(page, (10, 10, 10, 10)))
+        self.assertFalse(is_dark_ground(page, (0, 0, 2, 2)))
+
+
+class TestDarkAndHorizontalOcrCrops(unittest.TestCase):
+    def _make_ocr(self) -> LocalOcr:
+        ocr = LocalOcr()
+        ocr._start_furigana = lambda: None
+        ocr._furigana_used = lambda: None
+        ocr._load_now = lambda: "CPU"
+        ocr._retake_card = lambda: None
+        ocr.settings = DetectSettings(tighten=False, pad_cap=0.0)
+        return ocr
+
+    def test_furigana_horizontal_right_pad_and_dark_invert(self) -> None:
+        class StubFuri:
+            def __init__(self, orig: list[str], inv: list[str]) -> None:
+                self.orig, self.inv = orig, inv
+                self.calls: list[tuple[int, bool]] = []
+
+            def readings(self, img: Image.Image) -> list[str]:
+                is_inv = float(np.asarray(img).mean()) > 128
+                self.calls.append((img.width, is_inv))
+                return list(self.inv if is_inv else self.orig)
+
+        ocr = self._make_ocr()
+        ocr._read_text = lambda _img: ""
+        ocr._furi = StubFuri(["かん"], ["かん"])
+        page = Image.new("RGB", (600, 400), (245, 245, 245))
+        gray = np.asarray(page.convert("L"), dtype=np.uint8)
+        # Wide horizontal block (w=250 > 2.5*h=50): right edge must stop at x2 + 4
+        ocr._furigana(page, gray, (50, 100, 300, 150), "漢")
+        self.assertEqual(ocr._furi.calls[0], ((300 + 4) - (50 - 6), True))
+
+        # Dark vertical block: orig succeeds -> inverted VLM is NOT called
+        dark_page = Image.new("RGB", (600, 400), (20, 20, 20))
+        dark_gray = np.asarray(dark_page.convert("L"), dtype=np.uint8)
+        ocr._furi = StubFuri(["かん"], ["い"])
+        res_orig = ocr._furigana(dark_page, dark_gray, (100, 50, 150, 250), "漢")
+        self.assertEqual(res_orig, "｜漢《かん》")
+        self.assertEqual(ocr._furi.calls, [((150 + 2 * 6 + 8) - (100 - 6), False)])
+
+        # Dark block where orig returns [] -> falls back to inverted VLM
+        ocr._furi = StubFuri([], ["い"])
+        res_empty = ocr._furigana(dark_page, dark_gray, (100, 50, 150, 250), "要ら")
+        self.assertEqual(res_empty, "｜要《い》ら")
+        self.assertTrue(any(inv for _, inv in ocr._furi.calls))
+
+        # Dark block where orig returns unattachable junk -> falls back to inverted VLM
+        ocr._furi = StubFuri(["a"], ["い"])
+        res_junk = ocr._furigana(dark_page, dark_gray, (100, 50, 150, 250), "要ら")
+        self.assertEqual(res_junk, "｜要《い》ら")
+        self.assertTrue(any(inv for _, inv in ocr._furi.calls))
+
+    def test_dark_speech_picks_inverted_only_when_strictly_better_or_trailing_dash(self) -> None:
+        class StubReader:
+            def __init__(self, answers: dict[bool, tuple[str, list[float]]]) -> None:
+                self.answers = answers
+                self.calls: list[bool] = []
+
+            def read(self, img: Image.Image, _max_tokens: int = 128) -> str:
+                return self.read_scored(img, _max_tokens)[0]
+
+            def read_scored(self, img: Image.Image, _max_tokens: int = 128) -> tuple[str, list[float]]:
+                is_inv = float(np.asarray(img).mean()) > 128
+                self.calls.append(is_inv)
+                return self.answers[is_inv]
+
+        ocr = self._make_ocr()
+        ocr.furigana = False
+        arr = np.full((120, 120, 3), 20, dtype=np.uint8)
+        arr[40:80, 40:80] = 250                        # bright white text on dark background (p95=250)
+        page = Image.fromarray(arr)
+        gray = np.asarray(page.convert("L"), dtype=np.uint8)
+
+        # 1. Both mean and min improve -> pick inverted
+        ocr._reader = StubReader({False: ("江垣沼沼", [0.9, 0.25]), True: ("江垣沼", [0.92, 0.82])})
+        self.assertEqual(ocr._read_speech(page, gray, (0, 0, 120, 120)), "江垣沼")
+
+        # 2. Inverted drops min -> keep original
+        ocr._reader = StubReader({False: ("迷惑代表", [0.85, 0.30]), True: ("不思議代表", [0.86, 0.15])})
+        self.assertEqual(ocr._read_speech(page, gray, (0, 0, 120, 120)), "迷惑代表")
+
+        # 3. Inverted extends original cleanly with trailing em-dashes -> pick inverted
+        ocr._reader = StubReader({False: ("ギャルだ", [0.95, 0.92]), True: ("ギャルだ——", [0.96, 0.95, 0.17])})
+        self.assertEqual(ocr._read_speech(page, gray, (0, 0, 120, 120)), "ギャルだ——")
+
+        # 4. Low-contrast colored text on dark (p95=150 < 200) -> does not run inverted check
+        dim = np.full((120, 120, 3), 20, dtype=np.uint8)
+        dim[40:80, 40:80] = 150
+        dim_page = Image.fromarray(dim)
+        dim_gray = np.asarray(dim_page.convert("L"), dtype=np.uint8)
+        reader = StubReader({False: ("童貞", [0.8, 0.6]), True: ("重貞", [0.95, 0.95])})
+        ocr._reader = reader
+        self.assertEqual(ocr._read_speech(dim_page, dim_gray, (0, 0, 120, 120)), "童貞")
+        self.assertEqual(reader.calls, [False])
+
+        # 5. Shaded manual crop (<45% dark overall, dark border) rescues 3+ char stammer
+        shade = np.full((80, 200, 3), 20, dtype=np.uint8)
+        shade[6:74, 15:185] = 90                         # dark grey shaded interior (~85 orig vs ~170 inverted)
+        shade[20:60, 30:60] = 250
+        shade_page = Image.fromarray(shade)
+        shade_gray = np.asarray(shade_page.convert("L"), dtype=np.uint8)
+        ocr._reader = StubReader({False: ("ブブブブ", [0.9, 0.5, 0.5, 0.23]), True: ("ブス", [0.55, 0.48])})
+        self.assertEqual(ocr._read_speech(shade_page, shade_gray, (0, 0, 200, 80), require_dark_patch=False), "ブス")
+
+    def test_looping_dark_bordered_crop_recovers_via_invert_fallback(self) -> None:
+        ocr = self._make_ocr()
+        ocr.furigana = False
+        arr = np.full((80, 200, 3), 20, dtype=np.uint8)
+        arr[6:74, 15:185] = 180                        # grey interior (<45% dark overall), dark border >= 45%
+        arr[20:60, 30:60] = 250
+        crop = Image.fromarray(arr)
+        ocr._read_text = lambda img: "ブス" if float(np.asarray(img).mean()) < 120 else "ブ" * 16
+        self.assertEqual(ocr._read_checked(crop), "ブス")
 
 
 class TestDotColumns(unittest.TestCase):

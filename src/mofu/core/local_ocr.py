@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from mofu.core import panels as layout
 from mofu.core import ruby
@@ -41,10 +41,13 @@ from mofu.core.boxes import (
     to_box_2d,
 )
 from mofu.core.detectors import (
+    DARK_BORDER,
     ONNX_DETECTORS,
     DetectSettings,
+    border_dark_share,
     decode_detections,
     dot_line,
+    is_dark_ground,
     letterbox,
     recommended,
     split_dot_columns,
@@ -192,28 +195,45 @@ class LocalOcr:
         self._start_furigana()
         x1, y1, x2, y2 = (int(v) for v in box[:4])
         pad = max(6, min(x2 - x1, y2 - y1) // 12)
+        dark = is_dark_ground(gray, box)
+        right_pad = 4 if (x2 - x1) > ruby.FLAT_LINE * (y2 - y1) else 2 * pad + 8
 
-        def shown(above: int) -> Image.Image:
-            return image.crop((max(0, x1 - pad), max(0, y1 - above), min(image.width, x2 + 2 * pad + 8),
+        def shown(above: int, invert: bool = False) -> Image.Image:
+            crop = image.crop((max(0, x1 - pad), max(0, y1 - above), min(image.width, x2 + right_pad),
                                min(image.height, y2 + pad)))
+            return ImageOps.invert(crop.convert("RGB")) if invert else crop
 
-        listed = self._furi.readings(shown(pad))
-        if not listed and ruby.KANJI.search(text):
-            # Small pieces are sometimes passed over: show it twice the size. Horizontal writing, one line or
-            # several, may have its kana just above the box, where the small margin cuts them off.
-            crop = shown(pad)
-            listed = self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
-            if not listed and x2 - x1 > y2 - y1:
-                listed = self._furi.readings(shown(int(0.6 * (y2 - y1))))
+        def list_readings(invert: bool) -> list[str]:
+            found = self._furi.readings(shown(pad, invert))
+            if not found and ruby.KANJI.search(text):
+                # Small pieces are sometimes passed over: show it twice the size. Horizontal writing, one line or
+                # several, may have its kana just above the box, where the small margin cuts them off.
+                crop = shown(pad, invert)
+                found = self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
+                if not found and x2 - x1 > y2 - y1:
+                    found = self._furi.readings(shown(int(0.6 * (y2 - y1)), invert))
+            return found
+
+        def attach_for(listed: list[str], invert: bool) -> str:
+            def closer() -> list[str]:
+                crop = shown(pad, invert)
+                return self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
+
+            reader = self._strip_reader()
+            return ruby.attach(text, listed, lambda: ruby.annotate(image, gray, box, text, reader), closer,
+                               lambda: ruby.spots(image, gray, box, text, reader))
+
+        listed = list_readings(invert=False)
         self._furigana_used()
-
-        def closer() -> list[str]:
-            crop = shown(pad)
-            return self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
-
-        reader = self._strip_reader()
-        return ruby.attach(text, listed, lambda: ruby.annotate(image, gray, box, text, reader), closer,
-                           lambda: ruby.spots(image, gray, box, text, reader))
+        attached = attach_for(listed, invert=False)
+        # Note: if orig attaches furigana to only a subset of kanji on a dark-ground block and misses another,
+        # the inverted fallback is skipped ("｜" in attached); avoided comparing counts to prevent hallucinated ruby.
+        if dark and ruby.KANJI.search(text) and "｜" not in attached:
+            inv_listed = list_readings(invert=True)
+            self._furigana_used()
+            if inv_listed:
+                attached = attach_for(inv_listed, invert=True)
+        return attached
 
     def _load_now(self) -> str:
         if self.ready:
@@ -327,6 +347,36 @@ class LocalOcr:
         # ONNX Runtime InferenceSession.run() is thread-safe and shares the weights across threads without extra RAM.
         return str(self._reader.read(image.convert("RGB"), MAX_NEW_TOKENS)).strip()
 
+    def _read_scored(self, image: Image.Image) -> tuple[str, list[float]]:
+        """Read one block and its greedy token probabilities when supported by the loaded ONNX reader."""
+        if hasattr(self._reader, "read_scored") and "_read_text" not in self.__dict__:
+            text, probs = self._reader.read_scored(image.convert("RGB"), MAX_NEW_TOKENS)
+            return str(text).strip(), list(probs)
+        return self._read_text(image), []
+
+    @staticmethod
+    def _prefer_inverted_text(text_o: str, probs_o: list[float], text_i: str, probs_i: list[float]) -> bool:
+        """Accept the inverted read when original failed, stammers into 3+ identical chars cleanly avoided by
+        inverted, inverted is strictly more confident across tokens, or extends the sentence with trailing dashes."""
+        if not text_i or looped(text_i) or gibberish(text_i):
+            return False
+        if looped(text_o) or gibberish(text_o):
+            return True
+        if not probs_o or not probs_i:
+            return False
+        mean_o, min_o = float(np.mean(probs_o)), float(np.min(probs_o))
+        mean_i, min_i = float(np.mean(probs_i)), float(np.min(probs_i))
+        if mean_i >= mean_o and min_i >= min_o + 0.04:
+            return True
+        if re.search(r"(.)\1{2,}", text_o) and not re.search(r"(.)\1{2,}", text_i) and min_i >= min_o + 0.04:
+            return True
+        return (
+            text_i.startswith(text_o)
+            and len(text_i) > len(text_o)
+            and set(text_i[len(text_o):]) <= set("—―")
+            and min(probs_i[:-1] or [0.0]) >= 0.85
+        )
+
     def _strip_worker(self) -> ThreadPoolExecutor:
         """Small CPU worker pool so furigana strips and multi-view checks run concurrently on one shared session."""
         if self._strip_pool is None:
@@ -364,12 +414,13 @@ class LocalOcr:
             return ""
         return text.replace("…", "...")
 
-    def _read_checked(self, image: Image.Image) -> str:
-        """_read_text, except that a reading stuck in a loop is tried again, by the VLM and then at other sizes, and
-        given up if it loops still: nothing in it can be trusted."""
-        text = self._read_text(image)
-        if not looped(text) and not gibberish(text):
-            return text
+    def _read_checked_fallback(self, image: Image.Image) -> str:
+        """Fallback recovery after _read_text returned a looping or gibberish string."""
+        border, _, p95 = border_dark_share(np.asarray(image.convert("L"), dtype=np.uint8))
+        if border >= 0.45 and p95 >= 200:
+            inv_text = self._read_text(ImageOps.invert(image.convert("RGB")))
+            if inv_text and not looped(inv_text) and not gibberish(inv_text):
+                return inv_text
         other = self._vlm_text(image)
         if other and not looped(other) and not gibberish(other):
             return other
@@ -379,6 +430,31 @@ class LocalOcr:
             if again and not looped(again) and not gibberish(again):
                 return again
         return ""
+
+    def _read_checked(self, image: Image.Image) -> str:
+        """_read_text, except that a reading stuck in a loop is tried again, on inverted/VLM/rescaled views,
+        and given up if it loops still: nothing in it can be trusted."""
+        text = self._read_text(image)
+        if not looped(text) and not gibberish(text):
+            return text
+        return self._read_checked_fallback(image)
+
+    def _read_speech(self, crop: Image.Image, gray: np.ndarray, box: tuple, require_dark_patch: bool = True) -> str:
+        """Read a speech block; on bright white-on-dark blocks compare inverted vs original confidence."""
+        if "_read_checked" in self.__dict__:
+            return self._read_checked(crop)
+        border, _, p95 = border_dark_share(gray, box)
+        dark = is_dark_ground(gray, box) if require_dark_patch else border >= DARK_BORDER
+        if dark and p95 >= 200:
+            text_o, probs_o = self._read_scored(crop)
+            has_words = any("\u3040" <= c <= "\u9fff" or c.isalnum() for c in text_o)
+            if has_words or looped(text_o) or gibberish(text_o):
+                inv = ImageOps.invert(crop.convert("RGB"))
+                text_i, probs_i = self._read_scored(inv)
+                if self._prefer_inverted_text(text_o, probs_o, text_i, probs_i):
+                    return text_i
+            return self._read_checked_fallback(crop) if (looped(text_o) or gibberish(text_o)) else text_o
+        return self._read_checked(crop)
 
     def _detect_with(self, image: Image.Image, used: DetectSettings) -> tuple[list[tuple], list[tuple], list[tuple]]:
         """([(x1, y1, x2, y2, confidence)] of the text the app reads, every box that limits a crop, the sound
@@ -476,7 +552,8 @@ class LocalOcr:
         pending: list = []
         found = []
         for box in reading_order(boxes, panels):
-            text = self._read_checked(image.crop(contact_padded(box, blockers, *image.size, used.pad_cap)))
+            crop = image.crop(contact_padded(box, blockers, *image.size, used.pad_cap))
+            text = self._read_speech(crop, gray, box)
             if text and set(text) <= set(".…‥・ "):
                 dots = dot_line(gray, box)
                 if dots:
@@ -612,7 +689,7 @@ class LocalOcr:
                 found.append((kept, box, sfx))
         manual_fallback = False
         if not found:
-            raw_text = self._read_checked(crop)
+            raw_text = self._read_speech(crop, crop_gray, (0, 0, *crop.size), require_dark_patch=False)
             text = self._region_text_ok(crop, crop_gray, (0, 0, *crop.size), raw_text, from_detector=False)
             if text:
                 found = [(text, (0, 0, *crop.size), False)]

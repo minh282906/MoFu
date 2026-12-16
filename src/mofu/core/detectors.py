@@ -144,12 +144,57 @@ SOLID_DEPTH = 0.18            # refused when this many lines of the cut part (sh
 SOLID_INK = 0.3               # ... are each this full of ink
 TIGHTEN_MARGIN = 0.25          # of the box's short side: how far outside it a character may poke
 RUN_ON = 0.6                   # ink going on past a cut end for this much of the line's thickness is lettering
+DARK_BORDER = 0.55             # border pixels darker than 128 needed to treat a block as white-on-dark
+DARK_PATCH = 0.45              # minimum overall dark fraction so white frames with thick black borders stay light
+INTERIOR_DARK_MAX = 0.08       # black letters inside white halos/ribbons form isolated dark interior blobs >= 10%
+FAINT_INK_SHARE = 0.035        # below this fraction of <128 pixels, leave detector box untouched
 
 
-def ink_of(gray: Any, across: slice, down: slice) -> Any:
+def border_dark_share(gray: Any, box: tuple | None = None) -> tuple[float, float, int]:
+    """(dark fraction on 3px perimeter, dark fraction overall, 95th percentile brightness) of box/crop."""
+    if box is None:
+        patch = gray
+    else:
+        x1, y1, x2, y2 = (max(0, int(round(v))) for v in box[:4])
+        patch = gray[y1:y2, x1:x2]
+    if patch.size == 0:
+        return 0.0, 0.0, 0
+    ph, pw = patch.shape[:2]
+    overall = float((patch < 128).mean())
+    p95 = int(np.percentile(patch, 95))
+    if ph < 4 or pw < 4:
+        return overall, overall, p95
+    b = min(3, ph // 2, pw // 2)
+    border = np.concatenate([patch[:b, :].ravel(), patch[-b:, :].ravel(),
+                             patch[b:-b, :b].ravel(), patch[b:-b, -b:].ravel()])
+    return float((border < 128).mean()), overall, p95
+
+
+def is_dark_ground(gray: Any, box: tuple | None = None) -> bool:
+    """Whether a box (or crop) sits on a dark background, measured along its perimeter, interior share,
+    and lack of isolated dark interior blobs (which indicate black letters inside white halos/ribbons)."""
+    border, overall, _ = border_dark_share(gray, box)
+    if border < DARK_BORDER or overall < DARK_PATCH:
+        return False
+    if box is None:
+        patch = gray
+    else:
+        x1, y1, x2, y2 = (max(0, int(round(v))) for v in box[:4])
+        patch = gray[y1:y2, x1:x2]
+    ph, pw = patch.shape[:2]
+    if ph < 4 or pw < 4:
+        return True
+    count, _, stats, _ = cv2.connectedComponentsWithStats((patch < 128).astype(np.uint8), 8)
+    interior = sum(int(area) for x, y, w, h, area in stats[1:count]
+                   if area >= 8 and x > 0 and y > 0 and x + w < pw and y + h < ph)
+    return interior / (ph * pw) < INTERIOR_DARK_MAX
+
+
+def ink_of(gray: Any, across: slice, down: slice, thr: int = 128, dark: bool | None = None) -> Any:
     """Where the dark pixels of a part of the page are (light ones when the part is mostly dark)."""
-    part = gray[down, across] < 128
-    return ~part if part.size and part.mean() > 0.55 else part
+    part = gray[down, across] < thr
+    is_dark = bool(part.size and part.mean() > 0.55) if dark is None else dark
+    return ~part if is_dark else part
 
 
 def tighten_to_ink(gray: Any, box: tuple) -> tuple:
@@ -157,14 +202,16 @@ def tighten_to_ink(gray: Any, box: tuple) -> tuple:
     a character pokes a little out of it; strokes that run well past it (a balloon outline, a panel frame)
     are not. White lettering on a dark ground is handled by inverting."""
     x1, y1, x2, y2 = (max(0, int(round(v))) for v in box[:4])
-    if gray[y1:y2, x1:x2].shape[0] < 4 or gray[y1:y2, x1:x2].shape[1] < 4:
+    patch = gray[y1:y2, x1:x2]
+    if patch.shape[0] < 4 or patch.shape[1] < 4:
         return box
     margin = max(4, int(TIGHTEN_MARGIN * min(x2 - x1, y2 - y1)))
     left_edge, top_edge = max(0, x1 - margin), max(0, y1 - margin)
     window = gray[top_edge:y2 + margin, left_edge:x2 + margin]
-    ink = (window < 128).astype(np.uint8)
-    if (gray[y1:y2, x1:x2] < 128).mean() > 0.55:
-        ink = 1 - ink
+    dark = is_dark_ground(gray, (x1, y1, x2, y2))
+    if not dark and (patch < 128).mean() < FAINT_INK_SHARE:
+        return box
+    ink = (window >= 128).astype(np.uint8) if dark else (window < 128).astype(np.uint8)
     count, _, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
     height, width = ink.shape
     inside = (x1 - left_edge, y1 - top_edge, x2 - left_edge, y2 - top_edge)
@@ -182,9 +229,7 @@ def tighten_to_ink(gray: Any, box: tuple) -> tuple:
     tight = [int(left_edge + left), int(top_edge + top), int(left_edge + right), int(top_edge + bottom)]
     # A letter touching a drawing counts as part of the drawing and was left out. If the part about to be cut
     # off one side is still thick with ink, keep the detector's edge there.
-    solid = (gray[y1:y2, x1:x2] < 128)
-    if solid.mean() > 0.55:
-        solid = ~solid
+    solid = (patch >= 128) if dark else (patch < 128)
     deep = SOLID_DEPTH * min(x2 - x1, y2 - y1)
     for side, edge, cut in ((0, x1, solid[:, :max(0, tight[0] - x1)]), (1, y1, solid[:max(0, tight[1] - y1)]),
                             (2, x2, solid[:, max(0, tight[2] - x1):]), (3, y2, solid[max(0, tight[3] - y1):])):
@@ -193,10 +238,10 @@ def tighten_to_ink(gray: Any, box: tuple) -> tuple:
     # The same happens to the last characters of a line running into a balloon: they are thin, but the ink
     # goes on, within the line's own band, far further than a crossing outline would.
     band_x, band_y = slice(tight[0], tight[2]), slice(tight[1], tight[3])
-    ends = ((0, x1, ink_of(gray, slice(x1, tight[0]), band_y), 0, tight[3] - tight[1]),
-            (1, y1, ink_of(gray, band_x, slice(y1, tight[1])), 1, tight[2] - tight[0]),
-            (2, x2, ink_of(gray, slice(tight[2], x2), band_y), 0, tight[3] - tight[1]),
-            (3, y2, ink_of(gray, band_x, slice(tight[3], y2)), 1, tight[2] - tight[0]))
+    ends = ((0, x1, ink_of(gray, slice(x1, tight[0]), band_y, dark=dark), 0, tight[3] - tight[1]),
+            (1, y1, ink_of(gray, band_x, slice(y1, tight[1]), dark=dark), 1, tight[2] - tight[0]),
+            (2, x2, ink_of(gray, slice(tight[2], x2), band_y, dark=dark), 0, tight[3] - tight[1]),
+            (3, y2, ink_of(gray, band_x, slice(tight[3], y2), dark=dark), 1, tight[2] - tight[0]))
     for side, edge, cut, axis, thickness in ends:
         if cut.size and cut.any(axis=axis).sum() >= max(8, RUN_ON * thickness):
             tight[side] = edge

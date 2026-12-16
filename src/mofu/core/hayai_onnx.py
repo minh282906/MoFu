@@ -134,6 +134,10 @@ class HayaiOnnx:
     def read(self, image: Image.Image, max_new_tokens: int = 128) -> str:
         return self._run_batch([image], "auto", max_new_tokens)[0]
 
+    def read_scored(self, image: Image.Image, max_new_tokens: int = 128) -> Tuple[str, List[float]]:
+        """Read one block and return (text, per-token greedy probabilities excluding special tokens)."""
+        return self._run_batch_scored([image], "auto", max_new_tokens)[0]
+
     @lru_cache(maxsize=512)  # noqa: B019 - the reader lives as long as the app, so nothing piles up
     def _pos_embed(self, nh: int, nw: int) -> np.ndarray:
         def _aa_1d(out_sz: int, in_sz: int) -> np.ndarray:
@@ -187,7 +191,18 @@ class HayaiOnnx:
         l_vis_arange = np.arange(l_vis, dtype=np.int64)
         return pv, pos_embeds, spatial_shapes, l_vis_arange
 
+    @staticmethod
+    def _top_probs(logits: np.ndarray, chosen: np.ndarray) -> np.ndarray:
+        shifted = logits.astype(np.float64) - np.max(logits, axis=-1, keepdims=True)
+        exp = np.exp(shifted)
+        return exp[np.arange(logits.shape[0]), chosen] / np.sum(exp, axis=-1)
+
     def _run_batch(self, images: List[Image.Image], max_patches: Union[int, str], max_new_tokens: int) -> List[str]:
+        return [text for text, _ in self._run_batch_scored(images, max_patches, max_new_tokens)]
+
+    def _run_batch_scored(
+        self, images: List[Image.Image], max_patches: Union[int, str], max_new_tokens: int,
+    ) -> List[Tuple[str, List[float]]]:
         b = len(images)
         bos = self.meta["bos_token_id"]
         eos = self.meta["eos_token_id"]
@@ -208,8 +223,10 @@ class HayaiOnnx:
         )
 
         nxt = np.argmax(logits, axis=-1).astype(np.int64)
+        step_probs = self._top_probs(logits, nxt)
         unfinished = (nxt != eos) & (nxt != pad)
-        sequences = [[int(t)] for t in nxt]
+        sequences = [[int(nxt[j])] if unfinished[j] else [] for j in range(b)]
+        token_probs = [[float(step_probs[j])] if unfinished[j] else [] for j in range(b)]
         past_attn_mask = np.concatenate([vis_valid, np.ones((b, 1), dtype=np.int64)], axis=1)
 
         for step in range(1, max_new_tokens):
@@ -227,12 +244,18 @@ class HayaiOnnx:
             )
             past_attn_mask = np.concatenate([past_attn_mask, np.ones((b, 1), dtype=np.int64)], axis=1)
             nxt = np.where(unfinished, np.argmax(logits, axis=-1).astype(np.int64), pad)
+            step_probs = self._top_probs(logits, nxt)
+            done_now = (nxt == eos) | (nxt == pad)
             for j in range(b):
-                if unfinished[j]:
+                if unfinished[j] and not done_now[j]:
                     sequences[j].append(int(nxt[j]))
-            unfinished &= (nxt != eos) & (nxt != pad)
+                    token_probs[j].append(float(step_probs[j]))
+            unfinished &= ~done_now
 
-        return [
-            self.tokenizer.decode([t for t in seq if t not in (bos, eos, pad)], skip_special_tokens=True)
-            for seq in sequences
-        ]
+        special = {bos, eos, pad}
+        out: List[Tuple[str, List[float]]] = []
+        for seq, probs in zip(sequences, token_probs):
+            text = self.tokenizer.decode([t for t in seq if t not in special], skip_special_tokens=True)
+            kept_probs = [p for t, p in zip(seq, probs) if t not in special]
+            out.append((text, kept_probs))
+        return out
