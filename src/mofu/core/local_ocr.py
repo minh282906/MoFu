@@ -65,6 +65,7 @@ DEBUG_FLOOR = 0.01             # the debug view also shows what the model hardly
 BLOCKER_CONF = 0.05            # even a doubtful box stops its neighbours' crops from growing into it
 WIDE_VIEW = 640                # page size of the second look for big sound effects
 WIDE_EFFECT = 1.5              # a sound effect this much wider than tall is read without a margin
+INTRUDING_SPEECH_AREA = 0.35   # a smaller speech box inside a larger one's crop (L-shaped wrap) is masked out when reading the larger
 DETECTOR_FILE = "manga-text.onnx"   # exported from the detector's best.pt; accepts any size
 OCR_FOLDER = "hayai-onnx"
 READER_PRECISION = "int8"      # what the model's author ships for processors
@@ -552,7 +553,17 @@ class LocalOcr:
         pending: list = []
         found = []
         for box in reading_order(boxes, panels):
-            crop = image.crop(contact_padded(box, blockers, *image.size, used.pad_cap))
+            crop_box = contact_padded(box, blockers, *image.size, used.pad_cap)
+            intruding = [b for b in boxes if b != box and area(b) <= INTRUDING_SPEECH_AREA * area(box)
+                         and overlap_area(box, b) > 0 and overlap_area(crop_box, b) >= NESTED_SHARE * area(b)]
+            shown, shown_gray = image, gray
+            if intruding:                              # smaller inset speech box (e.g. map label): blank it out
+                shown = image.copy()
+                fill = (0, 0, 0) if is_dark_ground(gray, box) else (255, 255, 255)
+                for b in intruding:
+                    shown.paste(fill, tuple(int(v) for v in b[:4]))
+                shown_gray = np.asarray(shown.convert("L"), dtype=np.uint8)
+            crop = shown.crop(crop_box)
             text = self._read_speech(crop, gray, box)
             if text and set(text) <= set(".…‥・ "):
                 dots = dot_line(gray, box)
@@ -567,7 +578,7 @@ class LocalOcr:
             if text:
                 found.append([text, box, False])
                 if pool:                       # the model answers while the next block is read
-                    pending.append((len(found) - 1, pool.submit(self._furigana, image, gray, box, text)))
+                    pending.append((len(found) - 1, pool.submit(self._furigana, shown, shown_gray, box, text)))
         # An effect already read as text is not listed twice: one that speech covers half of. A word drawn
         # large may well have a speech block inside its box and is still an effect.
         effects = [tuple(int(v) for v in e) for e in effects

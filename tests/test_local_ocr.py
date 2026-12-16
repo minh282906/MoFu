@@ -240,6 +240,79 @@ class TestDarkAndHorizontalOcrCrops(unittest.TestCase):
         ocr._read_text = lambda img: "ブス" if float(np.asarray(img).mean()) < 120 else "ブ" * 16
         self.assertEqual(ocr._read_checked(crop), "ブス")
 
+    def test_intruding_smaller_speech_box_is_masked_for_larger_box_only(self) -> None:
+        # 1. Light ground: small box (30x15, area 450 <= 0.35 * 10000) overlaps 62% (< NESTED_SHARE) of big itself,
+        # so drop_nested keeps both, while big's contact_padded crop covers 93% (>= NESTED_SHARE = 0.8) of small.
+        big = (10, 10, 110, 110)
+        small = (90, 96, 120, 111)
+        ocr = self._make_ocr()
+        ocr.sfx = False
+        ocr.furigana = True
+        ocr.settings = DetectSettings(tighten=False, pad_cap=0.35)
+        ocr._detect = lambda img: ([(*big, 0.9), (*small, 0.9)], [], [])
+        seen_speech: list[tuple[tuple, float]] = []
+        seen_furi: list[tuple[tuple, float]] = []
+
+        def fake_speech(crop: Image.Image, gray: np.ndarray, box: tuple, **_kw) -> str:
+            patch = np.asarray(crop.convert("L"))
+            # For big, crop_box starts at (0, 0); for small, contact_padded covers small itself inside crop
+            region = patch[96:110, 90:120] if box == big else np.array([[patch.min()]])
+            seen_speech.append((box, float(region.mean())))
+            return "big" if box == big else "small"
+
+        def fake_furi(img: Image.Image, gray: np.ndarray, box: tuple, text: str) -> str:
+            seen_furi.append((box, float(gray[96:110, 90:120].mean())))
+            return text
+
+        ocr._read_speech = fake_speech
+        ocr._furigana = fake_furi
+
+        page_arr = np.full((150, 150, 3), 255, dtype=np.uint8)
+        page_arr[96:111, 90:120] = 0                    # black ink inside small box
+        try:
+            ocr._read_blocks(Image.fromarray(page_arr))
+        finally:
+            if ocr._pool:
+                ocr._pool.shutdown(wait=True)
+
+        speech_map = dict(seen_speech)
+        furi_map = dict(seen_furi)
+        self.assertEqual(speech_map[big], 255.0)
+        self.assertEqual(furi_map[big], 255.0)
+        self.assertEqual(speech_map[small], 0.0)
+        self.assertEqual(furi_map[small], 0.0)
+
+        # 2. Dark ground masks the intruding small box with black (0)
+        dark_arr = np.full((150, 150, 3), 20, dtype=np.uint8)
+        dark_arr[96:111, 90:120] = 250                  # white ink inside small box
+        seen_speech.clear()
+        seen_furi.clear()
+        ocr._pool = None
+        try:
+            ocr._read_blocks(Image.fromarray(dark_arr))
+        finally:
+            if ocr._pool:
+                ocr._pool.shutdown(wait=True)
+        self.assertEqual(dict(seen_speech)[big], 0.0)
+        self.assertEqual(dict(seen_furi)[big], 0.0)
+
+        # 3. Partial overlap (10*14/450 = 31% < NESTED_SHARE = 0.8) is NOT masked out
+        edge_small = (100, 96, 130, 111)
+        page_arr.fill(255)
+        page_arr[96:111, 100:130] = 0
+        ocr._detect = lambda img: ([(*big, 0.9), (*edge_small, 0.9)], [], [])
+        seen_speech.clear()
+        seen_furi.clear()
+        ocr._pool = None
+        ocr.settings = DetectSettings(tighten=False, pad_cap=0.05)   # contact_padded stops right at 110 -> crop (5, 5, 110, 110)
+        try:
+            ocr._read_blocks(Image.fromarray(page_arr))
+        finally:
+            if ocr._pool:
+                ocr._pool.shutdown(wait=True)
+        # patch[96:105, 95:110] stays unmasked (black ink = 0), so mean over [96:105, 90:110] is ~64 < 200
+        self.assertLess(dict(seen_speech)[big], 200.0)
+
 
 class TestDotColumns(unittest.TestCase):
     @staticmethod
