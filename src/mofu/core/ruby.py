@@ -63,7 +63,7 @@ def _half_strips(gray: np.ndarray, box: tuple, full_cols: list[tuple]) -> list[t
     """Fallback when strokes at one end of a tall single-column box join the column to its furigana across
     the whole height: look in each half separately, mapping kana-sized strips back to the full column."""
     x1, y1, x2, y2 = (int(v) for v in box[:4])
-    if len(full_cols) != 1 or y2 - y1 < 100 or x2 - x1 > FLAT_LINE * (y2 - y1):
+    if len(full_cols) != 1 or y2 - y1 < 100 or x2 - x1 >= y2 - y1:
         return []
     mid = (y1 + y2) // 2
     found: list[tuple] = []
@@ -99,9 +99,14 @@ def strips(gray: np.ndarray, box: tuple, allow_half: bool = True) -> tuple[list[
 
 def _raw_single_strips(raw_seen: np.ndarray, target_box: tuple) -> tuple[list[tuple], list[tuple]]:
     """Fallback at < 140 when a bright threshold turned halftone into ink: single vertical column only."""
+    x1, y1, x2, y2 = (int(v) for v in target_box[:4])
+    if x2 - x1 >= y2 - y1:
+        return [], []
     raw_cols, raw_small = strips(raw_seen, target_box, allow_half=True)
     raw_small = _kana_sized(raw_small)
-    return (raw_cols, raw_small) if len(raw_cols) == 1 and raw_small else ([], [])
+    if len(raw_cols) == 1 and raw_small and raw_cols[0][2] - raw_cols[0][0] < raw_cols[0][3] - raw_cols[0][1]:
+        return raw_cols, raw_small
+    return [], []
 
 
 def _strips(gray: np.ndarray, box: tuple, drop_lines: bool) -> tuple[list[tuple], list[tuple]]:
@@ -360,7 +365,9 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
     order and without overlap, are weighed at once, and the best one taken. A reading counts over characters
     when the dictionary can read them so, when small print stands there (places), which is all that can place an author's own
     reading, or when the first method (located: text with what it saw in each strip) saw something like it there. Characters may stay bare and a listed piece may be left out."""
-    words = [w for line in listed for w in line.split() if LISTED.match(w)]
+    pairs = [(w, ln) for ln, line in enumerate(listed) for w in line.split() if LISTED.match(w)]
+    words = [w for w, _ in pairs]
+    line_of = [ln for _, ln in pairs]
     runs = [m.span() for m in KANJI.finditer(text)]
     located = lru_cache(maxsize=1)(located)          # looking at the page costs readings of its own
     again = lru_cache(maxsize=1)(again) if again else None
@@ -401,7 +408,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                     best = max(best or 0, 0.3 * n + 0.4)          # the strip was misread
         if span in spots:
             best = max(best or 0, n + 2 if gloss else 0.6 * n + 1)
-        if not spots and j - i == 1 and len(words) == len(runs) and runs[i] == span:
+        if not spots and j - i == 1 and len(words) == len(runs) and runs[i] == span and reading not in text and sound not in _loose(text):
             best = max(best or 0, 0.3 * n + 0.5)                  # as many readings as words, taken in turn
         return best
 
@@ -422,6 +429,8 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                     value, step = best[i + 1][a][0], ("word",)
                 if a < len(atoms) and best[i][a + 1][0] > value:
                     value, step = best[i][a + 1][0], ("atom",)
+                # On an exact tie, do not skip a word on the current OCR2 line to steal a word from a later line.
+                cross_line_skip = (step == ("word",) and i + 1 < len(line_of) and line_of[i] != line_of[i + 1])
                 may_start = a < len(atoms) and (a in evidence or starts[i:i + 1] and
                                                 starts[i] in _first_kana(text[atoms[a][0]]))
                 for j in range(i + 1, min(len(words), i + SLICE) + 1) if may_start else ():
@@ -429,8 +438,11 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                         if atoms[b][2] != atoms[a][2]:
                             break
                         got = worth(i, j, a, b)
-                        if got is not None and got + best[j][b + 1][0] > value:
-                            value, step = got + best[j][b + 1][0], ("take", j, b)
+                        if got is None:
+                            continue
+                        total = got + best[j][b + 1][0]
+                        if total > value or (cross_line_skip and total == value and j == i + 1):
+                            value, step, cross_line_skip = total, ("take", j, b), False
                 best[i][a] = value, step
 
         chosen, i, a, used = [], 0, 0, 0
@@ -549,6 +561,94 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
         atoms = _atoms(text, marked)
         chosen, used = search()
         out = finish(chosen, located)
+    if again and words:
+        closer_cache: list[str] | None = None
+
+        def get_closer() -> list[str]:
+            nonlocal closer_cache
+            if closer_cache is None:
+                closer_cache = [w for line in again() for w in line.split() if LISTED.match(w)]
+            return closer_cache
+
+        def _typo_for(base: str, piece: str) -> bool:
+            bw = _bare(piece)
+            return _can_read_bare(base, bw) or any(
+                _can_read_bare(base, bw[:k] + "つ" + bw[k:]) for k in range(len(bw) + 1)
+            )
+
+        placed = _marks_in(out)
+        shown = "".join(r for _, r in placed)
+        bare_runs = [(a, b) for a, b in runs if not any(s < b and a < e for (s, e), _ in placed)]
+        unused = [idx for idx, w in enumerate(words) if w not in shown]
+        if bare_runs and unused:
+            subs = [text[p:q] for a, b in bare_runs for p in range(a, b) for q in range(p + 1, b + 1)]
+            if any(_typo_for(sub, words[idx]) for idx in unused for sub in subs):
+                closer = get_closer()
+                changed = False
+                for idx in unused:
+                    w = words[idx]
+                    better = next(
+                        (c for c in closer if c != w and (_bare(c) == _bare(w) or _adds_tsu(c, w))
+                         and any(_can_read(sub, _loose(c)) for sub in subs)),
+                        None,
+                    )
+                    if better:
+                        words[idx] = better
+                        changed = True
+                if changed:
+                    chosen, used = search()
+                    out = finish(chosen, located)
+                    placed = _marks_in(out)
+
+        # Generalized 1-to-1 reading-order placement per gap between anchored marks: when spots missed a
+        # gloss/ateji (e.g. a column bridged by background art), a single leftover reading confirmed by the
+        # 2x closer look goes to the single bare kanji stretch in that gap.
+        anchors: list[tuple[int, int, int, int]] = []
+        wi = 0
+        for (s, e), r in placed:
+            lr, br = _loose(r), _bare(r)
+            found_slice = None
+            for i in range(wi, len(words)):
+                for j in range(i + 1, min(len(words), i + SLICE) + 1):
+                    joined = "".join(words[i:j])
+                    if _loose(joined) == lr or _bare(joined) == br or _adds_tsu(r, joined):
+                        found_slice = (i, j)
+                        break
+                if found_slice is not None:
+                    break
+            if found_slice is not None:
+                anchors.append((found_slice[0], found_slice[1], s, e))
+                wi = found_slice[1]
+        bounds = [(0, 0, 0, 0)] + anchors + [(len(words), len(words), len(text), len(text))]
+        loose_text = _loose(text)
+        candidates: list[tuple[tuple[int, int], str]] = []
+        for (_, w_lo, _, t_lo), (w_hi, _, t_hi, _) in zip(bounds, bounds[1:]):
+            if w_hi - w_lo != 1 or t_hi <= t_lo:
+                continue
+            w = words[w_lo]
+            sound = _loose(w)
+            if len(sound) < 2 or w in text or sound in loose_text:
+                continue
+            bare_in_gap: list[tuple[int, int]] = []
+            for m in KANJI.finditer(text, t_lo, t_hi):
+                cur = m.start()
+                for s, e in sorted(span for span, _ in placed if span[0] < m.end() and m.start() < span[1]):
+                    if s > cur:
+                        bare_in_gap.append((cur, s))
+                    cur = max(cur, e)
+                if cur < m.end():
+                    bare_in_gap.append((cur, m.end()))
+            if len(bare_in_gap) != 1:
+                continue
+            span = bare_in_gap[0]
+            base = text[span[0]:span[1]]
+            if len(sound) <= 4 * len(base) + 2 and not _typo_for(base, w):
+                candidates.append((span, w))
+        if candidates:
+            closer_loose = {_loose(c) for c in get_closer()}
+            added = [(span, len(placed) + k, w) for k, (span, w) in enumerate(candidates) if _loose(w) in closer_loose]
+            if added:
+                out = mark(text, [(span, k, r) for k, (span, r) in enumerate(placed)] + added)
     return out
 
 
@@ -592,6 +692,24 @@ def _can_read(word: str, reading: str) -> bool:
         seen.add((i, j))
         kanji = word[i - 1] if word[i] == "々" and i else word[i]
         return any(reading.startswith(shape, j) and fits(i + 1, j + len(shape))
+                   for shape in _shapes(kanji, i > 0, i < len(word) - 1))
+
+    return fits(0, 0)
+
+
+@lru_cache(maxsize=65536)
+def _can_read_bare(word: str, target: str) -> bool:
+    """Whether the kanji of word can sound like target ignoring voicing marks (dakuten/handakuten)."""
+    seen: set[tuple[int, int]] = set()
+
+    def fits(i: int, j: int) -> bool:
+        if i == len(word):
+            return j == len(target)
+        if (i, j) in seen:
+            return False
+        seen.add((i, j))
+        kanji = word[i - 1] if word[i] == "々" and i else word[i]
+        return any(target.startswith(_bare(shape), j) and fits(i + 1, j + len(_bare(shape)))
                    for shape in _shapes(kanji, i > 0, i < len(word) - 1))
 
     return fits(0, 0)

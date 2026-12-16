@@ -494,6 +494,37 @@ class TestListedFurigana(unittest.TestCase):
         out = ruby.attach("伊達イノハ", ["だ て"], lambda: "伊｜達《て》イノハ", places=lambda: [])
         self.assertEqual(out, "伊｜達《て》イノハ")
 
+    def test_exact_tie_prefers_adjacent_piece_and_closer_recovers_dropped_voicing(self) -> None:
+        text = "もう二次元には戻れなくしてあげよっか?"
+        # Mức 1: 元 can read both げん and もと; on an exact tie, take adjacent げん instead of skipping to もと
+        self.assertEqual(ruby.attach(text, ["に じ げん", "もと"], lambda: text),
+                         "もう｜二次元《にじげん》には戻れなくしてあげよっか?")
+        # Mức 2: closer look reads もど -> recovers 戻《もど》
+        self.assertEqual(ruby.attach(text, ["に じ げん", "もと"], lambda: text, lambda: ["に じ げん", "もど"]),
+                         "もう｜二次元《にじげん》には｜戻《もど》れなくしてあげよっか?")
+        # Never invents dakuten when closer look still does not read もど
+        self.assertEqual(ruby.attach(text, ["に じ げん", "もと"], lambda: text, lambda: ["に じ げん", "もと"]),
+                         "もう｜二次元《にじげん》には戻れなくしてあげよっか?")
+
+    def test_confirmed_leftover_ateji_attaches_to_sole_bare_kanji_in_gap(self) -> None:
+        # 18.jpg #3: キャンセル missed by spots because background line bridged columns 2 and 3
+        text = "この魔法式危ないから一応解呪しておくの"
+        listed = ["ま ほうしき", "あぶ いちおう", "キャンセル"]
+        self.assertEqual(ruby.attach(text, listed, lambda: text, lambda: listed, lambda: [(2, 5)]),
+                         "この｜魔法式《まほうしき》｜危《あぶ》ないから｜一応《いちおう》｜解呪《キャンセル》しておくの")
+        # Not confirmed by 2x closer look -> stays bare
+        self.assertEqual(ruby.attach(text, listed, lambda: text, lambda: ["ま ほうしき", "あぶ いちおう"], lambda: [(2, 5)]),
+                         "この｜魔法式《まほうしき》｜危《あぶ》ないから｜一応《いちおう》解呪しておくの")
+        # Hiragana ateji in a multi-word block works under the same 1-to-1 rule
+        self.assertEqual(ruby.attach("俺の強敵だ", ["おれ", "とも"], lambda: "俺の強敵だ", lambda: ["おれ", "とも"], lambda: []),
+                         "｜俺《おれ》の｜強敵《とも》だ")
+        # Ambiguous (two bare kanji stretches in the same gap) -> untouched
+        self.assertEqual(ruby.attach("親友の仇だ", ["ダチ"], lambda: "親友の仇だ", lambda: ["ダチ"], lambda: []),
+                         "親友の仇だ")
+        # Kana already written in the main text is never treated as ateji
+        self.assertEqual(ruby.attach("生徒会にも!", ["にも"], lambda: "生徒会にも!", lambda: ["にも"], lambda: []),
+                         "生徒会にも!")
+
     def test_a_small_tsu_the_listing_dropped_is_taken_from_a_look_that_saw_it(self) -> None:
         # the closer look saw it
         out = ruby.attach("覆さ", ["くがえ"], lambda: "覆さ", lambda: ["くつがえ"], places=lambda: [(0, 1)])
@@ -823,6 +854,22 @@ class TestFurigana(unittest.TestCase):
         page = Image.fromarray(gray).convert("RGB")
         self.assertEqual(ruby.spots(page, gray, (20, 12, 70, 175), "伊達です", lambda crop: "伊達です"), [(0, 2)])
         self.assertGreaterEqual(ruby.box_with_furigana(gray, (20, 12, 70, 175), "｜伊達《だて》です")[2], 86)
+
+    def test_wide_horizontal_box_does_not_trigger_single_vertical_column_fallbacks(self) -> None:
+        gray = np.full((180, 280), 255, np.uint8)
+        for top in (30, 90):
+            for left in (30, 75, 120, 165):
+                gray[top:top + 40, left:left + 40] = 0
+                gray[top + 10:top + 30, left + 10:left + 30] = 255
+            gray[top + 18:top + 22, 68:168] = 0                     # joins row into one wide horizontal ink run
+        gray[25:140, 212:232] = 180                                 # halftone turning to ink when threshold > 140
+        gray[30:50, 232:246] = 0                                    # kana-sized decorative mark outside x2
+        box = (20, 20, 220, 140)
+        page = Image.fromarray(gray).convert("RGB")
+        self.assertEqual(ruby._raw_single_strips(gray, box), ([], []))
+        self.assertEqual(ruby._half_strips(gray, box, [(28, 30, 205, 130)]), [])
+        self.assertEqual(ruby.spots(page, gray, box, "生徒会にも穴はある!", lambda crop: "生徒会にも穴はある!"), [])
+        self.assertEqual(ruby.box_with_furigana(gray, box, "生徒会にも穴はある!"), box)
 
     def test_parallel_strip_reader_matches_sequential_order(self) -> None:
         page = Image.new("RGB", (120, 120), "white")
