@@ -54,6 +54,7 @@ From an earlier round (12 other series), cut exactly to the box the app drew, at
 ## Known limitations
 
 - **Very large titles, stylised lettering, shattered-glass lettering** (covers, chapter titles): often missed, broken into pieces or misread, sometimes with readings that are not in the book. The detector *does see* big lettering but scores it low, so it is dropped.
+- **Large lettering split across artwork or a character's face** (for example two white characters spaced far apart over a face): both text detectors largely miss it and the reader cannot reliably read it as one box; mark each character separately or type it by hand.
 - **Large SFX** are sometimes split letter by letter; a few small SFX are confused with drawing (hearts, eyes, page numbers).
 - **Text tilted more than about 30 degrees** or rotated: read wrong (see the [rotation experiment](#rotated-and-tilted-text)).
 - **Small images** (about 700 px wide): furigana reads poorly; use a sharper copy if there is one.

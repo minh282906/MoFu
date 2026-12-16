@@ -54,6 +54,7 @@ Lấy từ một đợt đo trước (12 bộ khác), cắt đúng theo khung ap
 ## Hạn chế đã biết
 
 - **Chữ tiêu đề cỡ rất lớn, chữ cách điệu, chữ vỡ kính** (bìa, tựa chương): hay bị bỏ sót, vỡ thành mảnh hoặc đọc sai; đôi khi còn gắn cách đọc không hề có trong truyện. Detector *có thấy* chữ lớn nhưng chấm độ tin cậy thấp nên bị loại.
+- **Chữ lớn bị hình vẽ hoặc khuôn mặt nhân vật chen cắt ngang giữa từ** (ví dụ hai chữ trắng tách xa nhau qua mặt người): cả hai bộ dò khung gần như bỏ qua và bộ đọc cũng khó đọc gộp thành một khung; cần khoanh tách riêng từng chữ hoặc gõ tay.
 - **SFX cỡ lớn** đôi khi bị tách từng chữ; một số SFX nhỏ bị nhầm với nét vẽ (tim, mắt, số trang).
 - **Chữ nghiêng quá khoảng 30 độ** hoặc xoay hẳn: bộ đọc đọc sai (xem [thử nghiệm xoay](#chữ-nghiêng-và-xoay)).
 - **Ảnh nhỏ** (ngang khoảng 700 px): furigana đọc kém rõ; có bản nét hơn thì nên dùng.
