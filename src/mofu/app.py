@@ -537,7 +537,7 @@ def main() -> None:
         return
     api = Api()
     create(api)
-    webview.start()
+    webview.start(icon=str(ICON))
 
 
 if __name__ == "__main__":

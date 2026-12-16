@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.8"
+  #define MyAppVersion "0.1.9"
 #endif
 
 [Setup]
@@ -55,8 +55,8 @@ Type: filesandordirs; Name: "{app}\_internal"
 
 #ifndef UpdateOnly
 [Icons]
-Name: "{autoprograms}\MoFu"; Filename: "{app}\MoFu.exe"
-Name: "{autodesktop}\MoFu"; Filename: "{app}\MoFu.exe"; Tasks: desktopicon
+Name: "{autoprograms}\MoFu"; Filename: "{app}\MoFu.exe"; AppUserModelID: "MoFu.App"
+Name: "{autodesktop}\MoFu"; Filename: "{app}\MoFu.exe"; Tasks: desktopicon; AppUserModelID: "MoFu.App"
 
 #endif
 
@@ -65,7 +65,7 @@ Name: "{autodesktop}\MoFu"; Filename: "{app}\MoFu.exe"; Tasks: desktopicon
 ; started again even when the update ran silently; --takeover: wait for the old program to be gone
 Filename: "{app}\MoFu.exe"; Parameters: "--takeover"; Flags: nowait
 #else
-Filename: "{app}\MoFu.exe"; Description: "{cm:LaunchProgram,MoFu}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\MoFu.exe"; Description: "{cm:LaunchProgram,MoFu}"; Flags: nowait postinstall skipifsilent shellexec
 #endif
 
 [Code]

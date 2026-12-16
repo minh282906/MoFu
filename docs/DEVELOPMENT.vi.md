@@ -41,12 +41,12 @@ Model **không** nằm trong git. Đặt vào thư mục `models/`:
 ```powershell
 uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
 uv run python installer/bundle_models.py
-uv run python installer/make_zip.py 0.1.8
-# gói cập nhật không kèm model: ISCC /DUpdateOnly /DMyAppVersion=0.1.8 installer\MoFu.iss
+uv run python installer/make_zip.py 0.1.9
+# gói cập nhật không kèm model: ISCC /DUpdateOnly /DMyAppVersion=0.1.9 installer\MoFu.iss
 # (đưa cả MoFu-Update-<bản>.exe và mã của nó trong SHA256SUMS.txt lên Release)
 ```
 
-`bundle_models.py` chép đúng các model cần và thay bộ thư viện C++ cũ đi kèm Python 3.11 bằng bản mới của Windows (bản cũ làm `onnxruntime` sập). Trình cài đặt dùng [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.8 installer\MoFu.iss`.
+`bundle_models.py` chép đúng các model cần và thay bộ thư viện C++ cũ đi kèm Python 3.11 bằng bản mới của Windows (bản cũ làm `onnxruntime` sập). Trình cài đặt dùng [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.9 installer\MoFu.iss`.
 
 Kiểm thử: `uv run python -m unittest discover -s tests`.
 
