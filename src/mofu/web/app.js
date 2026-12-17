@@ -60,10 +60,13 @@ const tip = $('#tip'); let wait = 0, shownAt = 0, over = null;
 function hide(){clearTimeout(wait); if (tip.classList.contains('on')) shownAt = Date.now(); tip.classList.remove('on'); over = null}
 function show(el){
   if (!$('#savemenu').hidden) return;
-  tip.textContent = helpFor(el.dataset.tip); const r = el.getBoundingClientRect();
+  const text = el.dataset.tipText || (el.dataset.tip ? helpFor(el.dataset.tip) : '');
+  if (!text) return;
+  tip.textContent = text; const r = el.getBoundingClientRect();
   tip.style.left = Math.max(4, Math.min(innerWidth - tip.offsetWidth - 4, r.left + r.width/2 - tip.offsetWidth/2)) + 'px';
-  const below = r.bottom + 6;
-  tip.style.top = (below + 30 > innerHeight || r.height > 200 ? Math.min(r.top + 40, r.bottom - 36) : below) + 'px';
+  const below = r.bottom + 6, h = tip.offsetHeight;
+  tip.style.top = (r.height > 200 ? Math.min(r.top + 40, r.bottom - 36)
+    : below + h + 4 > innerHeight ? Math.max(4, r.top - h - 6) : below) + 'px';
   tip.classList.add('on');
 }
 function offer(el){
@@ -72,7 +75,7 @@ function offer(el){
   const warm = tip.classList.contains('on') || Date.now() - shownAt < 300; hide(); over = el;
   if (el) wait = setTimeout(() => show(el), warm ? 0 : 500);
 }
-addEventListener('pointerover', e => offer(e.target.closest('[data-tip]')));
+addEventListener('pointerover', e => offer(e.target.closest('[data-tip], [data-tip-text]')));
 addEventListener('pointerdown', hide);
 document.documentElement.onpointerleave = hide;
 

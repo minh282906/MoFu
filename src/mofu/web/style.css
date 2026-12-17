@@ -79,7 +79,7 @@ footer .grow{flex:1 1 0;min-width:0}
 #filename:empty{display:none}
 @media(max-width:1180px){body{--right:320px}header button{width:34px}}
 #tip{position:fixed;z-index:9;pointer-events:none;padding:4px 9px;background:var(--chrome);color:var(--ink);border:1px solid var(--line);
-  box-shadow:0 2px 8px #0006;white-space:nowrap;opacity:0;transition:opacity .1s}
+  box-shadow:0 2px 8px #0006;white-space:pre-line;max-width:min(460px,calc(100vw - 16px));line-height:1.45;opacity:0;transition:opacity .1s}
 #tip.on{opacity:1}
 #home{display:none;grid-column:1/-1;grid-row:2/-1;min-height:0;grid-template-columns:230px 1fr}
 body.home #home{display:grid}

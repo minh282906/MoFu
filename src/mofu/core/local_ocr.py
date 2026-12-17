@@ -316,7 +316,8 @@ class LocalOcr:
         if self.furigana:
             name = self._furi.device                            # "" until its server has started once
             furigana = {"state": "idle" if not name else "cpu" if name == "CPU" else "gpu",
-                        "card": "" if name == "CPU" else name}
+                        "card": "" if name == "CPU" else name,
+                        "why": getattr(self._furi, "why_cpu", "") if name == "CPU" else ""}
         on_card = self.device_name != "CPU"
         return {"detector": {"gpu": on_card, "card": self.device_name if on_card else "", "why": self._why_cpu},
                 "furigana": furigana}

@@ -17,6 +17,7 @@ from webview.dom import DOMEventHandler
 
 from mofu import __version__, single, update
 from mofu.core.detectors import DetectSettings
+from mofu.core.hardware import disable_power_throttling
 from mofu.core.images import EXTENSIONS, MAX_PAGES, data_url, find_pages, load_rgb_image
 from mofu.core.library import PROJECT_SUFFIX, Chapter, Library, carry_notes, page_hash, project_pages, write_atomic
 from mofu.core.local_ocr import LocalOcr
@@ -549,6 +550,7 @@ def create(api: Api, **options):
 def main() -> None:
     if sys.platform == "win32":            # its own taskbar button, not grouped under Python
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MoFu.App")
+    disable_power_throttling()
     if not single.claim(single.HANDOVER_SECONDS if "--takeover" in sys.argv[1:] else 0):
         single.show_running()
         return

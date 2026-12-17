@@ -105,3 +105,24 @@ def main_graphics_card(built_in: bool = False) -> tuple[int, str]:
         return best[0], best[1]
     except (OSError, ValueError, AttributeError):
         return -1, ""
+
+
+def disable_power_throttling(process_handle: int | None = None) -> bool:
+    """Ask Windows 10/11 not to throttle this process onto E-cores (EcoQoS) when it has no focused window
+    (browser mode, or minimized during batch OCR). Safe no-op on non-Windows or older Windows."""
+    if sys.platform != "win32":
+        return False
+
+    class PowerThrottlingState(ctypes.Structure):
+        _fields_ = [("version", ctypes.c_uint32), ("control_mask", ctypes.c_uint32), ("state_mask", ctypes.c_uint32)]
+
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel.SetProcessInformation.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32]
+        kernel.SetProcessInformation.restype = ctypes.c_int
+        handle = kernel.GetCurrentProcess() if process_handle is None else ctypes.c_void_p(process_handle)
+        state = PowerThrottlingState(1, 1, 0)   # CURRENT_VERSION=1, EXECUTION_SPEED=1, StateMask=0 (disable)
+        return bool(kernel.SetProcessInformation(handle, 4, ctypes.byref(state), ctypes.sizeof(state)))
+    except (AttributeError, OSError):
+        return False

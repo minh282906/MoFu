@@ -1367,9 +1367,109 @@ class TestAuditFixes(_Case):
         model = FuriganaModel(Path(tempfile.mkdtemp()))
         model.device = "NVIDIA GeForce RTX 3070 Laptop GPU"
         model._address = "http://127.0.0.1:12345"
+        model.why_cpu = "vulkan"
         model.close()
         self.assertEqual(model.device, "")
         self.assertEqual(model._address, "")
+        self.assertEqual(model.why_cpu, "")
+
+    def test_furigana_start_retries_vulkan_listing_and_logs_cpu_fallback(self) -> None:
+        from mofu.core.furi_model import FuriganaModel
+
+        class _Proc:
+            def __init__(self):
+                self._handle = 1
+
+            def poll(self):
+                return None
+
+            def terminate(self):
+                pass
+
+            def wait(self, timeout=None):
+                pass
+
+        def _listed(stdout="", stderr="", returncode=0):
+            return subprocess.CompletedProcess(["llama-server", "--list-devices"], returncode, stdout, stderr)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "data"
+            model = FuriganaModel(Path(tmp) / "models")
+            seen_cmds = []
+            runs = [OSError("transient vulkan error"), _listed(stderr="Available devices:\n  Vulkan1: RTX 2060\n")]
+            with mock.patch.dict(os.environ, {"MOFU_DATA": str(data)}), \
+                 mock.patch("mofu.core.furi_model.subprocess.run", side_effect=runs), \
+                 mock.patch("mofu.core.furi_model._end_with_this_program"), \
+                 mock.patch("mofu.core.furi_model.disable_power_throttling") as no_throttle, \
+                 mock.patch("mofu.core.furi_model.time.sleep") as slept, \
+                 mock.patch("mofu.core.furi_model.urllib.request.urlopen"), \
+                 mock.patch("mofu.core.furi_model.subprocess.Popen", side_effect=lambda cmd, **kw: seen_cmds.append(cmd) or _Proc()):
+                model.start("RTX 2060")
+                model.close()
+            self.assertTrue(slept.called)
+            self.assertIn("Vulkan1", seen_cmds[0])
+            if sys.platform == "win32":
+                no_throttle.assert_called_once_with(1)
+            self.assertFalse((data / "furi.log").exists())
+
+            seen_cmds.clear()
+            fail_runs = [_listed("Available devices:\n  Vulkan0: AMD Radeon\n"),
+                         _listed("Available devices:\n  Vulkan0: AMD Radeon\n")]
+            with mock.patch.dict(os.environ, {"MOFU_DATA": str(data)}), \
+                 mock.patch("mofu.core.furi_model.subprocess.run", side_effect=fail_runs), \
+                 mock.patch("mofu.core.furi_model._end_with_this_program"), \
+                 mock.patch("mofu.core.furi_model.disable_power_throttling"), \
+                 mock.patch("mofu.core.furi_model.time.sleep"), \
+                 mock.patch("mofu.core.furi_model.urllib.request.urlopen"), \
+                 mock.patch("mofu.core.furi_model.subprocess.Popen", side_effect=lambda cmd, **kw: seen_cmds.append(cmd) or _Proc()):
+                model.start("RTX 2060")
+                self.assertEqual(model.device, "CPU")
+                self.assertEqual(model.why_cpu, "vulkan")
+                model.close()
+            self.assertIn("none", seen_cmds[0])
+            log_text = (data / "furi.log").read_text(encoding="utf-8")
+            self.assertIn("RTX 2060", log_text)
+            self.assertIn("AMD Radeon", log_text)
+
+    def test_devices_and_tooltip_report_furigana_cpu_fallback_separately(self) -> None:
+        ocr = LocalOcr()
+        ocr._reader, ocr._detector, ocr.device_name = object(), object(), "RTX 2060"
+        ocr.furigana = True
+        ocr._furi.device = "CPU"
+        ocr._furi.why_cpu = "vulkan"
+        info = ocr.devices()
+        self.assertEqual(info["furigana"], {"state": "cpu", "card": "", "why": "vulkan"})
+
+        if shutil.which("node"):
+            import re
+
+            web = Path(__file__).resolve().parents[1] / "src" / "mofu" / "web"
+            text_src = (web / "text.js").read_text(encoding="utf-8")
+            core_src = (web / "core.js").read_text(encoding="utf-8")
+            fn_match = re.search(r"function deviceDetail\([\s\S]*?\n\}", core_src)
+            self.assertIsNotNone(fn_match)
+            script = (
+                text_src.replace("const TEXT =", "globalThis.TEXT =")
+                + "\nlet lang = 'vi';\nconst t = () => TEXT[lang];\n"
+                + fn_match.group(0)
+                + f"""
+const assert = require('assert');
+const d = {json.dumps(info)};
+const vi = deviceDetail(d);
+assert(vi.includes('RTX 2060') && vi.includes('Vulkan'), vi);
+lang = 'en';
+const en = deviceDetail(d);
+assert(en.includes('RTX 2060') && en.includes('Vulkan'), en);
+"""
+            )
+            done = subprocess.run(["node"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=30)
+            self.assertEqual(done.returncode, 0, done.stderr)
+
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_disable_power_throttling_succeeds_on_windows(self) -> None:
+        from mofu.core.hardware import disable_power_throttling
+
+        self.assertTrue(disable_power_throttling())
 
     def test_start_batch_returns_minus_one_when_previous_batch_is_alive(self) -> None:
         self.api.open_paths([str(self.chapter)])

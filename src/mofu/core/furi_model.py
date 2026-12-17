@@ -22,6 +22,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from mofu.core.hardware import disable_power_throttling
 from mofu.core.library import data_dir
 from mofu.core.messages import Bilingual
 
@@ -54,12 +55,12 @@ def _kernel32():
     return kernel
 
 
-def _log_job_failure(step: str, error: int) -> None:
+def _log_furi(message: str) -> None:
     try:
         folder = data_dir()
         folder.mkdir(parents=True, exist_ok=True)
         with open(folder / "furi.log", "a", encoding="utf-8") as out:
-            out.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {step} failed (error={error})\n")
+            out.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n")
     except OSError:
         pass
 
@@ -78,15 +79,15 @@ def _end_with_this_program(process: subprocess.Popen) -> None:
     kernel = _kernel32()
     job = kernel.CreateJobObjectW(None, None)
     if not job:
-        _log_job_failure("CreateJobObjectW", ctypes.get_last_error())
+        _log_furi(f"CreateJobObjectW failed (error={ctypes.get_last_error()})")
         return
     limits = Limits(flags=0x2000)                                   # kill when the last handle closes
     if not kernel.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
-        _log_job_failure("SetInformationJobObject", ctypes.get_last_error())
+        _log_furi(f"SetInformationJobObject failed (error={ctypes.get_last_error()})")
         kernel.CloseHandle(job)
         return
     if not kernel.AssignProcessToJobObject(job, int(process._handle)):
-        _log_job_failure("AssignProcessToJobObject", ctypes.get_last_error())
+        _log_furi(f"AssignProcessToJobObject failed (error={ctypes.get_last_error()})")
         kernel.CloseHandle(job)
         return
     process._job = job                                              # the handle lives as long as the process object
@@ -99,6 +100,7 @@ class FuriganaModel:
         self._address = ""
         self._key = ""
         self.device = ""
+        self.why_cpu = ""
         atexit.register(self.close)
 
     @property
@@ -111,6 +113,17 @@ class FuriganaModel:
                 return needed
         return None
 
+    @staticmethod
+    def _probe_vulkan(server: Path, card: str) -> tuple[str, int | str, str]:
+        """Return (vulkan_device, returncode_or_error, combined_output)."""
+        try:
+            listing = subprocess.run([str(server), "--list-devices"], capture_output=True, text=True,
+                                     errors="replace", timeout=60, creationflags=HIDDEN)
+            output = (listing.stdout or "") + (listing.stderr or "")
+            return pick_device(output, card), listing.returncode, output
+        except (OSError, subprocess.SubprocessError) as exc:
+            return "", type(exc).__name__, str(exc)
+
     def start(self, card: str) -> None:
         """Start the server and wait until it has the model in. card is the graphics card to use, "" for none."""
         if self.running:
@@ -118,9 +131,17 @@ class FuriganaModel:
         server = self.models / SERVER
         device = ""
         if card:
-            listing = subprocess.run([str(server), "--list-devices"], capture_output=True, text=True,
-                                     errors="replace", timeout=60, creationflags=HIDDEN)
-            device = pick_device(listing.stdout + listing.stderr, card)
+            device, rc, output = self._probe_vulkan(server, card)
+            if not device:
+                time.sleep(0.5)
+                device, rc, output = self._probe_vulkan(server, card)
+            if not device:
+                _log_furi(f"Vulkan device not found for card={card!r} (rc={rc}): {output.strip()[:600]!r}")
+                self.why_cpu = "vulkan"
+            else:
+                self.why_cpu = ""
+        else:
+            self.why_cpu = "no_card"
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             port = probe.getsockname()[1]
@@ -135,6 +156,8 @@ class FuriganaModel:
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=HIDDEN)
         self._process = proc
         _end_with_this_program(proc)
+        if sys.platform == "win32":
+            disable_power_throttling(int(proc._handle))
         self._address = f"http://127.0.0.1:{port}"
         self.device = card if device else "CPU"
         deadline = time.monotonic() + START_SECONDS
@@ -172,6 +195,7 @@ class FuriganaModel:
         process, self._process = self._process, None
         self.device = ""
         self._address = ""
+        self.why_cpu = ""
         if process is not None and process.poll() is None:
             process.terminate()
             try:

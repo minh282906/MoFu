@@ -29,10 +29,13 @@ const TEXT = {
     drop:'Kéo thư mục chương hoặc ảnh vào đây',count: n => n + ' câu',
     meta: (r, n, d) => `Đã đọc ${r} / ${n} trang · ${d}`, today:'hôm nay', yesterday:'hôm qua',
     loading:'Đang nạp model…',
-    device: {detect:'Dò khung', read:'Đọc chữ', idle:'chưa nạp', card:'Card đồ hoạ', why: {
+    device: {detect:'Dò khung', read:'Đọc chữ', furi:'Furigana', idle:'chưa nạp', why: {
       memory:'Dò khung đang chạy CPU vì bộ nhớ trống ít. Khi đủ, app tự chuyển sang GPU ở lần đọc sau.',
       no_card:'Dò khung chạy CPU: không thấy card đồ hoạ dùng được.',
-      failed:'Dò khung chạy CPU: card đồ hoạ chạy thử bị lỗi (có thể do driver cũ).'}}, ready: d => 'Model sẵn sàng · ' + d, failed:'Không nạp được model (bấm để xem)',
+      failed:'Dò khung chạy CPU: card đồ hoạ chạy thử bị lỗi (có thể do driver cũ).'},
+      furiWhy: {
+        vulkan:'Furigana đang chạy CPU: không thấy card đồ hoạ qua Vulkan (xem furi.log).',
+        no_card:'Furigana đang chạy CPU: không thấy card đồ hoạ rời dùng được.'}}, ready: d => 'Model sẵn sàng · ' + d, failed:'Không nạp được model (bấm để xem)',
     reading:'Đang đọc…', unread:'Trang này chưa đọc. Nhấn F6 để đọc trang, F5 để đọc cả chương.', nothing:'Không thấy chữ nào.',
     noImages:'Không tìm thấy ảnh nào ở đó.', progress: (p, i, n) => `Đang đọc trang ${p} (${i}/${n})`, paused:'Tạm dừng',
     done:'Đã đọc xong.', copied:'Đã copy câu.', stopped:'Đã dừng. Phần đã đọc được giữ lại.', pageFailed: p => `Không đọc được trang ${p}.`,
@@ -73,10 +76,13 @@ const TEXT = {
     drop:'Drop a chapter folder or images here',count: n => n + (n === 1 ? ' line' : ' lines'),
     meta: (r, n, d) => `${r} / ${n} pages read · ${d}`, today:'today', yesterday:'yesterday',
     loading:'Loading models…',
-    device: {detect:'Detection', read:'Reading', idle:'not loaded', card:'Graphics card', why: {
+    device: {detect:'Detection', read:'Reading', furi:'Furigana', idle:'not loaded', why: {
       memory:'Detection runs on the processor because little memory is free. It moves to the card at a later read once there is room.',
       no_card:'Detection runs on the processor: no usable graphics card was found.',
-      failed:'Detection runs on the processor: the graphics card failed its test run (an old driver can do this).'}}, ready: d => 'Models ready · ' + d, failed:'Models failed to load (click for details)',
+      failed:'Detection runs on the processor: the graphics card failed its test run (an old driver can do this).'},
+      furiWhy: {
+        vulkan:'Furigana runs on the processor: the graphics card was not found via Vulkan (see furi.log).',
+        no_card:'Furigana runs on the processor: no usable discrete graphics card was found.'}}, ready: d => 'Models ready · ' + d, failed:'Models failed to load (click for details)',
     reading:'Reading…', unread:'This page has not been read. Press F6 to read it, F5 for the whole chapter.', nothing:'No text found.',
     noImages:'No images found there.', progress: (p, i, n) => `Reading page ${p} (${i}/${n})`, paused:'Paused',
     done:'Done.', copied:'Line copied.', stopped:'Stopped. What was read is kept.', pageFailed: p => `Could not read page ${p}.`,
