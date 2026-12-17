@@ -41,12 +41,12 @@ Building:
 ```powershell
 uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
 uv run python installer/bundle_models.py
-uv run python installer/make_zip.py 0.1.10
-# update package without models: ISCC /DUpdateOnly /DMyAppVersion=0.1.10 installer\MoFu.iss
+uv run python installer/make_zip.py 0.1.11
+# update package without models: ISCC /DUpdateOnly /DMyAppVersion=0.1.11 installer\MoFu.iss
 # (upload MoFu-Update-<version>.exe and its line in SHA256SUMS.txt to the Release too)
 ```
 
-`bundle_models.py` copies exactly the models needed and replaces the old C++ libraries shipped with Python 3.11 with Windows' newer ones (the old ones crash `onnxruntime`). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.10 installer\MoFu.iss`.
+`bundle_models.py` copies exactly the models needed and replaces the old C++ libraries shipped with Python 3.11 with Windows' newer ones (the old ones crash `onnxruntime`). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.11 installer\MoFu.iss`.
 
 Tests: `uv run python -m unittest discover -s tests`.
 
