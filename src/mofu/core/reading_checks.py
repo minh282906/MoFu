@@ -29,6 +29,9 @@ def looped(text: str) -> bool:
 
 
 _MARKS = re.compile(r"[\s.…‥・]")
+_JAPANESE = re.compile(r"[぀-ヿ一-鿿]")
+REGION_VLM_MIN_PROB = 0.50
+REGION_VLM_MEAN_PROB = 0.85
 
 
 def effect_choice(mine: str, theirs: str) -> str:
@@ -44,11 +47,35 @@ def effect_choice(mine: str, theirs: str) -> str:
         return theirs
     if m == t:
         return mine
-    japanese = re.compile(r"[぀-ヿ一-鿿]")
-    if len(m) <= 1 or (m.isascii() and not japanese.search(m) and japanese.search(t)):
+    if len(m) <= 1 or (m.isascii() and not _JAPANESE.search(m) and _JAPANESE.search(t)):
         return theirs
     if t.startswith(m) and len(t) - len(m) <= 2:
         return theirs
+    return mine
+
+
+def region_choice(mine: str, probs: list[float], theirs: str) -> str:
+    """Pick between hayai (mine, with token probs) and manga VLM (theirs) inside a manual region.
+    Keeps normal confident hayai dialogue untouched; accepts VLM only when hayai is empty/weak,
+    cleanly truncated from the front of VLM, or uncertain on stylised/hard text."""
+    m, t = _MARKS.sub("", mine), _MARKS.sub("", theirs)
+    if not t or looped(theirs) or gibberish(theirs):
+        return "" if not t and len(m) <= 1 else mine
+    if not m:
+        return theirs
+    if m == t:
+        return mine
+    if len(m) <= 1 and len(t) >= 2:
+        return theirs
+    if m.isascii() and not _JAPANESE.search(m) and _JAPANESE.search(t):
+        return theirs
+    if t.startswith(m) and 0 < len(t) - len(m) <= max(4, len(m)):
+        return theirs
+    if probs and min(probs) < REGION_VLM_MIN_PROB and _JAPANESE.search(t):
+        if len(m) < len(t) <= max(len(m) * 3, len(m) + 6):
+            return theirs
+        if len(t) == len(m) and (sum(probs) / len(probs)) < REGION_VLM_MEAN_PROB:
+            return theirs
     return mine
 
 

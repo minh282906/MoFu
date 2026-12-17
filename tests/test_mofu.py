@@ -331,6 +331,12 @@ class TestMergingEffects(unittest.TestCase):
         wide, stray, other = (672, 1099, 908, 1143, .69), (669, 1100, 720, 1259, .38), (100, 100, 150, 200, .30)
         self.assertEqual(sorted(merge_effects([stray, wide, other])), [other[:4], wide[:4]])
 
+    def test_weak_deeply_overlapping_tail_extends_sfx_without_bloating(self) -> None:
+        main, tail = (362, 8, 499, 244, .554), (372, 145, 463, 290, .255)
+        self.assertEqual(merge_effects([main, tail]), [(362, 8, 499, 290)])
+        bloated = (200, 0, 600, 400, .20)                          # > 1.8x area even with high overlap is still dropped
+        self.assertEqual(merge_effects([main, bloated]), [main[:4]])
+
 
 class TestWeakEffects(unittest.TestCase):
     def test_a_lone_letter_the_detector_doubts_is_a_drawing(self) -> None:
@@ -524,6 +530,15 @@ class TestListedFurigana(unittest.TestCase):
         # Kana already written in the main text is never treated as ateji
         self.assertEqual(ruby.attach("生徒会にも!", ["にも"], lambda: "生徒会にも!", lambda: ["にも"], lambda: []),
                          "生徒会にも!")
+
+    def test_katakana_gloss_on_multiple_spots_prefers_dictionary_known_word(self) -> None:
+        # Chap 41 004.jpeg #8: both 中山 and 吸収 appear in spots, but only 中山 reads ナカヤマ
+        text = "そもそもどうやって中山に吸収させれば..."
+        self.assertEqual(ruby.attach(text, ["ナカヤマ"], lambda: text, places=lambda: [(9, 11), (12, 14)]),
+                         "そもそもどうやって｜中山《ナカヤマ》に吸収させれば...")
+        # A real ateji gloss on its spotted word (confirmed by closer look) still beats a bare dictionary match outside spots
+        self.assertEqual(ruby.attach("超能力の力", ["チカラ"], lambda: "超能力の力", again=lambda: ["チカラ"], places=lambda: [(0, 3)]),
+                         "｜超能力《チカラ》の力")
 
     def test_a_small_tsu_the_listing_dropped_is_taken_from_a_look_that_saw_it(self) -> None:
         # the closer look saw it
@@ -751,6 +766,41 @@ class TestFurigana(unittest.TestCase):
         self.assertLessEqual(column[2], 152)
         self.assertLessEqual(abs(rect[1] - 20) + abs(rect[3] - 90) + abs(rect[2] - 163), 2)
         self.assertIsNone(ruby._stuck(gray, (70, 10, 100, 190), 30.0))
+
+    def test_regroup_does_not_slice_column_with_right_strip_or_false_narrow_baseline(self) -> None:
+        gray = np.full((200, 200), 255, np.uint8)
+        gray[10:190, 140:161] = 0                                   # narrow hiragana col (w=21)
+        gray[10:190, 100:120] = 0                                   # kanji body left of internal gutter (w=20)
+        gray[20:90, 122:130] = 0                                    # right stroke split by white col at 120..121 (total w=30)
+        gray[10:70, 132:138] = 0                                    # existing detached furigana strip beside right edge
+        gray[10:190, 60:84] = 0                                     # col 2 (w=24 in 3-col; below 1.3*21=27.3)
+        gray[10:190, 20:49] = 0                                     # normal kanji col (w=29)
+
+        def read_col(rect: tuple[int, int, int, int]) -> str:
+            return {140: "そもそも", 100: "中山に吸収", 60: "どうやって", 20: "させれば"}.get(rect[0], "中山に吸収")
+
+        read_col.gray = gray
+
+        # 3-col layout (usual=21): col 100..130 already has right-side strip 132..138 -> must not be cut
+        cols, _, placed = ruby._regroup(
+            [(140, 10, 161, 190), (100, 10, 130, 190), (60, 10, 84, 190)],
+            [((132, 10, 138, 70), 1)],
+            "そもそも中山に吸収どうやって",
+            read_col,
+        )
+        self.assertEqual(cols[1], (100, 10, 130, 190))
+        self.assertEqual(placed, [((132, 10, 138, 70), 1)])
+
+        # 4-col layout: one narrow col (w=21) must not make w=30 look >= 1.3x usual even without strips
+        gray[10:190, 60:89] = 0
+        cols4, _, placed4 = ruby._regroup(
+            [(140, 10, 161, 190), (100, 10, 130, 190), (60, 10, 89, 190), (20, 10, 49, 190)],
+            [],
+            "そもそもどうやって中山に吸収させれば",
+            read_col,
+        )
+        self.assertEqual(cols4[1], (100, 10, 130, 190))
+        self.assertEqual(placed4, [])
 
     def test_what_the_reader_makes_of_a_strip_is_cleaned(self) -> None:
         self.assertEqual([ruby.clean(r) for r in ("れん・あい...", r"\き", "LA'うちゅう", "!)")], ["れんあい", "き", "", ""])
@@ -1372,6 +1422,16 @@ class TestAuditFixes(_Case):
         self.assertEqual(model.device, "")
         self.assertEqual(model._address, "")
         self.assertEqual(model.why_cpu, "")
+
+    def test_furigana_model_text_allows_long_blocks_up_to_256_tokens(self) -> None:
+        from mofu.core.furi_model import FuriganaModel
+
+        with tempfile.TemporaryDirectory() as tmp:
+            model = FuriganaModel(Path(tmp))
+            with mock.patch.object(model, "ask", return_value="あいう\nえお ") as ask:
+                out = model.text(Image.new("RGB", (20, 20)))
+        self.assertEqual(out, "あいうえお")
+        self.assertEqual(ask.call_args.args[1:], ("OCR:", 256))
 
     def test_furigana_start_retries_vulkan_listing_and_logs_cpu_fallback(self) -> None:
         from mofu.core.furi_model import FuriganaModel

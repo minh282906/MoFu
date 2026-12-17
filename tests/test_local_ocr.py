@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 from PIL import Image
 
+from mofu.core import panels as layout
 from mofu.core.boxes import contact_padded, drop_nested, label_candidates
 from mofu.core.detectors import (
     DETECTOR_LABELS,
@@ -15,6 +16,7 @@ from mofu.core.detectors import (
     tighten_to_ink,
 )
 from mofu.core.local_ocr import LocalOcr
+from mofu.core.reading_checks import region_choice
 
 HUGE = (1016, 13, 1445, 1297)
 TIGHT = (1106, 657, 1196, 837)
@@ -105,6 +107,15 @@ class TestTighteningOntoInk(unittest.TestCase):
         page[60:140, 120:135] = 155                    # adjacent grey halftone that should be ignored
         tight = tighten_to_ink(page, (70, 50, 145, 150))
         self.assertEqual(tight, (80, 60, 110, 140))
+
+    def test_closed_enclosing_box_border_around_text_is_ignored(self) -> None:
+        page = np.full((300, 300), 255, np.uint8)
+        page[40:44, 40:260] = 0                        # closed rounded/rect box surrounding the detector crop
+        page[256:260, 40:260] = 0
+        page[40:260, 40:44] = 0
+        page[40:260, 256:260] = 0
+        page[80:220, 90:210] = 0                       # inner text
+        self.assertEqual(tighten_to_ink(page, (70, 65, 230, 235)), (90, 80, 210, 220))
 
 
 class TestIsDarkGround(unittest.TestCase):
@@ -239,6 +250,69 @@ class TestDarkAndHorizontalOcrCrops(unittest.TestCase):
         crop = Image.fromarray(arr)
         ocr._read_text = lambda img: "ブス" if float(np.asarray(img).mean()) < 120 else "ブ" * 16
         self.assertEqual(ocr._read_checked(crop), "ブス")
+
+    def test_looping_dense_multicolumn_crop_recovers_via_column_split_without_furigana(self) -> None:
+        ocr = self._make_ocr()
+        ocr.furigana = False
+        page = np.full((220, 420, 3), 255, dtype=np.uint8)
+        for idx in range(8):                                        # 8 vertical text columns >= 6
+            x = 340 - idx * 38
+            for y in range(30, 180, 28):
+                page[y:y + 20, x:x + 18] = 20
+        crop = Image.fromarray(page)
+        seen_widths: list[int] = []
+
+        def fake_read(img: Image.Image) -> str:
+            seen_widths.append(img.width)
+            if img.width >= 250:
+                return "ロ" * 20                                    # unsplit block makes hayai loop
+            return "前半の文。" if len(seen_widths) == 2 else "後半の文。"
+
+        ocr._read_text = fake_read
+        self.assertEqual(ocr._read_checked(crop), "前半の文。後半の文。")
+        self.assertEqual(len(seen_widths), 3)
+
+    def test_multiline_horizontal_block_is_not_split_vertically_by_column_fallback(self) -> None:
+        ocr = self._make_ocr()
+        ocr.furigana = False
+        page = np.full((200, 400, 3), 255, dtype=np.uint8)
+        for row_y in (30, 85, 140):                              # 3 horizontal text rows separated by wide gaps
+            for col_x in range(25, 360, 42):
+                page[row_y:row_y + 24, col_x:col_x + 24] = 20
+        crop = Image.fromarray(page)
+        seen_sizes: list[int] = []
+
+        def fake_read(img: Image.Image) -> str:
+            seen_sizes.append(img.width)
+            if img.width == 400:
+                return "ロ" * 20
+            return "上の行 下の行" if img.width in (280, 560) else "WRONG_SPLIT"
+
+        ocr._read_text = fake_read
+        self.assertEqual(ocr._read_checked(crop), "上の行 下の行")
+        self.assertEqual(seen_sizes, [400, 280])
+
+    def test_dense_eight_column_speech_block_splits_proactively_even_without_looping(self) -> None:
+        ocr = self._make_ocr()
+        ocr.furigana = False
+        page = np.full((220, 420, 3), 255, dtype=np.uint8)
+        for idx in range(8):                                        # 8 vertical text columns >= 8
+            x = 340 - idx * 38
+            for y in range(30, 180, 28):
+                page[y:y + 20, x:x + 18] = 20
+        crop = Image.fromarray(page)
+        gray = np.asarray(crop.convert("L"), dtype=np.uint8)
+        seen_widths: list[int] = []
+
+        def fake_read(img: Image.Image) -> str:
+            seen_widths.append(img.width)
+            if img.width >= 250:
+                return "誤読の文字化け"                              # non-looping corrupted text
+            return "前半。" if len(seen_widths) == 1 else "後半。"
+
+        ocr._read_text = fake_read
+        self.assertEqual(ocr._read_speech(crop, gray, (0, 0, 420, 220)), "前半。後半。")
+        self.assertEqual(len(seen_widths), 2)
 
     def test_intruding_smaller_speech_box_is_masked_for_larger_box_only(self) -> None:
         # 1. Light ground: small box (30x15, area 450 <= 0.35 * 10000) overlaps 62% (< NESTED_SHARE) of big itself,
@@ -415,6 +489,218 @@ class TestDarkOgkaluRescue(unittest.TestCase):
             if ocr._pool:
                 ocr._pool.shutdown(wait=True)
         self.assertEqual(rescued, [])
+
+    def test_rescues_light_ground_japanese_candidate_and_filters_low_confidence_or_sfx(self) -> None:
+        page = np.full((340, 420), 255, np.uint8)
+        page[50:110, 50:150] = 20                                  # black text on white background -> light ground
+        page[50:110, 210:310] = 20
+        page[170:290, 40:160] = 0
+        page[200:250, 60:140] = 255                                 # dark ground (handled by dark rescue, not light)
+        page[170:230, 210:310] = 20
+        image = Image.fromarray(page).convert("RGB")
+
+        ocr = LocalOcr()
+        ocr._reader = object()
+        used = DetectSettings()
+        sub_light_ok = (55.0, 55.0, 145.0, 105.0, 0.38, 0)
+        sub_below_floor = (55.0, 55.0, 145.0, 105.0, 0.33, 0)
+        sub_low_prob = (215.0, 55.0, 305.0, 105.0, 0.41, 0)
+        sub_dark = (55.0, 195.0, 145.0, 255.0, 0.39, 0)
+        sub_sfx_overlap = (215.0, 175.0, 305.0, 225.0, 0.40, 0)
+        taken = [(210.0, 170.0, 310.0, 230.0, 0.70, 1)]           # existing SFX box blocks overlapping light rescue
+
+        ocr._other = lambda *_a: [(25.0, 25.0, 125.0, 80.0, 0.56, 0)]
+        scored = iter([("蒼星ミ", [0.85, 0.80, 0.78]), ("而全謝徒", [0.20, 0.20, 0.20, 0.20])])
+        ocr._read_scored = lambda _crop: next(scored)
+        rescued = ocr._rescue_light_ogkalu(
+            image, [sub_light_ok, sub_below_floor, sub_low_prob, sub_dark, sub_sfx_overlap], taken, used,
+        )
+        self.assertEqual(len(rescued), 1)
+        self.assertGreater(rescued[0][4], used.conf)
+        self.assertEqual(rescued[0][5], 0)
+
+    def test_light_rescued_box_uses_tight_pad_instead_of_contact_padded(self) -> None:
+        arr = np.full((400, 600, 3), 255, dtype=np.uint8)
+        arr[120:140, 120:180] = 0                                   # small inner ink smaller than rescued_box
+        arr[120:180, 320:360] = 0
+        page = Image.fromarray(arr)
+        ocr = LocalOcr()
+        ocr.sfx = False
+        ocr.furigana = False
+        ocr.settings = DetectSettings(tighten=True, pad_cap=0.35)
+        rescued_box = (100, 100, 200, 160)
+        normal_box = (300, 100, 380, 200)
+
+        def fake_detect(_img: Image.Image) -> tuple[list[tuple], list[tuple], list[tuple]]:
+            ocr._tight_boxes = [rescued_box]
+            return ([(*rescued_box, 0.56, 0), (*normal_box, 0.90, 0)], [rescued_box, normal_box], [])
+
+        seen_sizes: list[tuple[int, int]] = []
+
+        def fake_speech(crop: Image.Image, _gray: np.ndarray, _box: tuple, **_kw) -> str:
+            seen_sizes.append(crop.size)
+            return "あ"
+
+        ocr._detect = fake_detect
+        ocr._read_speech = fake_speech
+        ocr._read_blocks(page)
+        self.assertEqual(ocr._tight_boxes, [])
+        # rescued_box skips tighten_to_ink and uses exact +8 margin -> (116, 76); normal_box is tightened + padded
+        self.assertIn((116, 76), seen_sizes)
+        other = next(sz for sz in seen_sizes if sz != (116, 76))
+        self.assertNotEqual(other, (116, 76))
+        self.assertGreater(other[1], 76)
+
+
+class TestPanelsReadingOrder(unittest.TestCase):
+    def test_slanted_bordered_gutter_with_crossing_artwork_splits_panels(self) -> None:
+        page = np.full((900, 600), 255, dtype=np.uint8)
+        for x in range(40, 560):
+            y_top_end = int(round(410 - 0.03 * (x - 300)))          # ~1.7° tilted panel borders
+            y_bot_start = y_top_end + 36
+            page[y_top_end - 3:y_top_end + 1, x] = 20
+            page[y_bot_start:y_bot_start + 4, x] = 20
+        y_left = int(round(410 - 0.03 * (40 - 300)))
+        y_right = int(round(410 - 0.03 * (559 - 300)))
+        page[40:y_left + 1, 40:44] = 20                             # separate closed left/right borders per panel
+        page[40:y_right + 1, 556:560] = 20
+        page[y_left + 36:860, 40:44] = 20
+        page[y_right + 36:860, 556:560] = 20
+        page[40:44, 40:560] = 20
+        page[856:860, 40:560] = 20
+        page[120:320, 120:420] = 160                                # top & bottom panel interior tone
+        page[540:760, 120:420] = 160
+        page[390:470, 270:320] = 30                                 # character/balloon crossing ~8% of gutter width
+        panels = layout.panels_in_reading_order(page)
+        self.assertEqual(len(panels), 2)
+        self.assertLess(panels[0][3], 450)
+        self.assertGreater(panels[1][1], 400)
+
+    def test_margin_strip_crossing_horizontal_gutter_still_splits_panels(self) -> None:
+        page = np.full((900, 600), 255, dtype=np.uint8)
+        page[40:414, 30:34] = 20
+        page[40:414, 564:568] = 20
+        page[40:44, 30:568] = 20
+        page[410:414, 30:568] = 20                                  # top panel bottom border
+        page[450:860, 30:34] = 20
+        page[450:860, 564:568] = 20
+        page[450:454, 30:568] = 20                                  # bottom panel top border
+        page[856:860, 30:568] = 20
+        page[120:380, 120:460] = 160
+        page[500:780, 120:460] = 160
+        for y in range(60, 840, 16):                                # magazine lettering crossing gutter (<55% col dark)
+            x0 = 574 + ((y // 16) % 2) * 8
+            page[y:y + 13, x0:x0 + 8] = 20
+        panels = layout.panels_in_reading_order(page)
+        self.assertEqual(len(panels), 2)
+        self.assertLess(panels[0][3], 450)
+        self.assertGreater(panels[1][1], 410)
+
+    def test_white_interior_without_both_frame_borders_is_not_split(self) -> None:
+        page = np.full((900, 600), 255, dtype=np.uint8)
+        page[20:880, 20:24] = 20
+        page[20:880, 576:580] = 20
+        page[20:24, 20:580] = 20
+        page[876:880, 20:580] = 20
+        page[410:413, 60:500] = 20                                  # single interior horizon line (no paired gutter)
+        self.assertEqual(layout.panels_in_reading_order(page), [(0, 0, 600, 900)])
+
+    def test_interior_door_frame_capped_by_panel_borders_is_not_split(self) -> None:
+        page = np.full((900, 600), 255, dtype=np.uint8)
+        page[120:125, 40:560] = 20                                  # enclosing top & bottom borders of 1 panel
+        page[775:780, 40:560] = 20
+        page[120:780, 40:44] = 20
+        page[120:780, 556:560] = 20
+        page[120:780, 420:423] = 20                                 # parallel door/wall lines inside the panel
+        page[120:780, 445:448] = 20
+        page[200:700, 120:320] = 160
+        page[200:700, 470:530] = 160
+        self.assertEqual(layout.panels_in_reading_order(page), [(0, 0, 600, 900)])
+
+    def test_bold_vertical_lettering_near_margin_is_not_split(self) -> None:
+        page = np.full((900, 600), 255, dtype=np.uint8)
+        page[60:840, 80:84] = 20                                    # outer left panel border with blank left margin
+        page[60:64, 80:560] = 20
+        page[836:840, 80:560] = 20
+        page[60:840, 556:560] = 20
+        for y in range(150, 750, 65):                               # broken vertical lettering blocks near left edge
+            page[y:y + 38, 110:150] = 20
+        page[200:700, 260:480] = 160
+        self.assertEqual(layout.panels_in_reading_order(page), [(0, 0, 600, 900)])
+
+    def test_panel_index_prefers_earliest_panel_with_30_percent_overlap(self) -> None:
+        panels = [(900, 0, 1000, 500), (0, 0, 900, 500), (900, 500, 1000, 1000)]
+        self.assertEqual(layout.panel_index(panels, (920, 60, 980, 1020)), 0)     # 45.8% in panel 0 (<50% in panel 2)
+        self.assertEqual(layout.panel_index(panels, (920, 440, 980, 940)), 2)     # only 12% in panel 0, 88% in panel 2
+
+
+class TestRegionVlmCheck(unittest.TestCase):
+    def test_region_choice_upgrades_partial_or_uncertain_stylized_text_without_hurting_dialogue(self) -> None:
+        self.assertEqual(region_choice("蒼里", [0.27, 0.99, 0.92], "蒼星ミシ"), "蒼星ミシ")
+        self.assertEqual(region_choice("蒼星", [0.95, 0.96], "蒼星ミラ"), "蒼星ミラ")
+        self.assertEqual(region_choice("これは普通のセリフです", [0.97] * 10, "これは普通のセリフだ"), "これは普通のセリフです")
+        self.assertEqual(region_choice("これは普通のセリフです", [0.40] + [0.99] * 9, "これは普通のセリフだ"), "これは普通のセリフです")
+        self.assertEqual(region_choice("蒼里", [0.27, 0.99], "蒼" * 20), "蒼里")
+        self.assertEqual(region_choice("蒼里", [0.27, 0.99], ""), "蒼里")
+        self.assertEqual(region_choice("", [], "蒼星ミラ"), "蒼星ミラ")
+        self.assertEqual(region_choice("ン", [0.4], ""), "")
+
+    def test_read_speech_region_check_uses_hybrid_gpu_cpu_policy(self) -> None:
+        page = Image.new("RGB", (120, 80), "white")
+        gray = np.asarray(page.convert("L"), dtype=np.uint8)
+        vlm_calls = 0
+
+        def make_ocr(device: str, text: str, probs: list[float], vlm: str) -> LocalOcr:
+            nonlocal vlm_calls
+            vlm_calls = 0
+            ocr = LocalOcr()
+            ocr.furigana = True
+            ocr._furi.device = device
+            ocr._read_text = lambda img: text
+            ocr._read_scored = lambda img: (text, probs)
+
+            def fake_vlm(img: Image.Image) -> str:
+                nonlocal vlm_calls
+                vlm_calls += 1
+                return vlm
+
+            ocr._vlm_text = fake_vlm
+            return ocr
+
+        # GPU: even confident truncated hayai triggers VLM check and expands prefix
+        gpu_ocr = make_ocr("RTX 3070", "蒼星", [0.95, 0.96], "蒼星ミラ")
+        self.assertEqual(gpu_ocr._read_speech(page, gray, (0, 0, 120, 80), region_check=True), "蒼星ミラ")
+        self.assertEqual(vlm_calls, 1)
+
+        # CPU + confident hayai: skips VLM
+        cpu_conf = make_ocr("CPU", "蒼星", [0.95, 0.96], "蒼星ミラ")
+        self.assertEqual(cpu_conf._read_speech(page, gray, (0, 0, 120, 80), region_check=True), "蒼星")
+        self.assertEqual(vlm_calls, 0)
+
+        # CPU + low min_prob hayai: calls VLM fallback
+        cpu_low = make_ocr("CPU", "蒼里", [0.27, 0.99, 0.92], "蒼星ミシ")
+        self.assertEqual(cpu_low._read_speech(page, gray, (0, 0, 120, 80), region_check=True), "蒼星ミシ")
+        self.assertEqual(vlm_calls, 1)
+
+        # Normal page scan (region_check=False): never calls VLM on non-looping hayai
+        page_ocr = make_ocr("RTX 3070", "蒼星", [0.27, 0.99], "蒼星ミラ")
+        self.assertEqual(page_ocr._read_speech(page, gray, (0, 0, 120, 80)), "蒼星")
+        self.assertEqual(vlm_calls, 0)
+
+        # Empty hayai on CPU: still calls VLM and rescues text
+        cpu_empty = make_ocr("CPU", "", [], "蒼星ミラ")
+        self.assertEqual(cpu_empty._read_speech(page, gray, (0, 0, 120, 80), region_check=True), "蒼星ミラ")
+        self.assertEqual(vlm_calls, 1)
+
+        # Pure dots on GPU: skips VLM and preserves dots for dot_line check
+        gpu_dots = make_ocr("RTX 3070", "...", [0.99], "あいう")
+        self.assertEqual(gpu_dots._read_speech(page, gray, (0, 0, 120, 80), region_check=True), "...")
+        self.assertEqual(vlm_calls, 0)
+
+        # Lone stray mark disagreed by empty VLM: dropped immediately without a duplicate VLM call later
+        gpu_stray = make_ocr("RTX 3070", "ン", [0.40], "")
+        self.assertEqual(gpu_stray._read_speech(page, gray, (0, 0, 120, 80), region_check=True), "")
+        self.assertEqual(vlm_calls, 1)
 
 
 if __name__ == "__main__":

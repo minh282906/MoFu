@@ -10,6 +10,8 @@ WEAK_SHARE = 0.5               # an outer box this much less certain than the in
 SAME_EFFECT = 0.5              # two sound-effect boxes sharing this much of the smaller are one effect
 CLIPPED = 0.2                  # sharing this much with a surer one ...
 WEAK_CLIP = 0.6                # ... while this much less certain: a stray
+WEAK_GROW = 1.8                # deep weak overlaps (>= SAME_EFFECT) still merge when union area grows modestly
+WEAK_PART = 0.7                # only merge a weak tail smaller than 70% of the main box (ignores sloppy duplicates)
 LUMP_CONF = 0.55               # a text box less sure than this ...
 LUMP_PARTS = 3                 # ... over this many separate boxes of the second detector is several blocks
 TEXT_CLASS = 0                 # class 1 is sound effects, which are left out
@@ -53,11 +55,17 @@ def merge_effects(found: list[tuple]) -> list[tuple]:
             else:
                 kept.append(box)
                 break
-            if box[4] < WEAK_CLIP * other[4]:
+            merged = (
+                min(box[0], other[0]), min(box[1], other[1]),
+                max(box[2], other[2]), max(box[3], other[3]),
+                max(box[4], other[4]),
+            )
+            if box[4] < WEAK_CLIP * other[4] and (
+                share < SAME_EFFECT or area(box) >= WEAK_PART * area(other) or area(merged) > WEAK_GROW * area(other)
+            ):
                 break
             kept.remove(other)                              # join, and see what the larger box now meets
-            box = (min(box[0], other[0]), min(box[1], other[1]), max(box[2], other[2]), max(box[3], other[3]),
-                   max(box[4], other[4]))
+            box = merged
     return [box[:4] for box in kept]
 
 

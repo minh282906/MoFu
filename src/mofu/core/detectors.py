@@ -218,6 +218,7 @@ def tighten_to_ink(gray: Any, box: tuple) -> tuple:
     keep = [
         (x, y, x + w, y + h) for x, y, w, h, area in stats[1:count]
         if area >= 4 and x > 0 and y > 0 and x + w < width and y + h < height
+        and not (x < inside[0] and y < inside[1] and x + w > inside[2] and y + h > inside[3])
         and 2 * max(0, min(x + w, inside[2]) - max(x, inside[0])) * max(0, min(y + h, inside[3]) - max(y, inside[1])) >= w * h
     ]
     if not keep:

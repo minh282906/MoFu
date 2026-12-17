@@ -296,8 +296,12 @@ def _regroup(columns: list, small: list, text: str, read_column: Callable) -> tu
             del mains[k]
     # a column wider than the narrowest may carry kana stuck to its side: cut if the rest still reads as text
     if len(mains) > 1:
-        usual = min(c[2] - c[0] for c, _ in mains)
+        widths = sorted(c[2] - c[0] for c, _ in mains)
+        usual = widths[1] if len(widths) >= 4 else widths[0]
         for k, (rect, part) in enumerate(mains):
+            if any(rect[2] - 2 <= s[0] <= rect[2] + 0.45 * (rect[2] - rect[0])
+                   and s[1] < rect[3] and rect[1] < s[3] for s in strips_):
+                continue
             cut = _stuck(read_column.gray, rect, usual)
             if cut:
                 left = read_column(cut[0])
@@ -407,7 +411,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                 elif (x, y) == span and len(words) >= len(marked):
                     best = max(best or 0, 0.3 * n + 0.4)          # the strip was misread
         if span in spots:
-            best = max(best or 0, n + 2 if gloss else 0.6 * n + 1)
+            best = max(best or 0, (n + 2 if gloss else 0.6 * n + 1) + (1 if known else 0))
         if not spots and j - i == 1 and len(words) == len(runs) and runs[i] == span and reading not in text and sound not in _loose(text):
             best = max(best or 0, 0.3 * n + 0.5)                  # as many readings as words, taken in turn
         return best

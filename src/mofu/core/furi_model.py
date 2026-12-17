@@ -189,7 +189,7 @@ class FuriganaModel:
 
     def text(self, crop: Image.Image) -> str:
         """What the model reads as the main text of a crop, on one line."""
-        return "".join(self.ask(crop, "OCR:", 80).split("\n")).strip()
+        return "".join(self.ask(crop, "OCR:", 256).split("\n")).strip()
 
     def close(self) -> None:
         process, self._process = self._process, None

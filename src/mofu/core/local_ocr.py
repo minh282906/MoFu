@@ -58,7 +58,16 @@ from mofu.core.furi_model import FuriganaModel
 from mofu.core.hardware import ModelThread, free_commit_gb, main_graphics_card
 from mofu.core.images import load_rgb_image
 from mofu.core.messages import Bilingual
-from mofu.core.reading_checks import _MARKS, agreed, effect_choice, gibberish, looped, weak_effect
+from mofu.core.reading_checks import (
+    _MARKS,
+    REGION_VLM_MIN_PROB,
+    agreed,
+    effect_choice,
+    gibberish,
+    looped,
+    region_choice,
+    weak_effect,
+)
 
 DOTS = re.compile(r"[.…‥・]{2,}")
 DEBUG_FLOOR = 0.01             # the debug view also shows what the model hardly believes in
@@ -69,6 +78,9 @@ INTRUDING_SPEECH_AREA = 0.35   # a smaller speech box inside a larger one's crop
 DARK_OGKALU_FLOOR = 0.30       # sub-threshold dark-ground ogkalu candidates re-checked on an inverted patch
 DARK_OGKALU_CONFIRM = 0.50     # inverted patch ogkalu confidence required to rescue a dark-ground text box
 DARK_OGKALU_PAD = 40
+LIGHT_OGKALU_FLOOR = 0.35      # sub-threshold light-ground ogkalu candidates re-checked on a local patch
+LIGHT_OGKALU_MEAN_PROB = 0.65  # hayai mean token probability floor to keep a rescued light-ground box
+LIGHT_OGKALU_READ_PAD = 8      # tight margin so light-ground boxes do not pull surrounding artwork/chibi into hayai
 _JP_CHAR = re.compile(r"[ぁ-ゟァ-ヿ一-鿿々]")
 DETECTOR_FILE = "manga-text.onnx"   # exported from the detector's best.pt; accepts any size
 OCR_FOLDER = "hayai-onnx"
@@ -133,6 +145,7 @@ class LocalOcr:
         self._strip_pool: ThreadPoolExecutor | None = None
         self.settings: DetectSettings = recommended(DetectSettings.detector)
         self._thread = ModelThread()
+        self._tight_boxes: list[tuple] = []
 
     @property
     def ready(self) -> bool:
@@ -430,6 +443,49 @@ class LocalOcr:
             return ""
         return text.replace("…", "...")
 
+    def _read_split_columns(self, image: Image.Image, min_cols: int = 6) -> str:
+        """When a dense multi-column vertical block makes hayai loop (exceeding 384 visual patches),
+        split its columns into right and left halves and read each half tightly cropped."""
+        cgray = np.asarray(image.convert("L"), dtype=np.uint8)
+        cols, _ = ruby.strips(cgray, (0, 0, image.width, image.height))
+        if len(cols) < min_cols:
+            return ""
+        widths = sorted(c[2] - c[0] for c in cols)
+        med_w = widths[len(widths) // 2]
+        normal = [c for c in cols if c[2] - c[0] <= 1.6 * med_w] or cols
+        y_top = max(0, min(c[1] for c in normal) - 10)
+        y_bot = min(image.height, max(c[3] for c in normal) + 10)
+        x_lo = max(0, min(c[0] for c in normal))
+        x_hi = min(image.width, max(c[2] for c in normal))
+        patch = cgray[y_top:y_bot, x_lo:x_hi]
+        ink = patch < 140
+        if (patch < 128).mean() > 0.55:
+            ink = ~ink
+        row_runs = ruby._runs(ink.any(axis=1), 0)
+        if len(row_runs) >= 2:
+            gaps = sorted(row_runs[k + 1][0] - row_runs[k][1] for k in range(len(row_runs) - 1))
+            if gaps[len(gaps) // 2] >= 0.6 * med_w:
+                return ""
+        mid = len(cols) // 2
+        right_cols, left_cols = cols[:mid], cols[mid:]       # ruby.strips returns columns right-to-left
+        pad = max(8, int(med_w * 0.4))
+        rx_min, rx_max = min(c[0] for c in right_cols), max(c[2] for c in right_cols)
+        lx_min, lx_max = min(c[0] for c in left_cols), max(c[2] for c in left_cols)
+        seam = (rx_min + lx_max) // 2
+        rbox = (max(0, max(seam, rx_min - pad)), y_top, min(image.width, rx_max + pad), y_bot)
+        lbox = (max(0, lx_min - pad), y_top, min(image.width, min(seam, lx_max + pad)), y_bot)
+        if rbox[2] - rbox[0] < 8 or lbox[2] - lbox[0] < 8 or y_bot - y_top < 8:
+            return ""
+        right_text = self._read_text(image.crop(rbox))
+        left_text = self._read_text(image.crop(lbox))
+        if (
+            right_text
+            and left_text
+            and not (looped(right_text) or gibberish(right_text) or looped(left_text) or gibberish(left_text))
+        ):
+            return right_text + left_text
+        return ""
+
     def _read_checked_fallback(self, image: Image.Image) -> str:
         """Fallback recovery after _read_text returned a looping or gibberish string."""
         border, _, p95 = border_dark_share(np.asarray(image.convert("L"), dtype=np.uint8))
@@ -440,6 +496,9 @@ class LocalOcr:
         other = self._vlm_text(image)
         if other and not looped(other) and not gibberish(other):
             return other
+        split_text = self._read_split_columns(image)
+        if split_text:
+            return split_text
         for factor in (0.7, 1.4):
             again = self._read_text(image.resize((max(8, int(image.width * factor)), max(8, int(image.height * factor))),
                                                  Image.Resampling.LANCZOS))
@@ -455,7 +514,19 @@ class LocalOcr:
             return text
         return self._read_checked_fallback(image)
 
-    def _read_speech(self, crop: Image.Image, gray: np.ndarray, box: tuple, require_dark_patch: bool = True) -> str:
+    def _region_vlm_check(self, image: Image.Image, text: str, probs: list[float]) -> str:
+        """For manual regions when furigana VLM is enabled: verify with VLM on GPU, or on CPU when hayai is uncertain."""
+        if not self.furigana or (text and set(text) <= set(".…‥・ ")):
+            return text
+        dev = self._furi.device
+        on_gpu = (dev not in ("", "CPU")) or (dev == "" and main_graphics_card()[0] >= 0)
+        low_conf = (not text) or (bool(probs) and min(probs) < REGION_VLM_MIN_PROB)
+        if not (on_gpu or low_conf):
+            return text
+        return region_choice(text, probs, self._vlm_text(image))
+
+    def _read_speech(self, crop: Image.Image, gray: np.ndarray, box: tuple,
+                     require_dark_patch: bool = True, region_check: bool = False) -> str:
         """Read a speech block; on bright white-on-dark blocks compare inverted vs original confidence."""
         if "_read_checked" in self.__dict__:
             return self._read_checked(crop)
@@ -468,8 +539,19 @@ class LocalOcr:
                 inv = ImageOps.invert(crop.convert("RGB"))
                 text_i, probs_i = self._read_scored(inv)
                 if self._prefer_inverted_text(text_o, probs_o, text_i, probs_i):
-                    return text_i
-            return self._read_checked_fallback(crop) if (looped(text_o) or gibberish(text_o)) else text_o
+                    return self._region_vlm_check(inv, text_i, probs_i) if region_check else text_i
+            if looped(text_o) or gibberish(text_o):
+                return self._read_checked_fallback(crop)
+            return self._region_vlm_check(crop, text_o, probs_o) if region_check else text_o
+        if box[2] - box[0] >= 0.8 * (box[3] - box[1]):
+            split_text = self._read_split_columns(crop, min_cols=8)
+            if split_text:
+                return split_text
+        if region_check and self.furigana:
+            text, probs = self._read_scored(crop)
+            if looped(text) or gibberish(text):
+                return self._read_checked_fallback(crop)
+            return self._region_vlm_check(crop, text, probs)
         return self._read_checked(crop)
 
     def _detect_with(self, image: Image.Image, used: DetectSettings) -> tuple[list[tuple], list[tuple], list[tuple]]:
@@ -513,10 +595,11 @@ class LocalOcr:
             items = split
         return items
 
-    def _rescue_dark_ogkalu(self, image: Image.Image, og_all: list[tuple],
-                            taken: list[tuple], used: DetectSettings) -> list[tuple]:
-        """Re-check sub-threshold ogkalu text candidates on dark backgrounds using a local inverted patch."""
-        subs = [b for b in og_all if DARK_OGKALU_FLOOR <= b[4] < used.conf2 and b[5] == TEXT_CLASS]
+    def _rescue_ogkalu(self, image: Image.Image, og_all: list[tuple], taken: list[tuple],
+                       used: DetectSettings, *, dark: bool, floor: float,
+                       min_mean_prob: float | None = None) -> list[tuple]:
+        """Re-check sub-threshold ogkalu text candidates on a local patch (inverted when dark) before accepting."""
+        subs = [b for b in og_all if floor <= b[4] < used.conf2 and b[5] == TEXT_CLASS]
         if not subs:
             return []
         gray = np.asarray(image.convert("L"), dtype=np.uint8)
@@ -527,13 +610,15 @@ class LocalOcr:
         for box in subs:
             if any(overlap_area(box, t) >= 0.3 * min(area(box), area(t)) for t in seen):
                 continue
-            if not is_dark_ground(gray, box[:4]):
+            if is_dark_ground(gray, box[:4]) != dark:
                 continue
             rx1 = max(0, int(box[0]) - DARK_OGKALU_PAD)
             ry1 = max(0, int(box[1]) - DARK_OGKALU_PAD)
             rx2 = min(w, int(box[2]) + DARK_OGKALU_PAD)
             ry2 = min(h, int(box[3]) + DARK_OGKALU_PAD)
-            patch = ImageOps.invert(image.crop((rx1, ry1, rx2, ry2)))
+            patch = image.crop((rx1, ry1, rx2, ry2))
+            if dark:
+                patch = ImageOps.invert(patch)
             hits = self._other("ogkalu", patch, confirm_floor, used)
             cand = (box[0] - rx1, box[1] - ry1, box[2] - rx1, box[3] - ry1)
             best = max(
@@ -547,22 +632,43 @@ class LocalOcr:
             if any(overlap_area(mapped, t) >= 0.3 * min(area(mapped), area(t)) for t in seen):
                 continue
             if self._reader is not None:
-                inv_box = ImageOps.invert(image.crop((
-                    max(0, int(mapped[0]) - 8),
-                    max(0, int(mapped[1]) - 8),
-                    min(w, int(mapped[2]) + 8),
-                    min(h, int(mapped[3]) + 8),
-                )))
-                txt = self._read_text(inv_box)
-                if looped(txt) or len(_JP_CHAR.findall(txt)) < 2:
-                    continue
+                crop_box = image.crop((
+                    max(0, int(mapped[0]) - LIGHT_OGKALU_READ_PAD),
+                    max(0, int(mapped[1]) - LIGHT_OGKALU_READ_PAD),
+                    min(w, int(mapped[2]) + LIGHT_OGKALU_READ_PAD),
+                    min(h, int(mapped[3]) + LIGHT_OGKALU_READ_PAD),
+                ))
+                if dark:
+                    crop_box = ImageOps.invert(crop_box)
+                if min_mean_prob is not None:
+                    txt, probs = self._read_scored(crop_box)
+                    if (looped(txt) or gibberish(txt) or len(_JP_CHAR.findall(txt)) < 2
+                            or (probs and (sum(probs) / len(probs)) < min_mean_prob)):
+                        continue
+                else:
+                    txt = self._read_text(crop_box)
+                    if looped(txt) or gibberish(txt) or len(_JP_CHAR.findall(txt)) < 2:
+                        continue
             item = (*mapped, max(best[4], used.conf + 0.001), TEXT_CLASS)
             rescued.append(item)
             seen.append(item)
         return rescued
 
+    def _rescue_dark_ogkalu(self, image: Image.Image, og_all: list[tuple],
+                            taken: list[tuple], used: DetectSettings) -> list[tuple]:
+        """Re-check sub-threshold ogkalu text candidates on dark backgrounds using a local inverted patch."""
+        return self._rescue_ogkalu(image, og_all, taken, used, dark=True, floor=DARK_OGKALU_FLOOR)
+
+    def _rescue_light_ogkalu(self, image: Image.Image, og_all: list[tuple],
+                             taken: list[tuple], used: DetectSettings) -> list[tuple]:
+        """Re-check sub-threshold ogkalu text candidates on light backgrounds when local patch and hayai agree."""
+        return self._rescue_ogkalu(
+            image, og_all, taken, used, dark=False, floor=LIGHT_OGKALU_FLOOR, min_mean_prob=LIGHT_OGKALU_MEAN_PROB,
+        )
+
     def _candidates(self, image: Image.Image, floor: float, used: DetectSettings) -> list[tuple]:
         """[(x1, y1, x2, y2, confidence, class)] above floor, from the detector(s) chosen in used."""
+        self._tight_boxes = []
         if used.detector == "yolo":
             return self._yolo(image, floor, used)
         if used.detector != "yolo+ogkalu":
@@ -578,7 +684,12 @@ class LocalOcr:
                 # its own threshold has been applied; make sure the first detector's does not drop it again
                 first.append((*box[:4], max(box[4], used.conf + 0.001), box[5]))
         all_taken = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
-        first.extend(self._rescue_dark_ogkalu(image, og_all, all_taken, used))
+        dark_rescued = self._rescue_dark_ogkalu(image, og_all, all_taken, used)
+        first.extend(dark_rescued)
+        light_taken = all_taken + dark_rescued + [b for b in first if b[5] != TEXT_CLASS and b[4] > used.sfx_conf]
+        light_rescued = self._rescue_light_ogkalu(image, og_all, light_taken, used)
+        self._tight_boxes = [b[:4] for b in light_rescued]
+        first.extend(light_rescued)
         return first
 
     def _other(self, name: str, image: Image.Image, floor: float, used: DetectSettings) -> list[tuple]:
@@ -601,25 +712,46 @@ class LocalOcr:
         output = self._detector.run(None, {self._detector.get_inputs()[0].name: tensor})[0]
         return decode_detections(output, scale, pad, image.size, floor, used.iou)
 
-    def _read_blocks(self, image: Image.Image, settings: DetectSettings | None = None) -> list[tuple[str, tuple, bool]]:
+    def _read_blocks(self, image: Image.Image, settings: DetectSettings | None = None,
+                     region_check: bool = False) -> list[tuple[str, tuple, bool]]:
         """[(text, box in image pixels, is a sound effect)]: the text in reading order, then the effects."""
         used = settings or self.settings
+        self._tight_boxes = []
         confident, blockers, effects = self._detect(image) if settings is None else self._detect_with(image, used)
+        tight_boxes, self._tight_boxes = self._tight_boxes, []
         boxes = drop_nested(confident)
         raw = effects
         effects = merge_effects(raw) if self.sfx else []
         if not boxes and not effects:
             return []
         gray = np.asarray(image.convert("L"), dtype=np.uint8)
+
+        def is_tight(b: tuple) -> bool:
+            return any(overlap_area(b, tb) >= 0.5 * min(area(b), area(tb)) for tb in tight_boxes)
+
         if used.tighten:
-            boxes = [part for box in boxes for part in split_dot_columns(gray, tighten_to_ink(gray, box)[:4])]
+            refined = []
+            for box in boxes:
+                if is_tight(box):
+                    refined.append(box)
+                else:
+                    refined += split_dot_columns(gray, tighten_to_ink(gray, box)[:4])
+            boxes = refined
             blockers += boxes                      # so that a split column's crop stops short of the next
         panels = layout.panels_in_reading_order(gray)
         pool = self._furi_worker() if self.furigana else None
         pending: list = []
         found = []
         for box in reading_order(boxes, panels):
-            crop_box = contact_padded(box, blockers, *image.size, used.pad_cap)
+            if is_tight(box):
+                crop_box = (
+                    max(0, int(box[0]) - LIGHT_OGKALU_READ_PAD),
+                    max(0, int(box[1]) - LIGHT_OGKALU_READ_PAD),
+                    min(image.width, int(box[2]) + LIGHT_OGKALU_READ_PAD),
+                    min(image.height, int(box[3]) + LIGHT_OGKALU_READ_PAD),
+                )
+            else:
+                crop_box = contact_padded(box, blockers, *image.size, used.pad_cap)
             intruding = [b for b in boxes if b != box and area(b) <= INTRUDING_SPEECH_AREA * area(box)
                          and overlap_area(box, b) > 0 and overlap_area(crop_box, b) >= NESTED_SHARE * area(b)]
             shown, shown_gray = image, gray
@@ -630,7 +762,7 @@ class LocalOcr:
                     shown.paste(fill, tuple(int(v) for v in b[:4]))
                 shown_gray = np.asarray(shown.convert("L"), dtype=np.uint8)
             crop = shown.crop(crop_box)
-            text = self._read_speech(crop, gray, box)
+            text = self._read_speech(crop, gray, box, region_check=True) if region_check else self._read_speech(crop, gray, box)
             if text and set(text) <= set(".…‥・ "):
                 dots = dot_line(gray, box)
                 if dots:
@@ -757,7 +889,7 @@ class LocalOcr:
         scaled = used.imgsz * max(crop.size) / max(page.size)
         size = min(used.imgsz, max(REGION_MIN_SIDE, -(-int(scaled) // 32) * 32))
         region_settings = replace(used, imgsz=size)
-        found_raw = self._read_blocks(crop, settings=region_settings)
+        found_raw = self._read_blocks(crop, settings=region_settings, region_check=True)
         found: list[tuple[str, tuple, bool]] = []
         for text, box, sfx in found_raw:
             kept = self._region_text_ok(crop, crop_gray, box, text, from_detector=True)
@@ -765,7 +897,7 @@ class LocalOcr:
                 found.append((kept, box, sfx))
         manual_fallback = False
         if not found:
-            raw_text = self._read_speech(crop, crop_gray, (0, 0, *crop.size), require_dark_patch=False)
+            raw_text = self._read_speech(crop, crop_gray, (0, 0, *crop.size), require_dark_patch=False, region_check=True)
             text = self._region_text_ok(crop, crop_gray, (0, 0, *crop.size), raw_text, from_detector=False)
             if text:
                 found = [(text, (0, 0, *crop.size), False)]
