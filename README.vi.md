@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
-> **Trạng thái:** bản thử nghiệm `0.2.0`. Nâng cấp detector chính lên `hayai-yolo26l-segmentation` (kèm dò khung tranh AI), bổ sung `PP-OCRv5_server_det` cho cột chữ siêu dài & SFX màu, tăng độ chính xác furigana (`1959/2018` trên 160 trang chuẩn), và thêm khung khoanh tay chỉnh cỡ/xoay góc kiểu Photoshop. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
+> **Trạng thái:** bản thử nghiệm `0.2.0`. Nâng cấp detector chính lên `hayai-yolo26l-segmentation` (kèm dò khung tranh bằng model), bổ sung `PP-OCRv5_server_det` cho cột chữ siêu dài & SFX màu, tăng độ chính xác furigana (`1959/2018` trên 160 trang chuẩn), và thêm khung khoanh tay chỉnh cỡ/xoay góc kiểu Photoshop. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
 >
 > **Cần góp sức:** một model local nhỏ đọc chữ Nhật kèm luôn furigana. [Xem lý do và cách tham gia](https://github.com/minh282906/MoFu/discussions/3).
 
