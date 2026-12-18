@@ -150,9 +150,10 @@ function syncBoxEditPill(){
   const show = !!(prefs.dev && chapter && !editingBox && !picks.length && !quiet() && !singleRun && editor.pickedRows.size === 1 && line?.box);
   bar.hidden = !show;
   if (show){
-    bar.querySelector('.editbox').textContent = t().editBox;
+    const ek = keyOf('editBox'), sk = keyOf('toggleSfx');
+    bar.querySelector('.editbox').innerHTML = esc(t().editBox) + (ek ? ` <kbd>${esc(pretty(ek))}</kbd>` : '');
     const sfxBtn = bar.querySelector('.togglesfx');
-    if (sfxBtn){sfxBtn.textContent = 'SFX'; sfxBtn.setAttribute('aria-pressed', !!line.sfx)}
+    if (sfxBtn){sfxBtn.innerHTML = 'SFX' + (sk ? ` <kbd>${esc(pretty(sk))}</kbd>` : ''); sfxBtn.setAttribute('aria-pressed', !!line.sfx)}
   }
 }
 function toggleSelectedSfx(){

@@ -41,7 +41,7 @@ const turnNav = () => {body.classList.add('sliding'); const hidden = body.classL
 body.addEventListener('transitionend', e => {if (e.target === body) body.classList.remove('sliding')});
 const press = (selector, fn) => $(selector).onclick = fn;
 // while pages are being read the view follows them: nothing that moves or reads may be used
-const LOCKED = ['open', 'openImages', 'prev', 'next', 'pages', 'ocr', 'reread', 'reset', 'region', 'askAI', 'undo', 'redo', 'editLine', 'up', 'down', 'remove', 'add'];
+const LOCKED = ['open', 'openImages', 'prev', 'next', 'pages', 'ocr', 'reread', 'reset', 'region', 'askAI', 'undo', 'redo', 'editLine', 'editBox', 'toggleSfx', 'up', 'down', 'remove', 'add'];
 function lock(){
   const on = quiet(), single = !!singleRun, picksMode = singleRun?.kind === 'picks';
   body.classList.toggle('locked', on);
@@ -107,6 +107,8 @@ const ACTIONS = [
   ['gEdit', 'undo', 'Ctrl+Z', undo],
   ['gEdit', 'redo', 'Ctrl+Y', redo],
   ['gEdit', 'editLine', 'Enter', () => {if (editor.current >= 0 && editor.lines[editor.current]) edit(editor.current)}],
+  ['gEdit', 'editBox', 'E', () => {if (prefs.dev && !editingBox && !picks.length && editor.pickedRows.size === 1 && editor.current >= 0) startBoxEdit(editor.current)}],
+  ['gEdit', 'toggleSfx', 'S', () => {if (prefs.dev && !editingBox && !picks.length && editor.pickedRows.size === 1 && editor.current >= 0) toggleSelectedSfx()}],
   ['gEdit', 'up', 'Ctrl+ArrowUp', () => moveLine(-1)],
   ['gEdit', 'down', 'Ctrl+ArrowDown', () => moveLine(1)],
   ['gEdit', 'remove', 'Ctrl+Delete', () => removeLine()],

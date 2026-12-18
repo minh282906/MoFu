@@ -18,10 +18,10 @@ Mỗi file dự án `.mofu` đã chứa đầy đủ dữ liệu cho cả **dò 
 1. Mở thư mục ảnh và chạy đọc tự động trước (`F5`/`F6`) cho nhanh (hoặc bỏ qua nếu muốn tự vẽ tay từ đầu).
 2. Kiểm tra từng dòng ở cột phải:
    - Sửa chữ và furigana sai theo quy ước `漢字《かんじ》`, dùng `｜từ ghép《...》` khi một cách đọc trải dài qua nhiều chữ Hán.
-   - Đưa đúng các tiếng động vẽ trên tranh sang nhóm **SFX** (kéo sang mục SFX hoặc chọn dòng rồi bấm nút **SFX** cạnh *Chỉnh khung*).
+   - Đưa đúng các tiếng động vẽ trên tranh sang nhóm **SFX** (kéo sang mục SFX hoặc chọn dòng rồi bấm nút **SFX** / phím <kbd>S</kbd> cạnh *Chỉnh khung*).
    - Xoá khung rác/nhiễu.
 3. Chỉnh khung và thêm khung sót:
-   - **Khung bị lệch mép:** bấm chọn khung đó trên trang → bấm **Chỉnh khung** ở cạnh dưới → kéo 4 cạnh, xoay 2D hoặc kéo 4 chấm góc 3D cho khít sát chữ → nhấn `Enter` để lưu (giữ nguyên chữ đã đọc).
+   - **Khung bị lệch mép:** bấm chọn khung đó trên trang → bấm **Chỉnh khung** (hoặc phím <kbd>E</kbd>) ở cạnh dưới → kéo 4 cạnh, xoay 2D hoặc kéo 4 chấm góc 3D cho khít sát chữ → nhấn `Enter` để lưu (giữ nguyên chữ đã đọc).
    - **Chữ bị sót:** giữ `Shift` + kéo chuột khoanh vùng → chỉnh 2D/3D nếu cần → bấm **Đọc các khung đã chọn** (`Space`), hoặc bấm **Thêm không đọc** để lưu thẳng tọa độ khung rồi tự gõ chữ (nếu chỉ đóng góp nhãn khung bbox mà chưa gõ chữ thì để trống dòng).
 4. **Lưu ý khi rà trang:**
    - Nếu trang nào bạn **đã kiểm đủ 100% khung** trên cả trang → dùng tốt cho cả bộ **Detector** lẫn bộ **OCR**.

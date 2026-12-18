@@ -3,7 +3,7 @@
 
 const TEXT = {
   vi: {nav:'Ẩn / hiện cột trang', open:'Mở thư mục chương', save:'Lưu chữ ra file .txt',
-    ocr:'Đọc các trang chưa đọc', ocrAgain:'Đọc lại cả chương', readPage:'Đọc trang này', reread:'Đọc lại trang này', region:'Khoanh vùng cần đọc (hoặc Shift + kéo)', readPicks: n => `Đọc các khung đã chọn (${n})`, keepPicks:'Thêm không đọc', editBox:'Chỉnh khung', saveBox:'Lưu khung', dropPicks:'Bỏ hết', nothingNew:'Các chỗ đó đã có trong danh sách.', readingPick: (i, n) => `Đang đọc khung ${i} / ${n}…`, readingPickOne:'Đang đọc khung đã chọn…', readingPage:'Đang đọc…', readingAI:'Đang hỏi AI…', stopping:'Đang dừng…',
+    ocr:'Đọc các trang chưa đọc', ocrAgain:'Đọc lại cả chương', readPage:'Đọc trang này', reread:'Đọc lại trang này', region:'Khoanh vùng cần đọc (hoặc Shift + kéo)', readPicks: n => `Đọc các khung đã chọn (${n})`, keepPicks:'Thêm không đọc', editBox:'Chỉnh khung', toggleSfx:'Đổi thoại / SFX', saveBox:'Lưu khung', dropPicks:'Bỏ hết', nothingNew:'Các chỗ đó đã có trong danh sách.', readingPick: (i, n) => `Đang đọc khung ${i} / ${n}…`, readingPickOne:'Đang đọc khung đã chọn…', readingPage:'Đang đọc…', readingAI:'Đang hỏi AI…', stopping:'Đang dừng…',
     prev:'Trang trước', next:'Trang sau', zoomout:'Thu nhỏ', fit:'Xem trọn trang', zoomin:'Phóng to',
     reset:'Trả trang về chữ máy đọc', settings:'Cài đặt', openImages:'Mở ảnh lẻ', saveAs:'Lưu thành…', pages:'Xem mọi trang',
     undo:'Hoàn tác', redo:'Làm lại', editLine:'Sửa câu đang chọn', up:'Đưa câu lên', down:'Đưa câu xuống', remove:'Xoá câu', add:'Thêm câu',
@@ -55,7 +55,7 @@ const TEXT = {
     existsTitle:'File đã có sẵn', exists: f => `${f} đã có trong thư mục chương.`, overwrite:'Ghi đè', saved: p => 'Đã lưu: ' + p,
     error:'Có lỗi'},
   en: {nav:'Show or hide pages', open:'Open a chapter folder', save:'Save text as .txt',
-    ocr:'Read the unread pages', ocrAgain:'Read the whole chapter again', readPage:'Read this page', reread:'Read this page again', region:'Mark areas to read (or Shift + drag)', readPicks: n => `Read marked areas (${n})`, keepPicks:'Add without OCR', editBox:'Adjust box', saveBox:'Save box', dropPicks:'Clear all', nothingNew:'All of that is already listed.', readingPick: (i, n) => `Reading area ${i} / ${n}…`, readingPickOne:'Reading marked area…', readingPage:'Reading…', readingAI:'Asking AI…', stopping:'Stopping…',
+    ocr:'Read the unread pages', ocrAgain:'Read the whole chapter again', readPage:'Read this page', reread:'Read this page again', region:'Mark areas to read (or Shift + drag)', readPicks: n => `Read marked areas (${n})`, keepPicks:'Add without OCR', editBox:'Adjust box', toggleSfx:'Toggle dialogue / SFX', saveBox:'Save box', dropPicks:'Clear all', nothingNew:'All of that is already listed.', readingPick: (i, n) => `Reading area ${i} / ${n}…`, readingPickOne:'Reading marked area…', readingPage:'Reading…', readingAI:'Asking AI…', stopping:'Stopping…',
     prev:'Previous page', next:'Next page', zoomout:'Zoom out', fit:'Fit page', zoomin:'Zoom in',
     reset:'Put the page back as it was read', settings:'Settings', openImages:'Open images', saveAs:'Save as…', pages:'All pages',
     undo:'Undo', redo:'Redo', editLine:'Edit selected line', up:'Move line up', down:'Move line down', remove:'Delete line', add:'Add line',

@@ -16,9 +16,9 @@ Every `.mofu` project file already stores everything needed for both **Detector*
 
 ### 2. Review and label pages
 1. Open the image folder and run OCR first (`F5`/`F6`) to save time (or draw everything by hand).
-2. Fix text & furigana in the right-hand list using `漢字《かんじ》` (and `｜compound《reading》` when one reading spans multiple kanji), mark SFX rows (drag into SFX or select a line and click the **SFX** button next to *Adjust box*), and delete noisy boxes.
+2. Fix text & furigana in the right-hand list using `漢字《かんじ》` (and `｜compound《reading》` when one reading spans multiple kanji), mark SFX rows (drag into SFX or select a line and click the **SFX** button / press <kbd>S</kbd> next to *Adjust box*), and delete noisy boxes.
 3. Refine boxes and add missed text:
-   - **Slightly clipped or slanted box:** click the box → click **Adjust box** at the bottom → resize edges, rotate, or warp its 4 corner points in 3D → press `Enter` to save (keeps the existing text intact).
+   - **Slightly clipped or slanted box:** click the box → click **Adjust box** (or press <kbd>E</kbd>) at the bottom → resize edges, rotate, or warp its 4 corner points in 3D → press `Enter` to save (keeps the existing text intact).
    - **Missed area:** hold `Shift` + drag → refine the frame if needed → click **Read marked areas** (`Space`), or click **Add without OCR** to save raw coordinates directly and type the text yourself (leave the line empty if you are labeling detection boxes only).
 4. **Complete vs partial pages:**
    - Pages where **all text boxes on the page** are checked and complete work for both **Detector** and **OCR** training.

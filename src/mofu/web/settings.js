@@ -126,6 +126,7 @@ function paintKeys(){
   for (const [g, name] of ACTIONS){
     if (name === 'seeBoxes' && !prefs.dev_env) continue;
     if (name === 'askAI' && !prefs.dev_env) continue;
+    if ((name === 'editBox' || name === 'toggleSfx') && !(prefs.dev_env || draft.dev_mode)) continue;
     const key = keyOf(name, draft.keys);
     if (wanted && !(w[name] + ' ' + pretty(key)).toLowerCase().includes(wanted)) continue;
     if (g !== group){group = g; html += `<h4>${w[g]}</h4>`}
