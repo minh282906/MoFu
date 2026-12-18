@@ -147,7 +147,7 @@ function syncBoxEditPill(){
   const bar = $('#boxedit');
   if (!bar) return;
   const line = editor.current >= 0 ? editor.lines[editor.current] : null;
-  const show = !!(prefs.dev && chapter && !editingBox && !picks.length && !quiet() && !singleRun && editor.selected().length === 1 && line?.box);
+  const show = !!(prefs.dev && chapter && !editingBox && !picks.length && !quiet() && !singleRun && editor.pickedRows.size === 1 && line?.box);
   bar.hidden = !show;
   if (show){
     bar.querySelector('.editbox').textContent = t().editBox;
