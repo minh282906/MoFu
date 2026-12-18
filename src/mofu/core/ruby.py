@@ -406,7 +406,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
             seen = marked[-1 - atoms[a][2]][1]
             return like(sound, seen) * n if like(sound, seen) >= ALIKE else None
         if KANJI.search(reading):
-            if j - i != 1 or reading in text:
+            if (j - i > 1 and not all(KANJI.search(w) for w in words[i:j])) or len(reading) > 6 or reading in text:
                 return None
             # Kanji-as-furigana (e.g. 事件現場) is only accepted when backed by measured small print or strip match
             best = 0.8 * len(reading) + 1.5 if span in spots else None

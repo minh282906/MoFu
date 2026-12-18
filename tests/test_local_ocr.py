@@ -833,6 +833,33 @@ class TestV020Upgrades(unittest.TestCase):
             places=lambda: [(0, 4)],
         )
         self.assertEqual(copied, "事件現場に着いた")
+        # Spaced single-kanji tokens (author-spread ruby) join cleanly when backed by spots + closer look
+        spread = ruby.attach(
+            "第一秘匿講堂!",
+            ["事 件 現 場"],
+            lambda: "第一秘匿講堂!",
+            again=lambda: ["事", "件", "現", "場"],
+            places=lambda: [(0, 6)],
+        )
+        self.assertEqual(spread, "｜第一秘匿講堂《事件現場》!")
+        # Mixed kanji + kana tokens must not merge into one kanji gloss across tokens
+        mixed = ruby.attach(
+            "第一秘匿講堂",
+            ["事 こうどう"],
+            lambda: "第一秘匿講堂",
+            again=lambda: ["事", "こうどう"],
+            places=lambda: [(0, 6)],
+        )
+        self.assertNotIn("《事こうどう》", mixed)
+        # Spaced kanji tokens spelling a main-text substring are still rejected
+        spread_copied = ruby.attach(
+            "事件現場に着いた",
+            ["事 件 現 場"],
+            lambda: "事件現場に着いた",
+            again=lambda: ["事", "件", "現", "場"],
+            places=lambda: [(0, 4)],
+        )
+        self.assertEqual(spread_copied, "事件現場に着いた")
 
     def test_detected_panels_dedup_sort_and_nested_inset_panel_index(self) -> None:
         from mofu.core import panels
