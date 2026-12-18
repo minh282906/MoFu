@@ -159,6 +159,9 @@ addEventListener('keydown', e => {
   }
   const typing = e.target.isContentEditable || !!e.target.closest?.('input, textarea, select'), home = body.classList.contains('home');
   if (combo === 'Space' && picks.length && !typing){e.preventDefault(); return readPicks()}
+  if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey && selectedPicks.size && !typing && !quiet()){
+    e.preventDefault(); return deleteSelectedPicks();
+  }
   if (typing && !e.ctrlKey && !e.altKey && !/^F\d+$/.test(combo)) return;           // that is text being typed
   if (!typing && !home && !quiet()){
     if (!$('#pages').contains(e.target) && (combo === 'ArrowUp' || combo === 'ArrowDown' || combo === 'Shift+ArrowUp' || combo === 'Shift+ArrowDown') && editor.lines.length){

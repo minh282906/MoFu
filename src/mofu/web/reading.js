@@ -50,7 +50,8 @@ async function readPicks(){
     for (const [k, area] of areas.entries()){
       if (singleRun?.stopped){stopped = true; break}
       updateSingle(areas.length === 1 ? t().readingPickOne : t().readingPick(k + 1, areas.length));
-      const result = await api.read_region(page, area);
+      const box = [area.x1, area.y1, area.x2, area.y2];
+      const result = await api.read_region(page, area.angle ? [...box, area.angle] : box);
       if (key !== chapter || page !== index) return;
       if (result.error){await tell(t().error, result.error); break}
       // Lines already there are never touched. A wide area adds only what is missing; an area holding nothing
@@ -63,7 +64,7 @@ async function readPicks(){
     }
   } finally {readingPicks = false; endSingle()}
   if (key !== chapter || page !== index) return;
-  picks = [];
+  picks = []; selectedPicks.clear();
   if (!added.length){paintPicks(); return toast(stopped ? t().stopped : found ? t().nothingNew : t().nothing)}
   editor.appendReadLines(added); changed(); paint();     // at the end; effects stay last
   if (stopped) toast(t().stopped);

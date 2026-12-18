@@ -6,7 +6,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE, TARGET = ROOT / "models", ROOT / "dist" / "MoFu" / "models"
 FILES = [
-    "detector/manga-text.onnx",
+    "detector/hayai-yolo26l-seg.onnx",
+    "ppocrv5/det.onnx",
     "ogkalu/detector.onnx",
     "ogkalu/config.json",
     "ogkalu/preprocessor_config.json",

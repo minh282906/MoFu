@@ -6,7 +6,7 @@ Read the text and the **furigana** of Japanese manga on your own computer: no ac
 
 https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
-> **Status:** experimental release `0.1.11`. I have tried many approaches and this is the best version so far, but some things cannot be improved any further with the current approach. See [Known limitations](#known-limitations) for what is still weak.
+> **Status:** experimental release `0.2.0`. Upgraded the main text/SFX/panel detector to `hayai-yolo26l-segmentation`, added `PP-OCRv5_server_det` for ultra-tall columns and color SFX, improved furigana accuracy (`1959/2018` on the 160-page graded test), and added rotatable/resizable manual selection boxes. See [Known limitations](#known-limitations) for what is still weak.
 >
 > **Help wanted:** a small local model that reads Japanese text together with its furigana. [Read why, and how to help](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -21,11 +21,11 @@ https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
 The app works without a graphics card, but reading with furigana is slow (about 20 seconds a page, against 3 seconds with a card).
 
-**Option 1, zip (no install):** extract [`MoFu-0.1.11-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.1.11/MoFu-0.1.11-win64.zip) into a folder (keep the `models` folder with it) and run `MoFu.exe`.
+**Option 1, zip (no install):** extract [`MoFu-0.2.0-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.0/MoFu-0.2.0-win64.zip) into a folder (keep the `models` folder with it) and run `MoFu.exe`.
 
-**Option 2, installer:** run [`MoFu-Setup-0.1.11.exe`](https://github.com/minh282906/MoFu/releases/download/v0.1.11/MoFu-Setup-0.1.11.exe). No administrator rights needed.
+**Option 2, installer:** run [`MoFu-Setup-0.2.0.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.0/MoFu-Setup-0.2.0.exe). No administrator rights needed.
 
-Both files are also on the [**Releases**](https://github.com/minh282906/MoFu/releases/latest) page (too big for git: about 1.4 GB each, because they include the models).
+Both files are also on the [**Releases**](https://github.com/minh282906/MoFu/releases/latest) page (too big for git: about 1.6 GB each, because they include the models).
 
 On first launch Windows may say *"Windows protected your PC"* because the program is not code-signed: click **More info**, then **Run anyway**. Give it a few seconds to load the models. The first furigana read takes about 4 extra seconds to load the furigana model, which unloads itself after 3 idle minutes to give the memory back.
 
@@ -39,7 +39,7 @@ On first launch Windows may say *"Windows protected your PC"* because the progra
 ## Features
 
 - Finds the text boxes itself, reads them in order, puts the **furigana** on the right characters and collects SFX separately.
-- Reads a whole chapter in one go; drag around anything it missed to read that too.
+- Reads a whole chapter in one go; drag around anything it missed to read that too, and resize, move, or rotate hand-drawn boxes for tilted text.
 - Edit right in the list: split, merge, reorder, type a translation or a note.
 - Export a `.txt` with or without furigana, or save a `.mofu` project to continue later.
 - **Browser mode** (the globe icon): use extensions such as Yomitan, Jiten Reader or a link to Anki.
@@ -54,7 +54,7 @@ MoFu started from [ObyG](https://github.com/HunderBlade/ObyG), a batch manga OCR
 
 - **Very large titles and stylised lettering:** often missed or misread.
 - **Small images** (about 700 px wide): furigana reads poorly.
-- **Text tilted more than about 30 degrees:** read wrong.
+- **Text tilted more than about 30 degrees:** automatic detection is still weak, though you can mark and rotate a box by hand to read tilted text.
 - **A few smaller limitations** (SFX, faint text, languages…): see the [measurements page](docs/MEASUREMENTS.md#known-limitations).
 
 ## Help wanted
@@ -74,8 +74,8 @@ None of the models in MoFu was trained by me; MoFu is the glue between them. Wha
 
 The source code is under the license in `LICENSE`. **The models have their own licenses:**
 
-- The YOLO detector (`lordtrilink`): **CC BY-NC-SA 4.0**, non-commercial use only, so MoFu is non-commercial as well.
-- `hayai-ocr`, `ogkalu/comic-text-and-bubble-detector` and the PaddleOCR-VL manga fine-tune by `sorryhyun`: Apache-2.0. llama.cpp: MIT.
+- The text/SFX/panel detector (`JustANormalTinkerer/hayai-yolo26l-segmentation`): **AGPL-3.0**, trained on Manga109-s (non-commercial use only), so these builds are for non-commercial use.
+- `PP-OCRv5_server_det` (`PaddlePaddle`), `hayai-ocr`, `ogkalu/comic-text-and-bubble-detector` and the PaddleOCR-VL manga fine-tune by `sorryhyun`: Apache-2.0. llama.cpp: MIT.
 - The kanji reading table comes from KANJIDIC2 (CC BY-SA 4.0).
 
 Thanks to the authors of those models and of ObyG: MoFu only combines them and adds the furigana alignment, the layout and the interface.

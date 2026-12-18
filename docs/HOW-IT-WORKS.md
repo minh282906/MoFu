@@ -54,13 +54,13 @@ page image
 | Interface | plain HTML/CSS/JS in a [pywebview](https://pywebview.flowrl.com/) window (using Microsoft WebView2, part of Windows) |
 | Core | Python 3.11; `numpy`, `Pillow`, `OpenCV` (headless) for images |
 | Running models | `onnxruntime` (DirectML on the card, CPU when memory is short) and `tokenizers` |
-| Text detection | YOLO manga-text-detector (exported to ONNX) + `ogkalu/comic-text-and-bubble-detector` (RT-DETR) |
+| Text & panel detection | `JustANormalTinkerer/hayai-yolo26l-segmentation` (4-class ONNX at 1280 px) + `ogkalu/comic-text-and-bubble-detector` (RT-DETR) + `PaddlePaddle/PP-OCRv5_server_det` (line / color SFX supplement) |
 | Reading text | `hayai-ocr` v2.7, ONNX int8 (CPU) |
 | Furigana | PaddleOCR-VL 1.8 fine-tuned for manga (`sorryhyun`), GGUF Q4_K_M, run by llama.cpp's `llama-server` on Vulkan |
 | Kanji readings | KANJIDIC2 (reduced to `readings.js`, 126 KB) |
 | Packaging | PyInstaller (folder), Inno Setup (installer) |
 
-The models the app needs total about **1.47 GB**: detector 36 MB, ogkalu 168 MB, hayai int8 267 MB, furigana model 286 MB + projector 570 MB, llama.cpp about 100 MB.
+The models the app needs total about **1.63 GB**: `hayai-yolo26l-seg` 113 MB, `PP-OCRv5` 88 MB, `ogkalu` 168 MB, `hayai` int8 267 MB, furigana model 286 MB + projector 570 MB, llama.cpp about 100 MB.
 
 ## Existing models, their limits, and an invitation
 
@@ -70,7 +70,7 @@ Each model does one job, and code decides the rest:
 
 | Job | Model | What MoFu's code adds |
 |---|---|---|
-| Find text boxes | YOLO manga-text-detector + ogkalu's RT-DETR | combine both sets, shrink to the ink, split dot blocks, merge SFX, filter strokes, choose card or CPU |
+| Find text boxes & panels | `hayai-yolo26l-segmentation` + `ogkalu` RT-DETR + `PP-OCRv5_server_det` | combine detectors, shrink ogkalu boxes to ink, split ultra-tall columns and dot blocks, sort nested inset panels in manga order, rescue dark-ground text & color SFX, filter blush hatching, choose card or CPU |
 | Read text | hayai-ocr | reading order by panels, split and merge dialogue by column gaps, stop loops and junk |
 | List furigana | PaddleOCR-VL fine-tuned for manga | **match** each reading to its characters (the model returns a list, not where each stands) |
 | Second opinion on SFX | the same PaddleOCR-VL | rules choosing between the two (changes only when the reader is clearly wrong) |

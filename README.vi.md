@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
-> **Trạng thái:** bản thử nghiệm `0.1.11`. Mình đã thử nhiều hướng và được bản tốt nhất đến giờ, tuy nhiên có những chỗ với hướng hiện tại thì không cải thiện thêm được nữa. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
+> **Trạng thái:** bản thử nghiệm `0.2.0`. Nâng cấp detector chính lên `hayai-yolo26l-segmentation` (kèm dò khung tranh AI), bổ sung `PP-OCRv5_server_det` cho cột chữ siêu dài & SFX màu, tăng độ chính xác furigana (`1959/2018` trên 160 trang chuẩn), và thêm khung khoanh tay chỉnh cỡ/xoay góc kiểu Photoshop. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
 >
 > **Cần góp sức:** một model local nhỏ đọc chữ Nhật kèm luôn furigana. [Xem lý do và cách tham gia](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -21,11 +21,11 @@ https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
 Không có card đồ hoạ thì app vẫn chạy, nhưng đọc kèm furigana sẽ chậm (khoảng 20 giây mỗi trang, so với 3 giây khi có card).
 
-**Cách 1 - file nén (không cần cài):** giải nén [`MoFu-0.1.11-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.1.11/MoFu-0.1.11-win64.zip) vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
+**Cách 1 - file nén (không cần cài):** giải nén [`MoFu-0.2.0-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.0/MoFu-0.2.0-win64.zip) vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
 
-**Cách 2 - trình cài đặt:** chạy [`MoFu-Setup-0.1.11.exe`](https://github.com/minh282906/MoFu/releases/download/v0.1.11/MoFu-Setup-0.1.11.exe). Không cần quyền quản trị.
+**Cách 2 - trình cài đặt:** chạy [`MoFu-Setup-0.2.0.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.0/MoFu-Setup-0.2.0.exe). Không cần quyền quản trị.
 
-Cả hai file cũng nằm ở trang [**Releases**](https://github.com/minh282906/MoFu/releases/latest) (quá nặng để để trong git: khoảng 1,4 GB mỗi file, vì kèm model).
+Cả hai file cũng nằm ở trang [**Releases**](https://github.com/minh282906/MoFu/releases/latest) (quá nặng để để trong git: khoảng 1,6 GB mỗi file, vì kèm model).
 
 Lần đầu mở, Windows có thể báo *"Windows protected your PC"* vì chương trình chưa được ký số: bấm **More info** rồi **Run anyway**. Mở xong đợi vài giây để nạp model; lần đọc furigana đầu tiên mất thêm khoảng 4 giây để nạp model furigana, model tự tắt sau 3 phút không dùng để trả lại bộ nhớ.
 
@@ -39,7 +39,7 @@ Lần đầu mở, Windows có thể báo *"Windows protected your PC"* vì chư
 ## Tính năng
 
 - Tự tìm khung chữ, đọc theo đúng thứ tự, **furigana** gắn đúng chữ, SFX gom riêng.
-- Đọc cả chương một lượt; chỗ nào sót thì kéo chuột khoanh để đọc thêm.
+- Đọc cả chương một lượt; chỗ nào sót thì kéo chuột khoanh để đọc thêm, và có thể di chuyển, kéo cạnh sửa cỡ hoặc xoay góc khung khoanh tay cho chữ nghiêng.
 - Sửa ngay trên danh sách: tách câu, gộp câu, đổi thứ tự, gõ thêm bản dịch hoặc ghi chú.
 - Xuất `.txt` kèm furigana hoặc chữ thuần, hoặc lưu dự án `.mofu` để làm tiếp.
 - **Chế độ trình duyệt** (biểu tượng quả địa cầu): dùng được tiện ích mở rộng như Yomitan, Jiten Reader hay nối sang Anki.
@@ -54,7 +54,7 @@ MoFu bắt đầu từ [ObyG](https://github.com/HunderBlade/ObyG), một app OC
 
 - **Chữ tiêu đề rất lớn, chữ cách điệu:** hay bị sót hoặc đọc sai.
 - **Ảnh nhỏ** (ngang khoảng 700 px): furigana đọc kém rõ.
-- **Chữ nghiêng quá khoảng 30 độ:** đọc sai.
+- **Chữ nghiêng quá khoảng 30 độ:** đọc tự động vẫn yếu, nhưng bạn có thể khoanh và xoay khung thủ công để đọc chữ nghiêng.
 - **Còn vài hạn chế nhỏ khác** (SFX, chữ mờ, ngôn ngữ…): xem chi tiết hơn ở [trang Số đo](docs/MEASUREMENTS.vi.md#hạn-chế-đã-biết).
 
 ## Cần góp sức
@@ -74,8 +74,8 @@ Không model nào trong MoFu do mình train; MoFu là phần keo dán chúng l�
 
 Mã nguồn theo giấy phép trong `LICENSE`. **Model có giấy phép riêng**:
 
-- Detector YOLO (`lordtrilink`): **CC BY-NC-SA 4.0**, chỉ dùng phi thương mại, nên MoFu cũng chỉ dùng phi thương mại.
-- `hayai-ocr`, `ogkalu/comic-text-and-bubble-detector`, PaddleOCR-VL manga fine-tune của `sorryhyun`: Apache-2.0. llama.cpp: MIT.
+- Detector chữ/SFX/khung tranh (`JustANormalTinkerer/hayai-yolo26l-segmentation`): **AGPL-3.0**, train trên Manga109-s (chỉ dùng phi thương mại), nên các bản đóng gói cũng chỉ dùng phi thương mại.
+- `PP-OCRv5_server_det` (`PaddlePaddle`), `hayai-ocr`, `ogkalu/comic-text-and-bubble-detector`, PaddleOCR-VL manga fine-tune của `sorryhyun`: Apache-2.0. llama.cpp: MIT.
 - Bảng cách đọc chữ Hán lấy từ KANJIDIC2 (CC BY-SA 4.0).
 
 Cảm ơn các tác giả những model trên và tác giả ObyG: MoFu chỉ ghép chúng lại và thêm phần gắn furigana, bố cục và giao diện.

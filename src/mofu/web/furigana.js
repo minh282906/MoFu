@@ -7,10 +7,13 @@ const FURIGANA = (() => {
     .replace(/[ぁぃぅぇぉっゃゅょゎ]/g, c => 'あいうえおつやゆよわ'['ぁぃぅぇぉっゃゅょゎ'.indexOf(c)]);
   const VOICED = {か:'が',き:'ぎ',く:'ぐ',け:'げ',こ:'ご',さ:'ざ',し:'じ',す:'ず',せ:'ぜ',そ:'ぞ',た:'だ',ち:'じぢ',つ:'ずづ',て:'で',と:'ど',
     は:'ばぱ',ひ:'びぴ',ふ:'ぶぷ',へ:'べぺ',ほ:'ぼぽ'};
+  const EXTRA_READINGS = {'染':'しみ', '兄':'にい'};
+  const COMPOUND_SPLITS = {'可愛:かわい': ['か', 'わい']};
   // the shapes one kanji's reading takes inside a word: voiced at its start (人々 ひとびと), clipped at its end (学校 がっこう)
   function shapes(kanji, first, last){
     const out = new Set();
-    for (const reading of (READINGS[kanji] || '').split(' ').filter(Boolean).map(plain)){
+    const raw = [READINGS[kanji] || '', EXTRA_READINGS[kanji] || ''].join(' ').split(' ').filter(Boolean).map(plain);
+    for (const reading of raw){
       const heads = [reading, ...(first ? [] : [...(VOICED[reading[0]] || '')].map(v => v + reading.slice(1)))];
       for (const r of heads){
         out.add(r);
@@ -21,6 +24,8 @@ const FURIGANA = (() => {
   }
   // the reading of each character of base, or null when it does not share out
   function split(base, reading){
+    const special = COMPOUND_SPLITS[`${base}:${plain(reading)}`];
+    if (special) return special;
     const chars = [...base], sound = plain(reading);
     if (chars.length <= 1) return null;
     function match(unknown){

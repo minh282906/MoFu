@@ -54,13 +54,13 @@ Mục tiêu theo thứ tự ưu tiên:
 | Giao diện | HTML/CSS/JS thuần trong cửa sổ [pywebview](https://pywebview.flowrl.com/) (dùng Microsoft WebView2 có sẵn trong Windows) |
 | Lõi | Python 3.11; `numpy`, `Pillow`, `OpenCV` (headless) cho xử lý ảnh |
 | Chạy model | `onnxruntime` (DirectML để chạy trên card đồ hoạ, CPU khi thiếu bộ nhớ) và `tokenizers` |
-| Dò khung chữ | YOLO manga-text-detector (xuất sang ONNX) + `ogkalu/comic-text-and-bubble-detector` (RT-DETR) |
+| Dò khung chữ & khung tranh | `JustANormalTinkerer/hayai-yolo26l-segmentation` (ONNX 4 lớp ở 1280 px) + `ogkalu/comic-text-and-bubble-detector` (RT-DETR) + `PaddlePaddle/PP-OCRv5_server_det` (bổ sung cột dài & SFX màu) |
 | Đọc chữ | `hayai-ocr` v2.7 bản ONNX int8 (chạy CPU) |
 | Furigana | PaddleOCR-VL 1.8 tinh chỉnh cho manga (`sorryhyun`), lượng tử hoá GGUF Q4_K_M, chạy bằng `llama-server` của llama.cpp trên Vulkan |
 | Bảng cách đọc chữ Hán | KANJIDIC2 (đã rút gọn thành `readings.js`, 126 KB) |
 | Đóng gói | PyInstaller (thư mục), Inno Setup (trình cài đặt) |
 
-Tổng model cần cho app khoảng **1,47 GB**: detector 36 MB, ogkalu 168 MB, hayai int8 267 MB, model furigana 286 MB + projector 570 MB, llama.cpp khoảng 100 MB.
+Tổng model cần cho app khoảng **1,63 GB**: `hayai-yolo26l-seg` 113 MB, `PP-OCRv5` 88 MB, `ogkalu` 168 MB, `hayai` int8 267 MB, model furigana 286 MB + projector 570 MB, llama.cpp khoảng 100 MB.
 
 ## Model có sẵn, giới hạn và lời mời
 
@@ -70,7 +70,7 @@ Cụ thể, mỗi model chỉ làm đúng một việc, rồi code quyết đị
 
 | Việc | Model | Code của MoFu làm gì thêm |
 |---|---|---|
-| Tìm khung chữ | YOLO manga-text-detector + RT-DETR của ogkalu | hợp hai bộ khung, co khung sát mực, tách khối chấm (……), gộp SFX chồng, lọc nét vẽ, chọn card đồ hoạ hay CPU |
+| Tìm khung chữ & khung tranh | `hayai-yolo26l-segmentation` + RT-DETR của `ogkalu` + `PP-OCRv5_server_det` | hợp các bộ khung, co khung `ogkalu` sát mực, tách cột dài & khối chấm (……), xếp thứ tự khung tranh lồng nhau, cứu chữ nền tối & SFX màu, lọc nét má hồng, chọn card đồ hoạ hay CPU |
 | Đọc chữ | hayai-ocr | sắp thứ tự đọc theo khung tranh, tách/gộp thoại theo khoảng cách cột, chặn vòng lặp và chuỗi rác |
 | Liệt kê furigana | PaddleOCR-VL tinh chỉnh cho manga | **khớp** từng cách đọc lên đúng chữ gốc (model chỉ trả một chuỗi, không nói đứng cạnh chữ nào) |
 | Ý kiến thứ hai cho SFX | cũng PaddleOCR-VL | luật chọn giữa hai kết quả (chỉ đổi khi bộ đọc rõ ràng sai) |

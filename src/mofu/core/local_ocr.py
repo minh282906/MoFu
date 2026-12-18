@@ -10,6 +10,7 @@ the models are first loaded.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import sys
@@ -20,6 +21,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable
 
+import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
@@ -37,16 +39,17 @@ from mofu.core.boxes import (
     next_to,
     overlap_area,
     reading_order,
-    split_lumps,
     to_box_2d,
 )
 from mofu.core.detectors import (
     DARK_BORDER,
     ONNX_DETECTORS,
     DetectSettings,
+    PpOcrV5Detector,
     border_dark_share,
     decode_detections,
     dot_line,
+    is_blush_hatching,
     is_dark_ground,
     letterbox,
     recommended,
@@ -82,7 +85,9 @@ LIGHT_OGKALU_FLOOR = 0.35      # sub-threshold light-ground ogkalu candidates re
 LIGHT_OGKALU_MEAN_PROB = 0.65  # hayai mean token probability floor to keep a rescued light-ground box
 LIGHT_OGKALU_READ_PAD = 8      # tight margin so light-ground boxes do not pull surrounding artwork/chibi into hayai
 _JP_CHAR = re.compile(r"[ぁ-ゟァ-ヿ一-鿿々]")
-DETECTOR_FILE = "manga-text.onnx"   # exported from the detector's best.pt; accepts any size
+BLUSH_CHARS = set("ハノミシソツン/\\|｜一二三ー")
+DETECTOR_FILE = "hayai-yolo26l-seg.onnx"
+PPOCR_SUBPATH = Path("ppocrv5") / "det.onnx"
 OCR_FOLDER = "hayai-onnx"
 READER_PRECISION = "int8"      # what the model's author ships for processors
 REGION_MIN_SIDE = 320          # a marked area is shown to the detector no smaller than this
@@ -137,6 +142,8 @@ class LocalOcr:
         self._detector: Any = None
         self._reader: Any = None
         self._extra: dict[str, Any] = {}                  # other detectors, loaded when first chosen
+        self._ppocr: PpOcrV5Detector | None = None
+        self._ppocr_missing: bool = False
         self._furi = FuriganaModel(self.folder)
         self._furi_last = 0.0
         self._furi_timer: threading.Timer | None = None
@@ -146,6 +153,8 @@ class LocalOcr:
         self.settings: DetectSettings = recommended(DetectSettings.detector)
         self._thread = ModelThread()
         self._tight_boxes: list[tuple] = []
+        self._skip_tighten: list[tuple] = []
+        self._detected_panels: list[tuple[int, int, int, int]] = []
 
     @property
     def ready(self) -> bool:
@@ -216,7 +225,8 @@ class LocalOcr:
         self._furi.start(main_graphics_card()[1])
         self._furigana_used()
 
-    def _furigana(self, image: Image.Image, gray: np.ndarray, box: tuple, text: str) -> str:
+    def _furigana(self, image: Image.Image, gray: np.ndarray, box: tuple, text: str,
+                  left_limit: int | None = None, right_limit: int | None = None) -> str:
         """text with the furigana printed beside the block."""
         if not any("ぁ" <= c <= "ヿ" or "一" <= c <= "鿿" for c in text):
             return text                                            # no Japanese in it: dots, digits, Latin
@@ -225,10 +235,13 @@ class LocalOcr:
         pad = max(6, min(x2 - x1, y2 - y1) // 12)
         dark = is_dark_ground(gray, box)
         right_pad = 4 if (x2 - x1) > ruby.FLAT_LINE * (y2 - y1) else 2 * pad + 8
+        crop_x1 = max(0, min(x1, x1 - pad if left_limit is None else max(left_limit, x1 - pad)))
+        crop_x2 = min(image.width, max(x2, x2 + right_pad if right_limit is None else min(right_limit, x2 + right_pad)))
+        if crop_x2 <= crop_x1:
+            crop_x1, crop_x2 = max(0, x1 - pad), min(image.width, x2 + right_pad)
 
         def shown(above: int, invert: bool = False) -> Image.Image:
-            crop = image.crop((max(0, x1 - pad), max(0, y1 - above), min(image.width, x2 + right_pad),
-                               min(image.height, y2 + pad)))
+            crop = image.crop((crop_x1, max(0, y1 - above), crop_x2, min(image.height, y2 + pad)))
             return ImageOps.invert(crop.convert("RGB")) if invert else crop
 
         def list_readings(invert: bool) -> list[str]:
@@ -245,7 +258,8 @@ class LocalOcr:
         def attach_for(listed: list[str], invert: bool) -> str:
             def closer() -> list[str]:
                 crop = shown(pad, invert)
-                return self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
+                scale = 3 if min(crop.width, crop.height) < 120 and max(crop.width, crop.height) < 350 else 2
+                return self._furi.readings(crop.resize((scale * crop.width, scale * crop.height), Image.Resampling.LANCZOS))
 
             reader = self._strip_reader()
             return ruby.attach(text, listed, lambda: ruby.annotate(image, gray, box, text, reader), closer,
@@ -320,6 +334,7 @@ class LocalOcr:
         if name:
             self._detector, self.device_name = session, name
             self._extra.clear()                                 # loaded again, on the card, when next used
+            self._ppocr = None
 
     def devices(self) -> dict | None:
         """What each part runs on, for the window to show. None until the models are in."""
@@ -486,6 +501,113 @@ class LocalOcr:
             return right_text + left_text
         return ""
 
+    def _ppocr_detector(self) -> PpOcrV5Detector | None:
+        if self._ppocr_missing:
+            return None
+        if self._ppocr is None:
+            path = self.folder / PPOCR_SUBPATH
+            if not path.is_file():
+                self._ppocr_missing = True
+                return None
+            self._ppocr = PpOcrV5Detector(self._onnx_session(path)[0])
+        return self._ppocr
+
+    @staticmethod
+    def _deskew_quad(image: Image.Image, pts: list[list[float]]) -> Image.Image:
+        """Crop and straighten a rotated PP-OCRv5 quad along its dominant axis."""
+        bp = cv2.boxPoints(cv2.minAreaRect(np.array(pts, dtype=np.float32)))
+        cx, cy = float(bp[:, 0].mean()), float(bp[:, 1].mean())
+        v1, v2 = bp[1] - bp[0], bp[3] - bp[0]
+        vh, vv = (v1, v2) if abs(v1[0]) >= abs(v2[0]) else (v2, v1)
+        if vh[0] < 0:
+            vh = -vh
+        angle = math.degrees(math.atan2(float(vh[1]), float(vh[0])))
+        out_w = max(8, int(round(math.hypot(float(vh[0]), float(vh[1])))) + 8)
+        out_h = max(8, int(round(math.hypot(float(vv[0]), float(vv[1])))) + 8)
+        mat = cv2.getRotationMatrix2D((cx, cy), angle, 1.0)
+        mat[0, 2] += out_w / 2.0 - cx
+        mat[1, 2] += out_h / 2.0 - cy
+        rgb = np.asarray(image.convert("RGB"))
+        warped = cv2.warpAffine(rgb, mat, (out_w, out_h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+        return Image.fromarray(warped)
+
+    @staticmethod
+    def _is_ultra_tall(box: tuple) -> bool:
+        bw, bh = box[2] - box[0], box[3] - box[1]
+        return bh >= 8 * max(bw, 1) and bh > 450 and bw < 180
+
+    def _split_tall_strip(self, image: Image.Image, gray: np.ndarray, box: tuple,
+                          *, allow_single_chunk: bool = False) -> list[tuple]:
+        """Split an ultra-tall vertical block by main column first, then into clean ~550px chunks at blank rows."""
+        x1, y1, x2, y2 = (max(0, int(round(v))) for v in box[:4])
+        bw, bh = x2 - x1, y2 - y1
+        if not self._is_ultra_tall((x1, y1, x2, y2)) or (not allow_single_chunk and bh <= 800):
+            return [box]
+        width, height = image.size
+        col_boxes: list[tuple[int, int, int, int]] = []
+        pp = self._ppocr_detector()
+        if pp is not None:
+            px1, py1 = max(0, x1 - 24), max(0, y1 - 24)
+            px2, py2 = min(width, x2 + 24), min(height, y2 + 24)
+            raw_q: list[tuple[int, int, int, int]] = []
+            for pts, _, _ in pp.detect_quads(image.crop((px1, py1, px2, py2)), max_side=max(px2 - px1, py2 - py1),
+                                              thresh=0.3, box_thresh=0.5, unclip_ratio=1.4):
+                xs = [p[0] + px1 for p in pts]
+                ys = [p[1] + py1 for p in pts]
+                qx1, qy1 = max(max(0, x1 - 4), int(round(min(xs)))), max(max(0, y1 - 4), int(round(min(ys))))
+                qx2, qy2 = min(min(width, x2 + 4), int(round(max(xs)))), min(min(height, y2 + 4), int(round(max(ys))))
+                if qy2 - qy1 >= 120 and qx2 - qx1 > 10:
+                    raw_q.append((qx1, qy1, qx2, qy2))
+            max_qw = max((q[2] - q[0] for q in raw_q), default=0)
+            main_q = sorted((q for q in raw_q if q[2] - q[0] >= 0.65 * max_qw), key=lambda q: -(q[0] + q[2]))
+            for q in main_q:
+                for k, m in enumerate(col_boxes):
+                    ix = min(m[2], q[2]) - max(m[0], q[0])
+                    if ix >= 0.5 * min(m[2] - m[0], q[2] - q[0]):
+                        col_boxes[k] = (min(m[0], q[0]), min(m[1], q[1]), max(m[2], q[2]), max(m[3], q[3]))
+                        break
+                else:
+                    col_boxes.append(q)
+        if len(col_boxes) < 2:
+            cols, _ = ruby.strips(gray, (x1, y1, x2, y2), allow_half=False)
+            med_w = sorted(c[2] - c[0] for c in cols)[len(cols) // 2] if cols else bw
+            real_cols = [c for c in cols if (c[2] - c[0]) >= 0.55 * med_w and (c[3] - c[1]) > 120]
+            if len(real_cols) >= 2:
+                col_boxes = real_cols
+            elif allow_single_chunk:
+                col_boxes = col_boxes or [(x1, y1, x2, y2)]
+        if not col_boxes or (len(col_boxes) == 1 and not allow_single_chunk):
+            return [box]
+        col_boxes.sort(key=lambda b: -(b[0] + b[2]))
+        pieces: list[tuple] = []
+        for idx, (sx1, sy1, sx2, sy2) in enumerate(col_boxes):
+            if idx > 0:
+                sx2 = min(sx2, col_boxes[idx - 1][0] - 1)
+            if sx2 - sx1 < 8:
+                continue
+            if sy2 - sy1 <= 650:
+                pieces.append((sx1, sy1, sx2, sy2))
+                continue
+            col_gray = gray[sy1:sy2, sx1:sx2]
+            ink_rows = (col_gray < 180).sum(axis=1) if col_gray.size else np.array([])
+            y_cur = sy1
+            while sy2 - y_cur > 650:
+                lo = max(380, min(460, sy2 - y_cur - 160))
+                hi = min(640, sy2 - y_cur - 100)
+                seg = ink_rows[(y_cur - sy1 + lo):(y_cur - sy1 + hi)]
+                if len(seg):
+                    zeros = np.flatnonzero(seg == 0)
+                    mid_off = (hi - lo) // 2
+                    off = lo + (int(zeros[np.argmin(np.abs(zeros - mid_off))]) if len(zeros) else int(np.argmin(seg)))
+                else:
+                    off = 550
+                split_y = y_cur + off
+                pieces.append((sx1, y_cur, sx2, split_y))
+                y_cur = split_y
+            if sy2 - y_cur > 20:
+                pieces.append((sx1, y_cur, sx2, sy2))
+        return pieces or [box]
+
     def _read_checked_fallback(self, image: Image.Image) -> str:
         """Fallback recovery after _read_text returned a looping or gibberish string."""
         border, _, p95 = border_dark_share(np.asarray(image.convert("L"), dtype=np.uint8))
@@ -493,6 +615,27 @@ class LocalOcr:
             inv_text = self._read_text(ImageOps.invert(image.convert("RGB")))
             if inv_text and not looped(inv_text) and not gibberish(inv_text):
                 return inv_text
+        if image.width >= 60 and image.height >= 60:
+            pp = self._ppocr_detector()
+            if pp is not None:
+                quads = pp.detect_quads(image, max_side=min(1280, max(image.size)), box_thresh=0.5)
+                if len(quads) == 1:
+                    bp = cv2.boxPoints(cv2.minAreaRect(np.array(quads[0][0], dtype=np.float32)))
+                    v1 = bp[1] - bp[0]
+                    ang = abs(math.degrees(math.atan2(float(v1[1]), float(v1[0])))) % 90.0
+                    if 10.0 <= min(ang, 90.0 - ang):
+                        txt = self._read_text(self._deskew_quad(image, quads[0][0]))
+                        if txt and not looped(txt) and not gibberish(txt):
+                            return txt
+                elif len(quads) >= 2:
+                    bboxes = [((min(p[0] for p in pts), min(p[1] for p in pts),
+                                max(p[0] for p in pts), max(p[1] for p in pts)), pts) for pts, _, _ in quads]
+                    vert = sum((b[3] - b[1]) > (b[2] - b[0]) for b, _ in bboxes) >= len(bboxes) / 2
+                    bboxes.sort(key=lambda item: (-(item[0][0] + item[0][2]), item[0][1]) if vert else (item[0][1], item[0][0]))
+                    parts = [self._read_text(self._deskew_quad(image, pts)) for _, pts in bboxes[:24]]
+                    joined = "".join(p for p in parts if p and not looped(p) and not gibberish(p))
+                    if joined:
+                        return joined
         other = self._vlm_text(image)
         if other and not looped(other) and not gibberish(other):
             return other
@@ -527,10 +670,10 @@ class LocalOcr:
 
     def _read_speech(self, crop: Image.Image, gray: np.ndarray, box: tuple,
                      require_dark_patch: bool = True, region_check: bool = False) -> str:
-        """Read a speech block; on bright white-on-dark blocks compare inverted vs original confidence."""
+        """Read a speech block; handles white-on-dark and mixed-polarity badges via invert/VLM checks."""
         if "_read_checked" in self.__dict__:
             return self._read_checked(crop)
-        border, _, p95 = border_dark_share(gray, box)
+        border, overall, p95 = border_dark_share(gray, box)
         dark = is_dark_ground(gray, box) if require_dark_patch else border >= DARK_BORDER
         if dark and p95 >= 200:
             text_o, probs_o = self._read_scored(crop)
@@ -543,7 +686,33 @@ class LocalOcr:
             if looped(text_o) or gibberish(text_o):
                 return self._read_checked_fallback(crop)
             return self._region_vlm_check(crop, text_o, probs_o) if region_check else text_o
-        if box[2] - box[0] >= 0.8 * (box[3] - box[1]):
+        if border >= 0.35 or overall >= 0.35:
+            text_o, probs_o = self._read_scored(crop)
+            uncertain = (
+                not text_o
+                or looped(text_o)
+                or gibberish(text_o)
+                or bool(probs_o and min(probs_o) < 0.50)
+                or bool(re.search(r"(.)\1{2,}", text_o))
+            )
+            if uncertain:
+                inv = ImageOps.invert(crop.convert("RGB"))
+                text_i, probs_i = self._read_scored(inv)
+                prefer_inv = self._prefer_inverted_text(text_o, probs_o, text_i, probs_i) or (
+                    not text_o and bool(_JP_CHAR.search(text_i)) and not looped(text_i) and not gibberish(text_i)
+                    and (not probs_i or (sum(probs_i) / len(probs_i)) >= 0.60)
+                )
+                best_t, best_p, best_im = (text_i, probs_i, inv) if prefer_inv else (text_o, probs_o, crop)
+                if region_check:
+                    return self._region_vlm_check(best_im, best_t, best_p)
+                if looped(best_t) or gibberish(best_t):
+                    return self._read_checked_fallback(crop)
+                if self.furigana and (not best_t or (best_p and min(best_p) < 0.45)):
+                    return region_choice(best_t, best_p, self._vlm_text(crop))
+                return best_t
+            return self._region_vlm_check(crop, text_o, probs_o) if region_check else text_o
+        bw, bh = box[2] - box[0], box[3] - box[1]
+        if 0.8 * bh <= bw < 2.0 * bh:
             split_text = self._read_split_columns(crop, min_cols=8)
             if split_text:
                 return split_text
@@ -564,8 +733,12 @@ class LocalOcr:
         effects = [box[:5] for box in found if box[5] != TEXT_CLASS and box[4] > used.sfx_conf]
         if self.sfx and used.detector.startswith("yolo") and used.imgsz > WIDE_VIEW:
             # a word drawn across the page is too large to be seen whole: look once more at a smaller page
-            effects += [box[:5] for box in self._yolo(image, used.sfx_conf, replace(used, imgsz=WIDE_VIEW))
-                        if box[5] != TEXT_CLASS]
+            saved_panels = self._detected_panels
+            try:
+                effects += [box[:5] for box in self._yolo(image, used.sfx_conf, replace(used, imgsz=WIDE_VIEW))
+                            if box[5] != TEXT_CLASS]
+            finally:
+                self._detected_panels = saved_panels
         return [box for box in text if box[4] > used.conf], [box[:4] for box in text], effects
 
     def _detect(self, image: Image.Image) -> tuple[list[tuple], list[tuple], list[tuple]]:
@@ -587,7 +760,10 @@ class LocalOcr:
             gray = np.asarray(image.convert("L"), dtype=np.uint8)
             split = []
             for item in items:
-                if item["state"] != "keep" or item.get("sfx"):
+                if item["state"] != "keep" or item.get("sfx") or any(
+                    overlap_area(item["box"], sb) >= 0.85 * max(area(item["box"]), area(sb))
+                    for sb in self._skip_tighten
+                ):
                     split.append(item)
                     continue
                 tight = tighten_to_ink(gray, item["box"])[:4]
@@ -666,29 +842,63 @@ class LocalOcr:
             image, og_all, taken, used, dark=False, floor=LIGHT_OGKALU_FLOOR, min_mean_prob=LIGHT_OGKALU_MEAN_PROB,
         )
 
+    @staticmethod
+    def _trim_ogkalu_box(box: tuple, taken: list[tuple]) -> tuple | None:
+        """Trim a large high-confidence ogkalu box around small overlapping primary boxes instead of dropping it."""
+        if box[4] < 0.70 or sum(overlap_area(box, t) for t in taken) >= 0.30 * area(box):
+            return None
+        cur = box[:4]
+        for t in taken:
+            if overlap_area(cur, t) < 0.30 * min(area(cur), area(t)):
+                continue
+            cuts = [
+                (cur[0], max(cur[1], t[3]), cur[2], cur[3]),
+                (cur[0], cur[1], cur[2], min(cur[3], t[1])),
+                (max(cur[0], t[2]), cur[1], cur[2], cur[3]),
+                (cur[0], cur[1], min(cur[2], t[0]), cur[3]),
+            ]
+            valid = [c for c in cuts if c[2] - c[0] >= 12 and c[3] - c[1] >= 12]
+            if not valid:
+                return None
+            cur = max(valid, key=area)
+        if area(cur) < 0.50 * area(box):
+            return None
+        if any(overlap_area(cur, t) >= 0.30 * min(area(cur), area(t)) for t in taken):
+            return None
+        return (*cur, box[4], box[5])
+
     def _candidates(self, image: Image.Image, floor: float, used: DetectSettings) -> list[tuple]:
         """[(x1, y1, x2, y2, confidence, class)] above floor, from the detector(s) chosen in used."""
         self._tight_boxes = []
+        self._skip_tighten = []
+        self._detected_panels = []
         if used.detector == "yolo":
-            return self._yolo(image, floor, used)
+            first = self._yolo(image, floor, used)
+            self._skip_tighten = [b[:4] for b in first if b[5] == TEXT_CLASS]
+            return first
         if used.detector != "yolo+ogkalu":
             return self._other(used.detector, image, floor, used)
-        # the first detector's boxes, plus the second's where the first one found nothing
+        # the first detector's boxes, plus the second's where the first one found nothing (or only a small sliver)
         first = self._yolo(image, floor, used)
+        self._skip_tighten = [b[:4] for b in first if b[5] == TEXT_CLASS]
         og_all = self._other("ogkalu", image, min(used.conf2, DARK_OGKALU_FLOOR), used)
         second = [b for b in og_all if b[4] >= used.conf2]
-        first = split_lumps(first, second, used.conf)
         taken = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
         for box in second:
             if all(overlap_area(box, t) < 0.3 * min(area(box), area(t)) for t in taken):
                 # its own threshold has been applied; make sure the first detector's does not drop it again
                 first.append((*box[:4], max(box[4], used.conf + 0.001), box[5]))
+            else:
+                trimmed = self._trim_ogkalu_box(box, taken)
+                if trimmed is not None:
+                    first.append((*trimmed[:4], max(trimmed[4], used.conf + 0.001), trimmed[5]))
         all_taken = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
         dark_rescued = self._rescue_dark_ogkalu(image, og_all, all_taken, used)
         first.extend(dark_rescued)
         light_taken = all_taken + dark_rescued + [b for b in first if b[5] != TEXT_CLASS and b[4] > used.sfx_conf]
         light_rescued = self._rescue_light_ogkalu(image, og_all, light_taken, used)
         self._tight_boxes = [b[:4] for b in light_rescued]
+        self._skip_tighten.extend(self._tight_boxes)
         first.extend(light_rescued)
         return first
 
@@ -709,16 +919,24 @@ class LocalOcr:
     def _yolo(self, image: Image.Image, floor: float, used: DetectSettings) -> list[tuple]:
         canvas, scale, pad = letterbox(np.asarray(image.convert("RGB")), used.imgsz)
         tensor = canvas.transpose(2, 0, 1)[None].astype(np.float32) / 255.0
-        output = self._detector.run(None, {self._detector.get_inputs()[0].name: tensor})[0]
-        return decode_detections(output, scale, pad, image.size, floor, used.iou)
+        out_name = self._detector.get_outputs()[0].name
+        output = self._detector.run([out_name], {self._detector.get_inputs()[0].name: tensor})[0]
+        raw = decode_detections(output, scale, pad, image.size, floor, used.iou)
+        self._detected_panels = layout.dedup_detected_panels(raw, 0.45)
+        return [b for b in raw if b[5] in (TEXT_CLASS, 1)]
 
     def _read_blocks(self, image: Image.Image, settings: DetectSettings | None = None,
                      region_check: bool = False) -> list[tuple[str, tuple, bool]]:
         """[(text, box in image pixels, is a sound effect)]: the text in reading order, then the effects."""
         used = settings or self.settings
         self._tight_boxes = []
+        self._skip_tighten = []
+        self._detected_panels = []
         confident, blockers, effects = self._detect(image) if settings is None else self._detect_with(image, used)
         tight_boxes, self._tight_boxes = self._tight_boxes, []
+        skip_tighten, self._skip_tighten = self._skip_tighten, []
+        detected_panels, self._detected_panels = self._detected_panels, []
+        conf_by_box = {b[:4]: b[4] for b in confident}
         boxes = drop_nested(confident)
         raw = effects
         effects = merge_effects(raw) if self.sfx else []
@@ -729,20 +947,41 @@ class LocalOcr:
         def is_tight(b: tuple) -> bool:
             return any(overlap_area(b, tb) >= 0.5 * min(area(b), area(tb)) for tb in tight_boxes)
 
+        def skip_tighten_box(b: tuple) -> bool:
+            return any(overlap_area(b, sb) >= 0.85 * max(area(b), area(sb)) for sb in skip_tighten)
+
         if used.tighten:
             refined = []
             for box in boxes:
-                if is_tight(box):
+                c = conf_by_box.get(box, 1.0)
+                if is_tight(box) or skip_tighten_box(box):
                     refined.append(box)
                 else:
-                    refined += split_dot_columns(gray, tighten_to_ink(gray, box)[:4])
+                    parts = split_dot_columns(gray, tighten_to_ink(gray, box)[:4])
+                    for p in parts:
+                        conf_by_box[p] = c
+                    refined += parts
             boxes = refined
             blockers += boxes                      # so that a split column's crop stops short of the next
         panels = layout.panels_in_reading_order(gray)
+        if len(panels) <= 1 and detected_panels:
+            panels = layout.sort_detected_panels(detected_panels, *gray.shape[:2])
+        ordered_boxes: list[tuple] = []
+        for box in reading_order(boxes, panels):
+            split = self._split_tall_strip(image, gray, box)
+            if len(split) > 1:
+                c = conf_by_box.get(box, 1.0)
+                for p in split:
+                    conf_by_box[p] = c
+                ordered_boxes.extend(split)
+                blockers += split
+            else:
+                ordered_boxes.append(box)
         pool = self._furi_worker() if self.furigana else None
         pending: list = []
         found = []
-        for box in reading_order(boxes, panels):
+
+        def read_one_speech(box: tuple) -> None:
             if is_tight(box):
                 crop_box = (
                     max(0, int(box[0]) - LIGHT_OGKALU_READ_PAD),
@@ -752,7 +991,7 @@ class LocalOcr:
                 )
             else:
                 crop_box = contact_padded(box, blockers, *image.size, used.pad_cap)
-            intruding = [b for b in boxes if b != box and area(b) <= INTRUDING_SPEECH_AREA * area(box)
+            intruding = [b for b in ordered_boxes if b != box and area(b) <= INTRUDING_SPEECH_AREA * area(box)
                          and overlap_area(box, b) > 0 and overlap_area(crop_box, b) >= NESTED_SHARE * area(b)]
             shown, shown_gray = image, gray
             if intruding:                              # smaller inset speech box (e.g. map label): blank it out
@@ -763,6 +1002,20 @@ class LocalOcr:
                 shown_gray = np.asarray(shown.convert("L"), dtype=np.uint8)
             crop = shown.crop(crop_box)
             text = self._read_speech(crop, gray, box, region_check=True) if region_check else self._read_speech(crop, gray, box)
+            bh = box[3] - box[1]
+            if self._is_ultra_tall(box) and (not text or looped(text) or gibberish(text) or len(text) < bh / 90):
+                chunks = self._split_tall_strip(image, gray, box, allow_single_chunk=True)
+                if len(chunks) > 1:
+                    c = conf_by_box.get(box, 1.0)
+                    if box in ordered_boxes:
+                        ordered_boxes.remove(box)
+                    for sub in chunks:
+                        conf_by_box[sub] = c
+                    ordered_boxes.extend(chunks)
+                    blockers.extend(chunks)
+                    for sub in chunks:
+                        read_one_speech(sub)
+                    return
             if text and set(text) <= set(".…‥・ "):
                 dots = dot_line(gray, box)
                 if dots:
@@ -773,14 +1026,36 @@ class LocalOcr:
                 dots = dot_line(gray, box) if len(runs) == 1 else None
                 if dots and dots[0] >= 5 and 3 * round(dots[0] / 3) > len(runs[0].group()):
                     text = text[:runs[0].start()] + "..." * round(dots[0] / 3) + text[runs[0].end():]
+            stripped = _MARKS.sub("", text)
+            if stripped and len(stripped) <= 3 and set(stripped) <= BLUSH_CHARS and conf_by_box.get(box, 1.0) < 0.70:
+                if is_blush_hatching(gray, box):
+                    return
             if text:
                 found.append([text, box, False])
                 if pool:                       # the model answers while the next block is read
-                    pending.append((len(found) - 1, pool.submit(self._furigana, shown, shown_gray, box, text)))
+                    left_lim = max(
+                        (int(box[0]) - 1 for o in ordered_boxes
+                         if o != box and min(box[3], o[3]) > max(box[1], o[1]) and 0 <= box[0] - o[2] <= 24),
+                        default=None,
+                    )
+                    right_lim = min(
+                        (int(o[0]) - 1 for o in ordered_boxes
+                         if o != box and min(box[3], o[3]) > max(box[1], o[1]) and 0 < o[0] - box[2] <= 28),
+                        default=None,
+                    )
+                    if left_lim is not None or right_lim is not None:
+                        pending.append((len(found) - 1, pool.submit(
+                            self._furigana, shown, shown_gray, box, text, left_limit=left_lim, right_limit=right_lim,
+                        )))
+                    else:
+                        pending.append((len(found) - 1, pool.submit(self._furigana, shown, shown_gray, box, text)))
+
+        for box in list(ordered_boxes):
+            read_one_speech(box)
         # An effect already read as text is not listed twice: one that speech covers half of. A word drawn
         # large may well have a speech block inside its box and is still an effect.
         effects = [tuple(int(v) for v in e) for e in effects
-                   if sum(overlap_area(e, b) for b in boxes) < 0.5 * area(e)]
+                   if sum(overlap_area(e, b) for b in ordered_boxes) < 0.5 * area(e)]
         sure = {box: max((r[4] for r in raw if overlap_area(r, box) >= SAME_EFFECT * min(area(r), area(box))),
                          default=1.0) for box in effects}
         for box in reading_order(effects, panels):
@@ -788,7 +1063,7 @@ class LocalOcr:
             # much art around big lettering that the reader gives up after the first letter.
             wide = box[2] - box[0] >= WIDE_EFFECT * (box[3] - box[1])
             crop = box if wide else contact_padded(box, blockers + effects, *image.size, used.pad_cap)
-            shown, inside = image, [b for b in boxes if overlap_area(box, b) >= NESTED_SHARE * area(b)]
+            shown, inside = image, [b for b in ordered_boxes if overlap_area(box, b) >= NESTED_SHARE * area(b)]
             if inside:                                  # blank out the speech, or the reader reads that
                 shown = image.copy()
                 for b in inside:
@@ -802,15 +1077,53 @@ class LocalOcr:
             if wide and re.search(r"(.)\1", text):
                 text = agreed(text, [self._read_text(picture.resize((max(1, picture.width // 2), picture.height))),
                                      self._read_text(picture.convert("L").point(lambda v: 0 if v < 100 else 255))])
+            stripped = _MARKS.sub("", text)
+            if stripped and len(stripped) <= 3 and set(stripped) <= BLUSH_CHARS and is_blush_hatching(gray, box):
+                continue
             # a drawn cross or sparkle reads as a bare symbol, a doubted drawing as one stray letter
             if any(c.isalpha() for c in text) and not weak_effect(text, sure[box]):
                 found.append((text, box, True))
+        if self.sfx and not region_check and not self._ppocr_missing:
+            self._color_sfx_supplement(image, gray, ordered_boxes, effects, pool, found)
         for index, future in pending:           # the furigana of each block, in the order they were asked for
             found[index][0] = future.result()
         for entry in found:                     # speech boxes take in the small print beside them, read or not
             if isinstance(entry, list):
-                entry[1] = ruby.box_with_furigana(gray, entry[1], entry[0], [b for b in boxes if b != entry[1]])
+                entry[1] = ruby.box_with_furigana(gray, entry[1], entry[0], [b for b in ordered_boxes if b != entry[1]])
         return self._join_letters(image, [tuple(entry) for entry in found])
+
+    def _color_sfx_supplement(self, image: Image.Image, gray: np.ndarray, ordered_boxes: list[tuple],
+                              effects: list[tuple], pool: ThreadPoolExecutor | None, found: list) -> None:
+        """On colourful pages only, lazily run PP-OCRv5 to catch missed tilted/stylised colour SFX."""
+        thumb = image.resize((max(1, min(256, image.width)), max(1, min(256, image.height))), Image.Resampling.BILINEAR)
+        hsv = cv2.cvtColor(np.asarray(thumb), cv2.COLOR_RGB2HSV)
+        if float((hsv[:, :, 1] > 40).mean()) <= 0.15:
+            return
+        pp = self._ppocr_detector()
+        if pp is None:
+            return
+        existing = list(ordered_boxes) + list(effects)
+        for pts, score, _ in pp.detect_quads(image, max_side=1280, thresh=0.3, box_thresh=0.65, unclip_ratio=1.5):
+            xs = [p[0] for p in pts]
+            ys = [p[1] for p in pts]
+            qbox = (int(round(min(xs))), int(round(min(ys))), int(round(max(xs))), int(round(max(ys))))
+            if min(qbox[2] - qbox[0], qbox[3] - qbox[1]) < 16 or max(qbox[2] - qbox[0], qbox[3] - qbox[1]) < 24:
+                continue
+            if any(overlap_area(qbox, e) >= 0.25 * min(area(qbox), area(e)) for e in existing):
+                continue
+            picture = self._deskew_quad(image, pts)
+            opinion = pool.submit(self._vlm_text, picture) if pool else None
+            txt = self._read_checked(picture)
+            if opinion:
+                txt = effect_choice(txt, opinion.result())
+            if len(_JP_CHAR.findall(txt)) < 2 and sum(c.isalnum() for c in txt) < 2:
+                continue
+            stripped = _MARKS.sub("", txt)
+            if stripped and len(stripped) <= 3 and set(stripped) <= BLUSH_CHARS and is_blush_hatching(gray, qbox):
+                continue
+            if any(c.isalpha() for c in txt) and not weak_effect(txt, score):
+                found.append((txt, qbox, True))
+                existing.append(qbox)
 
     def _join_letters(self, image: Image.Image, found: list[tuple]) -> list[tuple]:
         """Letters of one word drawn far apart come as separate effects ("ド" ... "ン"). Two of them are one
@@ -846,10 +1159,11 @@ class LocalOcr:
             for number, (text, box, sfx) in enumerate(self._read_blocks(image), 1)
         ]
 
-    def read_region(self, path: Path, region: tuple[int, int, int, int]) -> list[dict]:
+    def read_region(self, path: Path, region: tuple[int, int, int, int], angle: float = 0.0) -> list[dict]:
         """Every block inside a hand-drawn region, each with its own box in page coordinates. When the
-        detector finds nothing there, the whole region is read as one block."""
-        return self._thread.run(lambda: self._read_region_now(path, region))
+        detector finds nothing there, the whole region is read as one block. angle (degrees clockwise) rotates
+        slanted text upright before OCR and maps detected boxes back into page coordinates."""
+        return self._thread.run(lambda: self._read_region_now(path, region, angle))
 
     def _region_text_ok(self, crop: Image.Image, gray: np.ndarray, box: tuple,
                         text: str, from_detector: bool) -> str:
@@ -877,11 +1191,45 @@ class LocalOcr:
                     return ""
         return text
 
-    def _read_region_now(self, path: Path, region: tuple[int, int, int, int]) -> list[dict]:
+    @staticmethod
+    def _rotated_crop(page: Image.Image, region: tuple[int, int, int, int], angle: float) -> Image.Image:
+        cx = (region[0] + region[2]) / 2.0
+        cy = (region[1] + region[3]) / 2.0
+        rw = min(page.width * 2, max(8, int(round(region[2] - region[0]))))
+        rh = min(page.height * 2, max(8, int(round(region[3] - region[1]))))
+        mat = cv2.getRotationMatrix2D((cx, cy), angle, 1.0)
+        mat[0, 2] += rw / 2.0 - cx
+        mat[1, 2] += rh / 2.0 - cy
+        rgb = np.asarray(page.convert("RGB"))
+        warped = cv2.warpAffine(rgb, mat, (rw, rh), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+        return Image.fromarray(warped)
+
+    @staticmethod
+    def _to_page_box(box: tuple, region: tuple[int, int, int, int], angle: float,
+                     page_w: int, page_h: int) -> tuple[float, float, float, float]:
+        if abs(angle) < 0.5:
+            left, top = region[0], region[1]
+            return (box[0] + left, box[1] + top, box[2] + left, box[3] + top)
+        cx = (region[0] + region[2]) / 2.0
+        cy = (region[1] + region[3]) / 2.0
+        hw = max(8, int(round(region[2] - region[0]))) / 2.0
+        hh = max(8, int(round(region[3] - region[1]))) / 2.0
+        rad = math.radians(angle)
+        cos_a, sin_a = math.cos(rad), math.sin(rad)
+        corners = ((box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3]))
+        pxs, pys = [], []
+        for x, y in corners:
+            dx, dy = x - hw, y - hh
+            pxs.append(max(0.0, min(float(page_w), cx + dx * cos_a - dy * sin_a)))
+            pys.append(max(0.0, min(float(page_h), cy + dx * sin_a + dy * cos_a)))
+        return (min(pxs), min(pys), max(pxs), max(pys))
+
+    def _read_region_now(self, path: Path, region: tuple[int, int, int, int], angle: float = 0.0) -> list[dict]:
         self._load_now()
         self._retake_card()
         page = load_rgb_image(path)
-        crop = page.crop(region)
+        rotated = abs(angle) >= 0.5
+        crop = self._rotated_crop(page, region, angle) if rotated else page.crop(region)
         crop_gray = np.asarray(crop.convert("L"), dtype=np.uint8)
         used = self.settings
         # The detector sees a marked area at the scale it sees the whole page at. Blown up to the full size,
@@ -918,14 +1266,15 @@ class LocalOcr:
         seen = self._candidates(page, used.sfx_conf, used) if self.sfx else []
         effects = [e for e in seen if e[5] != TEXT_CLASS]
         speech = [t for t in seen if t[5] == TEXT_CLASS and t[4] > used.conf]
+        page_boxes = []
         for i, (text, box, _) in enumerate(found):
-            there = (box[0] + region[0], box[1] + region[1], box[2] + region[0], box[3] + region[1])
+            there = self._to_page_box(box, region, angle, *page.size)
+            page_boxes.append(there)
             if any(overlap_area(e, there) >= 0.5 * min(area(e), area(there)) for e in effects) and not any(
                     overlap_area(t, there) >= 0.5 * area(there) for t in speech):
                 found[i] = (text, box, True)
-        left, top = region[0], region[1]
         return [
             {"id": number, "text": text, "sfx": sfx, "manual": True, "conf": crop_confs[number - 1],
-             "box_2d": to_box_2d((box[0] + left, box[1] + top, box[2] + left, box[3] + top), *page.size)}
+             "box_2d": to_box_2d(page_boxes[number - 1], *page.size)}
             for number, (text, box, sfx) in enumerate(found, 1)
         ]

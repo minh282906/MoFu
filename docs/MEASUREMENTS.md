@@ -37,6 +37,7 @@ Most of the time goes into **reading furigana**: that model is fairly heavy and 
   **How it was scored:** a subagent running the Claude Opus model copied every furigana from the images without seeing the app's results; differences were reviewed by a second Opus subagent that did not know which side was the app's; what was still unclear I decided myself. Only small print above or beside its base text counts as furigana. What both the grader and the app skip does not show up, so the true figure may be a little lower.
 
 - Only furigana **actually printed** is read. The app does not guess readings for text that has none.
+- **Version `0.2.0` graded regression (160 pages = `100 CHECK + 60 TEST`, `2018` printed readings):** matched furigana rose from `1936/2018` (`v0.1.11`, `35` unmatched) to **`1959/2018`** (`38` unmatched, **`+23`** matched: `CHECK 1333/1380`, `TEST 626/638`).
 
 ### Examples
 
@@ -56,7 +57,7 @@ From an earlier round (12 other series), cut exactly to the box the app drew, at
 - **Very large titles, stylised lettering, shattered-glass lettering** (covers, chapter titles): often missed, broken into pieces or misread, sometimes with readings that are not in the book. The detector *does see* big lettering but scores it low, so it is dropped.
 - **Large lettering split across artwork or a character's face** (for example two white characters spaced far apart over a face): both text detectors largely miss it and the reader cannot reliably read it as one box; mark each character separately or type it by hand.
 - **Large SFX** are sometimes split letter by letter; a few small SFX are confused with drawing (hearts, eyes, page numbers).
-- **Text tilted more than about 30 degrees** or rotated: read wrong (see the [rotation experiment](#rotated-and-tilted-text)).
+- **Text tilted more than about 30 degrees** or rotated: automatic OCR is weak (see the [rotation experiment](#rotated-and-tilted-text)), though manually drawing and rotating a selection box recovers tilted lettering.
 - **Small images** (about 700 px wide): furigana reads poorly; use a sharper copy if there is one.
 - Dense faint text on screens or forums and many overlapping comments may be merged or out of order.
 - Japanese only. English and Vietnamese are not optimised (garbage in some tests).

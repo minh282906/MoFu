@@ -703,5 +703,260 @@ class TestRegionVlmCheck(unittest.TestCase):
         self.assertEqual(vlm_calls, 1)
 
 
+class TestV020Upgrades(unittest.TestCase):
+    def test_hayai_seg_4class_decode_drops_mask_coeffs(self) -> None:
+        from mofu.core.detectors import decode_detections
+
+        out = np.zeros((1, 40, 2), dtype=np.float32)
+        out[0, :4, 0] = [320, 320, 100, 200]
+        out[0, 4, 0] = 0.85                                         # class 0: text
+        out[0, :4, 1] = [100, 100, 60, 40]
+        out[0, 5, 1] = 0.60                                         # class 1: sfx
+        boxes = decode_detections(out, 1.0, (0, 0), (640, 640), 0.25)
+        self.assertEqual([(round(b[4], 2), b[5]) for b in boxes], [(0.85, 0), (0.60, 1)])
+
+    def test_trim_ogkalu_box_preserves_tall_column_below_small_title(self) -> None:
+        title = (1009.0, 113.0, 1035.0, 224.0, 0.71, 0)
+        column = (990.0, 102.0, 1067.0, 1425.0, 0.92, 0)
+        trimmed = LocalOcr._trim_ogkalu_box(column, [title])
+        self.assertIsNotNone(trimmed)
+        self.assertGreaterEqual(trimmed[1], 224.0)
+        self.assertGreater(trimmed[3] - trimmed[1], 1100.0)
+
+    def test_is_blush_hatching_detects_parallel_diagonals_and_ignores_ha(self) -> None:
+        import cv2
+
+        from mofu.core.detectors import is_blush_hatching
+
+        blush = np.full((120, 140), 255, dtype=np.uint8)
+        for x in (30, 55, 80):
+            cv2.line(blush, (x + 15, 25), (x, 75), 0, 3)
+        self.assertTrue(is_blush_hatching(blush, (15, 15, 115, 90)))
+
+        ha = np.full((120, 140), 255, dtype=np.uint8)
+        cv2.line(ha, (45, 30), (25, 80), 0, 4)
+        cv2.line(ha, (75, 30), (95, 80), 0, 4)
+        self.assertFalse(is_blush_hatching(ha, (15, 15, 115, 90)))
+
+    def test_ruby_horizontal_top_edge_trim(self) -> None:
+        from mofu.core import ruby
+
+        gray = np.full((140, 240), 255, dtype=np.uint8)
+        for x in (62, 76, 90, 118, 132):
+            gray[44:52, x:x + 8] = 0                                # top furigana characters
+        for x in (55, 95, 135):
+            gray[58:92, x:x + 30] = 0                               # horizontal kanji characters
+        trimmed = ruby.box_with_furigana(gray, (40, 10, 200, 100), "｜最終話《ラストルック》", [], flat=True)
+        self.assertGreaterEqual(trimmed[1], 38)
+        self.assertLessEqual(trimmed[1], 44)
+
+    def test_read_region_with_angle_rotates_and_maps_back(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "p.png"
+            Image.new("RGB", (600, 800), (255, 255, 255)).save(p)
+            ocr = LocalOcr()
+            ocr._load_now = lambda: "CPU"
+            ocr._read_blocks = lambda crop, **_kw: [("テスト", (10, 10, 90, 50), False)]
+            ocr._candidates = lambda *a, **k: []
+            with patch.object(ocr, "_region_text_ok", side_effect=lambda _c, _g, _b, t, **_kw: t):
+                res = ocr.read_region(p, (200, 300, 320, 380), angle=30.0)
+            self.assertEqual(len(res), 1)
+            self.assertEqual(res[0]["text"], "テスト")
+            self.assertTrue(res[0]["manual"])
+
+    def test_split_tall_strip_filters_furigana_quads_and_splits_at_blank_rows(self) -> None:
+        gray = np.full((1300, 200), 255, dtype=np.uint8)
+        for y in range(60, 1220, 28):
+            if 580 <= y <= 630:
+                continue                                            # clean zero-ink gap around mid-height
+            gray[y:y + 18, 120:142] = 0                             # right main column (connected strip chars)
+            gray[y:y + 18, 86:108] = 0                              # left main column
+        img = Image.fromarray(gray).convert("RGB")
+        ocr = LocalOcr()
+
+        class FakePp:
+            def detect_quads(self, crop, **_kw):
+                # 2 main columns (w=22) + 2 narrow furigana quads (w=11) that must be ignored
+                return [
+                    ([[120 - 86 + 24, 24], [142 - 86 + 24, 24], [142 - 86 + 24, 1200], [120 - 86 + 24, 1200]], 0.9, 0.0),
+                    ([[24, 24], [46, 24], [46, 1200], [24, 1200]], 0.9, 0.0),
+                    ([[70, 50], [81, 50], [81, 200], [70, 200]], 0.8, 0.0),
+                ]
+
+        ocr._ppocr = FakePp()
+        # Height 700 <= 800 without allow_single_chunk: untouched proactively
+        self.assertEqual(ocr._split_tall_strip(img, gray, (86, 50, 142, 750)), [(86, 50, 142, 750)])
+        # Multi-column ultra-tall box (1200px): splits right-to-left into clean non-overlapping chunks (<= 4)
+        pieces = ocr._split_tall_strip(img, gray, (86, 40, 148, 1240))
+        self.assertEqual(len(pieces), 4)
+        self.assertGreater(pieces[0][0], pieces[2][2])              # col 1 strictly right of col 2
+
+    def test_mixed_polarity_dark_speech_rescues_with_invert_both_furi_on_and_off(self) -> None:
+        gray = np.full((100, 120), 40, dtype=np.uint8)              # semi-dark panel (< p95=200 -> skips dark+p95)
+        gray[20:80, 20:100] = 170                                   # mid-grey text/badge -> overall >= 0.35, not p95>=200
+        crop = Image.fromarray(gray).convert("RGB")
+        ocr = LocalOcr()
+        ocr.furigana = False
+        # Orig read fails / low confidence; inverted read succeeds cleanly
+        ocr._read_scored = lambda im: (
+            ("ここは色と欲望", [0.95, 0.94, 0.92])
+            if np.asarray(im)[0, 0, 0] > 128
+            else ("ここ", [0.20, 0.90])
+        )
+        self.assertEqual(ocr._read_speech(crop, gray, (0, 0, 120, 100)), "ここは色と欲望")
+        ocr.furigana = True
+        self.assertEqual(ocr._read_speech(crop, gray, (0, 0, 120, 100)), "ここは色と欲望")
+
+    def test_ruby_attach_kanji_as_furigana_requires_evidence_and_rejects_main_text_copy(self) -> None:
+        from mofu.core import ruby
+
+        # Accepted when backed by physical spots + confirmed by closer 2x look
+        out = ruby.attach(
+            "第一秘匿講堂",
+            ["事件現場"],
+            lambda: "第一秘匿講堂",
+            again=lambda: ["事件現場"],
+            places=lambda: [(4, 6)],
+        )
+        self.assertEqual(out, "第一秘匿｜講堂《事件現場》")
+        # Rejected when the listed kanji token is copied verbatim from main text
+        copied = ruby.attach(
+            "事件現場に着いた",
+            ["事件現場"],
+            lambda: "事件現場に着いた",
+            again=lambda: ["事件現場"],
+            places=lambda: [(0, 4)],
+        )
+        self.assertEqual(copied, "事件現場に着いた")
+
+    def test_detected_panels_dedup_sort_and_nested_inset_panel_index(self) -> None:
+        from mofu.core import panels
+
+        raw = [
+            (10, 10, 990, 990, 0.90, 3),                            # full-page backdrop
+            (12, 12, 988, 988, 0.70, 3),                            # near-duplicate -> dropped
+            (550, 20, 970, 420, 0.85, 3),                           # top-right inset panel -> kept
+        ]
+        deduped = panels.dedup_detected_panels(raw, conf_floor=0.45)
+        self.assertEqual(len(deduped), 2)
+        ordered = panels.sort_detected_panels(deduped, 1000, 1000)
+        self.assertEqual(panels.panel_index(ordered, (650, 80, 900, 250)), ordered.index((550, 20, 970, 420)))
+
+    def test_ruby_attach_fixes_1kana_vlm_typo_via_closer_and_preserves_ateji(self) -> None:
+        from mofu.core import ruby
+
+        # 1x splits/misreads 入手 as じゅうしゅ; 2x closer splits にゅう しゅ and repairs cleanly
+        out = ruby.attach(
+            "ドロップアイテムも入手可能",
+            ["じゅうしゅ かのう"],
+            lambda: "ドロップアイテムも入手可能",
+            again=lambda: ["にゅう しゅ かのう"],
+            places=lambda: [(9, 11), (11, 13)],
+        )
+        self.assertEqual(out, "ドロップアイテムも｜入手《にゅうしゅ》｜可能《かのう》")
+        # 可愛 1x あわい repaired by 2x closer かわい (via KNOWN_COMPOUNDS + _settled)
+        kawaii = ruby.attach(
+            "可愛い",
+            ["あわい"],
+            lambda: "可愛《あわい》い",
+            again=lambda: ["かわい"],
+            places=lambda: [(0, 2)],
+        )
+        self.assertEqual(kawaii, "｜可愛《かわい》い")
+        # Genuine author ateji confirmed by 2x closer is never overwritten
+        ateji = ruby.attach(
+            "この宇宙で",
+            ["そら"],
+            lambda: "この宇宙で",
+            again=lambda: ["そら"],
+            places=lambda: [(2, 4)],
+        )
+        self.assertEqual(ateji, "この｜宇宙《そら》で")
+        # Partially marked compound 入手可能 (places=[]) still exposes bare 入手 for 2x typo repair
+        compound_gap = ruby.attach(
+            "ドロップアイテムも入手可能",
+            ["じゅうしゅ かのう"],
+            lambda: "ドロップアイテムも入手可能",
+            again=lambda: ["にゅうしゅ か のう"],
+            places=lambda: [],
+        )
+        self.assertEqual(compound_gap, "ドロップアイテムも｜入手《にゅうしゅ》｜可能《かのう》")
+        # Jukujikun in gap recovery (明日 -> あした) is preserved even when spots=[]
+        jukujikun = ruby.attach(
+            "明日はソロで冒険者デビューよ!!",
+            ["あした", "ぼう けん しゃ"],
+            lambda: "明日はソロで冒険者デビューよ!!",
+            again=lambda: ["あした", "ぼう けん しゃ"],
+            places=lambda: [],
+        )
+        self.assertEqual(jukujikun, "｜明日《あした》はソロで｜冒険者《ぼうけんしゃ》デビューよ!!")
+
+    def test_ruby_settled_does_not_steal_other_word_reading_and_skips_unrelated_closer(self) -> None:
+        from mofu.core import ruby
+
+        # One closer copy of かみ already belongs to 神: do not steal it onto 上《かま》.
+        kept = ruby._settled(
+            "上の神",
+            [((0, 1), 0, "かま"), ((2, 3), 1, "かみ")],
+            ["かみ"],
+            lambda sp, _r: sp == (0, 1),
+        )
+        self.assertEqual(kept, [((0, 1), 0, "かま"), ((2, 3), 1, "かみ")])
+        # Two closer copies mean both words really had かみ printed: repair proceeds.
+        fixed = ruby._settled(
+            "上の神",
+            [((0, 1), 0, "かま"), ((2, 3), 1, "かみ")],
+            ["かみ", "かみ"],
+            lambda sp, _r: sp == (0, 1),
+        )
+        self.assertEqual(fixed, [((0, 1), 0, "かみ"), ((2, 3), 1, "かみ")])
+
+        called = False
+
+        def fail_if_called() -> list[str]:
+            nonlocal called
+            called = True
+            return []
+
+        out = ruby.attach(
+            "時間の流れ",
+            ["ほんとう"],
+            lambda: "時間の流れ",
+            again=fail_if_called,
+            places=lambda: [],
+        )
+        self.assertEqual(out, "時間の流れ")
+        self.assertFalse(called)
+
+    def test_read_region_normalizes_inverted_and_caps_huge_rotated_crop(self) -> None:
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from mofu.app import Api
+        from mofu.core.library import Library
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        page = root / "1.png"
+        Image.new("RGB", (200, 300), (255, 255, 255)).save(page)
+        engine = mock.Mock(furigana=False, sfx=False, devices=lambda: None)
+        seen_pixels: list[tuple] = []
+        engine.read_region.side_effect = lambda _path, pixels, **_kw: seen_pixels.append(pixels) or []
+        api = Api(Library(root / "data"), engine)
+        api.open_paths([str(page)])
+        api.read_region(0, [0.8, 0.6, 0.2, 0.1])
+        api.read_region(0, [-0.5, -0.5, 1.5, 1.5])
+        self.assertEqual(seen_pixels, [(40, 30, 160, 180), (0, 0, 200, 300)])
+
+        capped = LocalOcr._rotated_crop(Image.new("RGB", (200, 300)), (-5000, -5000, 5000, 5000), 25.0)
+        self.assertEqual(capped.size, (400, 600))
+
+
 if __name__ == "__main__":
     unittest.main()

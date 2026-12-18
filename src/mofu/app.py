@@ -342,15 +342,23 @@ class Api:
         return {"lines": self._keep(chapter, index, _lines(items))}
 
     def read_region(self, index: int, region: list[float]) -> dict:
-        """Read a hand-drawn area (x1, y1, x2, y2 as shares of the page) and return its lines."""
+        """Read a hand-drawn area (x1, y1, x2, y2[, angle_deg]) and return its lines."""
         chapter = self._chapter
         with self._lock:
             self._reading += 1
         try:
             width, height = load_rgb_image(chapter.files[index]).size
-            pixels = (int(region[0] * width), int(region[1] * height),
-                      int(region[2] * width), int(region[3] * height))
-            items = self._engine.read_region(chapter.files[index], pixels)
+            angle = float(region[4]) if len(region) >= 5 else 0.0
+            x1, y1 = int(region[0] * width), int(region[1] * height)
+            x2, y2 = int(region[2] * width), int(region[3] * height)
+            x1, x2 = min(x1, x2), max(x1, x2)
+            y1, y2 = min(y1, y2), max(y1, y2)
+            if abs(angle) < 0.5:
+                x1, x2 = max(0, min(width - 1, x1)), max(1, min(width, x2))
+                y1, y2 = max(0, min(height - 1, y1)), max(1, min(height, y2))
+                x2, y2 = max(x1 + 1, x2), max(y1 + 1, y2)
+            pixels = (x1, y1, x2, y2)
+            items = self._engine.read_region(chapter.files[index], pixels, angle=angle) if angle else self._engine.read_region(chapter.files[index], pixels)
         except Exception as exc:
             return {"error": self._say(exc)}
         finally:

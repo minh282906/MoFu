@@ -26,11 +26,11 @@ class DetectSettings:
     """How boxes are found. Every field can be changed while the app runs."""
 
     detector: str = "yolo+ogkalu"   # the second one finds names, handwritten asides and the like
-    conf: float = 0.35        # threshold of the (first) detector
+    conf: float = 0.25        # threshold of the (first) detector
     conf2: float = 0.45       # threshold of the second detector in "yolo+ogkalu"
     sfx_conf: float = 0.25    # sound effects score lower than text; on 18 pages this adds 2 real ones
-    iou: float = 0.7          # overlap above which one of two candidates is dropped
-    imgsz: int = 1536         # size the page is shrunk to; fixed by some models
+    iou: float = 0.65         # overlap above which one of two candidates is dropped
+    imgsz: int = 1280         # size the page is shrunk to; fixed by some models
     pad_cap: float = 0.35     # most a crop grows on each side, as a share of the box's short side
     tighten: bool = True      # shrink each box onto the lettering inside it
 
@@ -56,7 +56,7 @@ def recommended(detector: str) -> DetectSettings:
     detector = detector if detector in DETECTOR_LABELS else DetectSettings.detector
     if detector == "ogkalu":
         return DetectSettings(detector, conf=0.45, iou=0.6, imgsz=640)
-    return DetectSettings(detector, conf=0.35, imgsz=1536)
+    return DetectSettings(detector, conf=0.25, iou=0.65, imgsz=1280)
 
 
 def _nms(found: list[tuple], iou: float) -> list[tuple]:
@@ -94,7 +94,8 @@ class RtDetrDetector:
 
 
 STRIDE = 32                    # the detector wants both sides in steps of this
-DETECT_IOU = 0.7
+DETECT_IOU = 0.65
+HAYAI_SEG_CLASSES = 4          # output0 rows: 4 box + 4 classes (text, sfx, bubble, panel) [+ mask coeffs]
 
 
 def letterbox(pixels: np.ndarray, side: int) -> tuple[np.ndarray, float, tuple[int, int]]:
@@ -113,8 +114,10 @@ def letterbox(pixels: np.ndarray, side: int) -> tuple[np.ndarray, float, tuple[i
 def decode_detections(output: np.ndarray, scale: float, pad: tuple[int, int], size: tuple[int, int],
                       floor: float, iou: float = DETECT_IOU) -> list[tuple]:
     """[(x1, y1, x2, y2, confidence, class)] in image pixels from the raw output [1, 4 + classes, candidates].
+    Also slices off trailing segmentation mask coefficients when output has > 8 rows.
     Overlapping candidates are suppressed within each class."""
-    rows = output[0].T
+    head = output[0, :4 + HAYAI_SEG_CLASSES, :] if output.shape[1] > 4 + HAYAI_SEG_CLASSES else output[0]
+    rows = head.T
     scores = rows[:, 4:]
     best = scores.argmax(axis=1)
     boxes = []
@@ -133,6 +136,65 @@ def decode_detections(output: np.ndarray, scale: float, pad: tuple[int, int], si
                           min(float(size[0]), float(box[2])), min(float(size[1]), float(box[3])),
                           float(confidence[i]), cls))
     return boxes
+
+
+PPOCR_MEAN = np.array([0.485, 0.456, 0.406], np.float32)
+PPOCR_STD = np.array([0.229, 0.224, 0.225], np.float32)
+
+
+class PpOcrV5Detector:
+    """PaddlePaddle PP-OCRv5_server_det: rotated quad text detector for local crops and colorful SFX."""
+
+    def __init__(self, session: Any) -> None:
+        self.session = session
+
+    def detect_quads(self, image: Image.Image, max_side: int = 1280, thresh: float = 0.3,
+                     box_thresh: float = 0.55, unclip_ratio: float = 1.5) -> list[tuple[list[list[float]], float, float]]:
+        rgb = np.asarray(image.convert("RGB"))
+        h0, w0 = rgb.shape[:2]
+        if h0 < 8 or w0 < 8:
+            return []
+        scale = min(1.0, max_side / max(w0, h0))
+        rw = max(STRIDE, int(round(w0 * scale / STRIDE) * STRIDE))
+        rh = max(STRIDE, int(round(h0 * scale / STRIDE) * STRIDE))
+        sx, sy = w0 / rw, h0 / rh
+        resized = cv2.resize(rgb, (rw, rh), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+        inp = ((resized[:, :, ::-1] - PPOCR_MEAN) / PPOCR_STD).transpose(2, 0, 1)[None]
+        pred = self.session.run(None, {"x": inp})[0][0, 0]
+        bitmap = (pred > thresh).astype(np.uint8)
+        contours, _ = cv2.findContours(bitmap, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+        quads: list[tuple[list[list[float]], float, float]] = []
+        for cnt in contours:
+            if cnt.shape[0] < 3:
+                continue
+            (cx, cy), (rw_box, rh_box), angle = cv2.minAreaRect(cnt)
+            if min(rw_box, rh_box) < 3:
+                continue
+            x1 = max(0, int(np.floor(cnt[:, 0, 0].min())))
+            x2 = min(rw - 1, int(np.ceil(cnt[:, 0, 0].max())))
+            y1 = max(0, int(np.floor(cnt[:, 0, 1].min())))
+            y2 = min(rh - 1, int(np.ceil(cnt[:, 0, 1].max())))
+            mask = np.zeros((y2 - y1 + 1, x2 - x1 + 1), dtype=np.uint8)
+            shifted = cnt.copy()
+            shifted[:, 0, 0] -= x1
+            shifted[:, 0, 1] -= y1
+            cv2.fillPoly(mask, [shifted], 1)
+            score = float(cv2.mean(pred[y1:y2 + 1, x1:x2 + 1], mask)[0])
+            if score < box_thresh:
+                continue
+            c_area = cv2.contourArea(cnt)
+            c_peri = cv2.arcLength(cnt, True)
+            if c_peri <= 0:
+                continue
+            dist = c_area * unclip_ratio / c_peri
+            expanded = ((cx, cy), (rw_box + 2.0 * dist, rh_box + 2.0 * dist), angle)
+            if min(expanded[1]) * min(sx, sy) < 6:
+                continue
+            pts = cv2.boxPoints(expanded)
+            pts[:, 0] = np.clip(pts[:, 0] * sx, 0, w0)
+            pts[:, 1] = np.clip(pts[:, 1] * sy, 0, h0)
+            quads.append((pts.tolist(), round(score, 3), round(float(angle), 1)))
+        return quads
 
 
 ONNX_DETECTORS = {
@@ -308,3 +370,45 @@ def split_dot_columns(gray: Any, box: tuple) -> list[tuple]:
         return [box]
     return [(int(left + min(d[0] for d in c)), int(top + min(d[1] for d in c)),
              int(left + max(d[0] + d[2] for d in c)), int(top + max(d[1] + d[3] for d in c))) for c in columns]
+
+
+def is_blush_hatching(gray: np.ndarray, box: tuple) -> bool:
+    """Whether box holds parallel diagonal blush hatching strokes (/// or \\\\\\) that mimic ハ/ノ/ミ."""
+    x1, y1, x2, y2 = (max(0, int(round(v))) for v in box[:4])
+    patch = gray[y1:y2, x1:x2]
+    ph, pw = patch.shape[:2]
+    if ph < 6 or pw < 6:
+        return False
+    dark = is_dark_ground(gray, (x1, y1, x2, y2))
+    ink = (patch >= 128).astype(np.uint8) if dark else (patch < 140).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
+    total_ink = sum(int(stats[k, cv2.CC_STAT_AREA]) for k in range(1, count) if stats[k, cv2.CC_STAT_AREA] >= 6)
+    if total_ink < 16:
+        return False
+    slash_angles: list[float] = []
+    slash_area = 0
+    max_other = 0
+    for k in range(1, count):
+        bw = int(stats[k, cv2.CC_STAT_WIDTH])
+        bh = int(stats[k, cv2.CC_STAT_HEIGHT])
+        c_area = int(stats[k, cv2.CC_STAT_AREA])
+        if c_area < 6:
+            continue
+        pts = np.column_stack(np.where(labels == k))[:, ::-1].astype(np.float32)
+        (_, _), (rw, rh), angle = cv2.minAreaRect(pts)
+        long_s, short_s = max(rw, rh), max(1.0, min(rw, rh))
+        theta = angle if rw >= rh else angle + 90.0
+        while theta <= -90.0:
+            theta += 180.0
+        while theta > 90.0:
+            theta -= 180.0
+        aa_fill = c_area / max(1.0, float(bw * bh))
+        if long_s >= 8.0 and (long_s / short_s) >= 2.8 and 20.0 <= abs(theta) <= 75.0 and aa_fill < 0.60:
+            slash_angles.append(theta)
+            slash_area += c_area
+        else:
+            max_other = max(max_other, c_area)
+    if len(slash_angles) < 2 or max_other > 0.35 * total_ink or slash_area < 0.60 * total_ink:
+        return False
+    spread = max(slash_angles) - min(slash_angles)
+    return spread <= 14.0

@@ -6,11 +6,11 @@
 
 1. **Open a chapter:** open a folder, or drag a folder or images onto the window (single images can also be opened).
 2. **Read:** read the whole chapter (2 or more pages) or read/reread the current page. While a chapter is being read the page buttons are locked, but the thumbnail column still scrolls; results appear when it finishes or when you pause it.
-3. **Read one more area:** drag around the text that was missed (plain dragging can be turned on in Settings), then run *Read marked areas* (a *Stop* button appears when several are being read).
+3. **Read one more area:** drag around the text that was missed (plain dragging can be turned on in Settings), adjust the selection like an image box — click to select, drag inside to move, drag edge handles to resize, drag near an outside corner to rotate for tilted text (`Shift` snaps every 15°, and angles near 0°/±90°/180° snap cleanly), or <kbd>Ctrl</kbd> + click to select multiple boxes and delete them together — then run *Read marked areas* (a *Stop* button appears when several are being read).
 4. **Fix by hand:** click a box on the page or a line number to select a line and edit it in place (the line being edited shows its `《》`). You can select contiguous or separate rows to reorder or delete together, drag the number column to sort, and undo/redo per page within the session.
 5. **Furigana, translations & notes:** the **ふり** button shows or hides furigana. Under each line you can type a translation or a note (select a line to see the empty field; the notes button on the toolbar opens the field for every line). Notes are saved with their lines, survive rereading the page, and appear in `.mofu` and `.txt` files. MoFu does not translate.
 6. **Save:** saves `<folder name>.txt` directly into the chapter folder using your chosen text style in Settings (with or without furigana; if the images come from several folders, it asks where to save). Clicking the Save button on the toolbar opens a menu with **Save .txt**, **Save .txt as…**, and **Save project (.mofu)** — a file next to the images that keeps the text and your edits and updates itself from then on. The app also recognises pages it has read by their content, even if you rename or move them.
-7. **Updates:** when there is a new version the app says so once at start (*Later* means it will not mention that version again); the **Version** section on the start screen shows the version and checks again, with a dot while a newer one exists. An update package holds only the app (about 100 MB); the models stay.
+7. **Updates:** when there is a new version the app says so once at start (*Later* means it will not mention that version again); the **Version** section on the start screen shows the version and checks again, with a dot while a newer one exists. Regular code-only updates are about 100 MB (the models stay); releases that update bundled models (such as `0.2.0`) carry and replace those models automatically.
 
 Furigana format in files: `漢字《かんじ》`; when a reading covers several characters in a row, `｜` marks where the base text starts, for example `｜今世《こんせ》のわたし`.
 
@@ -23,6 +23,8 @@ Furigana format in files: `漢字《かんじ》`; when a reading covers several
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> (or drag & drop) | Open chapter folder / Open single images |
 | <kbd>F5</kbd> / <kbd>F6</kbd> | Read whole chapter (2+ pages) / Read or reread current page |
 | <kbd>Shift</kbd> + drag (or <kbd>M</kbd>) | Mark a missed text area on the page |
+| Drag box / edges / corner | Move, resize, or rotate a marked area (hold <kbd>Shift</kbd> while rotating for 15° steps) |
+| <kbd>Ctrl</kbd> + click boxes, then <kbd>Delete</kbd> | Select multiple marked areas and remove them together |
 | <kbd>Space</kbd> / <kbd>Esc</kbd> | Read marked areas / Clear marked areas (or clear row selection) |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Save `<folder name>.txt` using Settings style / **Save .txt as…** |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> | Open Settings |

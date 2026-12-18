@@ -3,14 +3,12 @@ MoFu - models and data it ships with
 
 MoFu's own source code: MIT, see licenses/MoFu-LICENSE.txt. https://github.com/minh282906/MoFu
 
-The models in the "models" folder are the work of others and keep their own licences. Because one of them is for
-non-commercial use only, MoFu with its models is for non-commercial use only.
+The models in the "models" folder are the work of others and keep their own licences.
 
-1. Manga text detector (models/detector/manga-text.onnx)
-   manga-text-detector-v0 by lordtrilink
-   https://huggingface.co/lordtrilink/manga-text-detector-v0
-   Licence: CC BY-NC-SA 4.0  https://creativecommons.org/licenses/by-nc-sa/4.0/
-   Changed: exported from the PyTorch weights to ONNX. The exported file is shared under the same licence.
+1. Manga text, SFX, and panel detector (models/detector/hayai-yolo26l-seg.onnx)
+   hayai-yolo26l-segmentation by JustANormalTinkerer
+   https://huggingface.co/JustANormalTinkerer/hayai-yolo26l-segmentation
+   Licence: AGPL-3.0  https://www.gnu.org/licenses/agpl-3.0.en.html (trained on Manga109-s; for non-commercial use)
 
 2. Text and bubble detector (models/ogkalu)
    comic-text-and-bubble-detector by ogkalu
@@ -37,3 +35,8 @@ non-commercial use only, MoFu with its models is for non-commercial use only.
    https://www.edrdg.org/wiki/index.php/KANJIDIC_Project
    Licence: CC BY-SA 4.0  https://creativecommons.org/licenses/by-sa/4.0/
    Changed: only the readings of each kanji are kept.
+
+7. Curved / multi-line text line detector (models/ppocrv5/det.onnx)
+   PP-OCRv5_server_det by PaddlePaddle
+   https://huggingface.co/PaddlePaddle/PP-OCRv5_server_det
+   Licence: Apache-2.0, see licenses/Apache-2.0.txt

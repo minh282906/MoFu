@@ -11,6 +11,7 @@ import difflib
 import json
 import re
 import unicodedata
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
@@ -334,6 +335,17 @@ def _second_looks(page: Image.Image, rect: tuple, flat: bool, first: str, read: 
 NUMBERED = {"ひとり", "ふたり", "はたち", "はつか", "ついたち", "ふつか"}   # readings that take the number in
 MARKED = re.compile(r"｜([^｜《》]+)《([^《》]*)》")
 LISTED = re.compile(r"^[ぁ-ヿー]+$")
+LISTED_KANJI = re.compile(r"^[ぁ-ヿー一-鿿㐀-䶿々]+$")
+
+
+def _listed_words(listed: list[str], text: str, line_nums: bool = False) -> list:
+    """Valid ruby tokens from OCR2 output: kana always, plus short kanji glosses not copied from text."""
+    out = []
+    for ln, line in enumerate(listed):
+        for w in line.split():
+            if LISTED.match(w) or (LISTED_KANJI.match(w) and len(w) <= 6 and w not in text and KANJI.search(w)):
+                out.append((w, ln) if line_nums else w)
+    return out
 
 
 def _marks_in(marked: str) -> list[tuple[tuple[int, int], str]]:
@@ -369,7 +381,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
     order and without overlap, are weighed at once, and the best one taken. A reading counts over characters
     when the dictionary can read them so, when small print stands there (places), which is all that can place an author's own
     reading, or when the first method (located: text with what it saw in each strip) saw something like it there. Characters may stay bare and a listed piece may be left out."""
-    pairs = [(w, ln) for ln, line in enumerate(listed) for w in line.split() if LISTED.match(w)]
+    pairs = _listed_words(listed, text, line_nums=True)
     words = [w for w, _ in pairs]
     line_of = [ln for _, ln in pairs]
     runs = [m.span() for m in KANJI.finditer(text)]
@@ -393,6 +405,17 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
         if atoms[a][2] < 0:
             seen = marked[-1 - atoms[a][2]][1]
             return like(sound, seen) * n if like(sound, seen) >= ALIKE else None
+        if KANJI.search(reading):
+            if j - i != 1 or reading in text:
+                return None
+            # Kanji-as-furigana (e.g. 事件現場) is only accepted when backed by measured small print or strip match
+            best = 0.8 * len(reading) + 1.5 if span in spots else None
+            for (x, y), seen in marked:
+                if x < span[1] and span[0] < y:
+                    alike = like(sound, seen)
+                    if alike >= ALIKE:
+                        best = max(best or 0, alike * len(reading))
+            return best
         if n > 4 * len(base) + 2:
             return None
         # Katakana over kanji is nearly always the author's own gloss (超能力《チカラ》): that the dictionary can
@@ -571,7 +594,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
         def get_closer() -> list[str]:
             nonlocal closer_cache
             if closer_cache is None:
-                closer_cache = [w for line in again() for w in line.split() if LISTED.match(w)]
+                closer_cache = _listed_words(again(), text)
             return closer_cache
 
         def _typo_for(base: str, piece: str) -> bool:
@@ -582,17 +605,29 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
 
         placed = _marks_in(out)
         shown = "".join(r for _, r in placed)
-        bare_runs = [(a, b) for a, b in runs if not any(s < b and a < e for (s, e), _ in placed)]
+        bare_runs: list[tuple[int, int]] = []
+        for a, b in runs:
+            cur = a
+            for s, e in sorted(sp for sp, _ in placed if sp[0] < b and a < sp[1]):
+                if s > cur:
+                    bare_runs.append((cur, s))
+                cur = max(cur, e)
+            if cur < b:
+                bare_runs.append((cur, b))
         unused = [idx for idx, w in enumerate(words) if w not in shown]
         if bare_runs and unused:
             subs = [text[p:q] for a, b in bare_runs for p in range(a, b) for q in range(p + 1, b + 1)]
-            if any(_typo_for(sub, words[idx]) for idx in unused for sub in subs):
-                closer = get_closer()
+            if any(
+                _typo_for(sub, words[idx])
+                or (not KATAKANA.match(words[idx]) and _can_read_near(sub, _bare(words[idx])))
+                for idx in unused for sub in subs
+            ):
+                closer = _closer_candidates(get_closer())
                 changed = False
                 for idx in unused:
                     w = words[idx]
                     better = next(
-                        (c for c in closer if c != w and (_bare(c) == _bare(w) or _adds_tsu(c, w))
+                        (c for c in closer if c != w and _near_typo(c, w)
                          and any(_can_read(sub, _loose(c)) for sub in subs)),
                         None,
                     )
@@ -646,7 +681,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                 continue
             span = bare_in_gap[0]
             base = text[span[0]:span[1]]
-            if len(sound) <= 4 * len(base) + 2 and not _typo_for(base, w):
+            if len(sound) <= 4 * len(base) + 2 and not _typo_for(base, w) and (not KANJI.search(w) or w not in text):
                 candidates.append((span, w))
         if candidates:
             closer_loose = {_loose(c) for c in get_closer()}
@@ -682,10 +717,15 @@ def _first_kana(kanji: str) -> frozenset[str]:
     return frozenset(r[0] for r in _dictionary().get(kanji, []) if r)
 
 
+KNOWN_COMPOUNDS = {"可愛": frozenset({"かわい"})}
+
+
 @lru_cache(maxsize=65536)
 def _can_read(word: str, reading: str) -> bool:
     """Whether the kanji of word, one after another, can sound like reading: voiced inside the word (人々), the
     end clipped before the next (学校)."""
+    if reading in KNOWN_COMPOUNDS.get(word, ()):
+        return True
     seen: set[tuple[int, int]] = set()
 
     def fits(i: int, j: int) -> bool:
@@ -699,6 +739,27 @@ def _can_read(word: str, reading: str) -> bool:
                    for shape in _shapes(kanji, i > 0, i < len(word) - 1))
 
     return fits(0, 0)
+
+
+@lru_cache(maxsize=65536)
+def _can_read_near(word: str, target: str) -> bool:
+    """Whether word can read within one kana typo of target (modulo voicing marks)."""
+    if len(target) < 2 or len(word) > 3:
+        return False
+    if any(_near_typo(r, target) for r in KNOWN_COMPOUNDS.get(word, ())):
+        return True
+    prefixes: set[str] = {""}
+    for i, ch in enumerate(word):
+        kanji = word[i - 1] if ch == "々" and i else ch
+        bare_shapes = sorted({_bare(s) for s in _shapes(kanji, i > 0, i < len(word) - 1)})
+        if not bare_shapes:
+            return False
+        rem = len(word) - 1 - i
+        max_len = len(target) + 1 - rem
+        prefixes = {p + s for p in prefixes for s in bare_shapes if len(p) + len(s) <= max_len}
+        if not prefixes:
+            return False
+    return any(len(target) - 1 <= len(r) <= len(target) + 1 and _near_typo(r, target) for r in prefixes)
 
 
 @lru_cache(maxsize=65536)
@@ -717,6 +778,27 @@ def _can_read_bare(word: str, target: str) -> bool:
                    for shape in _shapes(kanji, i > 0, i < len(word) - 1))
 
     return fits(0, 0)
+
+
+@lru_cache(maxsize=65536)
+def _can_read_near(word: str, target: str) -> bool:
+    """Whether word can read within one kana typo of target (modulo voicing marks)."""
+    if len(target) < 2 or len(word) > 3:
+        return False
+    if any(_near_typo(r, target) for r in KNOWN_COMPOUNDS.get(word, ())):
+        return True
+    prefixes: set[str] = {""}
+    for i, ch in enumerate(word):
+        kanji = word[i - 1] if ch == "々" and i else ch
+        bare_shapes = sorted({_bare(s) for s in _shapes(kanji, i > 0, i < len(word) - 1)})
+        if not bare_shapes:
+            return False
+        rem = len(word) - 1 - i
+        max_len = len(target) + 1 - rem
+        prefixes = {p + s for p in prefixes for s in bare_shapes if len(p) + len(s) <= max_len}
+        if not prefixes:
+            return False
+    return any(len(target) - 1 <= len(r) <= len(target) + 1 and _near_typo(r, target) for r in prefixes)
 
 
 def _unusual(text: str, span: tuple[int, int], reading: str) -> bool:
@@ -741,7 +823,7 @@ def _believable(text: str, found: list, located: Callable[[], str],
     doubted = [(span, reading) for span, _, reading in found
                if unknown(span, reading) and not any(a < span[1] and span[0] < b for a, b in seen)]
     odd = any(unknown(span, reading) and not KATAKANA.match(reading) for span, _, reading in found)
-    closer = [w for line in again() for w in line.split() if LISTED.match(w)] if (doubted or odd) and again else []
+    closer = _listed_words(again(), text) if (doubted or odd) and again else []
     repeated = _loose("".join(closer))
     used = {_loose(reading) for _, _, reading in found}
     if closer:
@@ -771,6 +853,22 @@ def _adds_tsu(better: str, reading: str) -> bool:
     return len(a) > len(b) and a.replace("つ", "") == b.replace("つ", "")
 
 
+def _near_typo(a: str, b: str) -> bool:
+    """Whether a and b agree modulo voicing marks, a dropped っ/つ, or a single-kana visual typo."""
+    ba, bb = _bare(a), _bare(b)
+    if ba == bb or _adds_tsu(a, b):
+        return True
+    if abs(len(ba) - len(bb)) > 1 or min(len(ba), len(bb)) < 2:
+        return False
+    ratio = difflib.SequenceMatcher(None, ba, bb, autojunk=False).ratio()
+    return ratio >= 0.5 and (any(x == y for x, y in zip(ba, bb)) or ratio > 0.5)
+
+
+def _closer_candidates(closer: list[str]) -> list[str]:
+    """Single tokens plus adjacent 2-token joins (e.g. ['にゅう', 'しゅ'] -> 'にゅうしゅ')."""
+    return list(closer) + [a + b for a, b in zip(closer, closer[1:])]
+
+
 def _with_tsu(text: str, found: list, unknown: Callable, strips: Callable[[], str]) -> list:
     """A reading still unknown that a っ somewhere would make known (おしゃ over 仰): the strips are read, and their
     reading of the same characters is taken if it has that っ. Nothing is written that no look saw."""
@@ -786,16 +884,23 @@ def _with_tsu(text: str, found: list, unknown: Callable, strips: Callable[[], st
 
 
 def _settled(text: str, found: list, closer: list[str], unknown: Callable) -> list:
-    """Readings the dictionary does not know, where the closer look reads the same but for the voicing marks in a
-    way it does: one piece over the same kanji, or a piece for each kanji of the whole word (はっぱいちゅう over
-    売中, read closer as はつ ばい ちゅう over 発売中). The dictionary-known one is taken."""
+    """Readings the dictionary does not know, where the closer look reads the same (modulo voicing/single-kana
+    typo when not confirmed by the closer look) in a way the dictionary knows."""
     out = list(found)
+    repeated = _loose("".join(closer))
+    cands = _closer_candidates(closer)
+    cand_counts = Counter(_loose(w) for w in cands)
     for span, k, reading in found:
         if not unknown(span, reading):
             continue
         word = next((m.span() for m in KANJI.finditer(text) if m.start() <= span[0] and span[1] <= m.end()), span)
-        same = next((w for w in closer if (_bare(w) == _bare(reading) or _adds_tsu(w, reading))
+        other_counts = Counter(_loose(r) for s, j, r in out if (s, j) != (span, k))
+        same = next((w for w in cands if (_bare(w) == _bare(reading) or _adds_tsu(w, reading))
                      and _can_read(text[span[0]:span[1]], _loose(w))), None)
+        if not same and _loose(reading) not in repeated and not KATAKANA.match(reading):
+            same = next((w for w in cands if _near_typo(w, reading)
+                         and cand_counts[_loose(w)] > other_counts[_loose(w)]
+                         and _can_read(text[span[0]:span[1]], _loose(w))), None)
         if same:
             out = [(s, j, same if (s, j) == (span, k) else r) for s, j, r in out]
             continue
@@ -1040,7 +1145,15 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
                 limit = max(limit, int((y1 + oy2) / 2))
         candidates = [printed(r) for r, _ in small] + [printed(c) for c in columns]
         reach = min((r[1] for r in candidates if r[1] >= limit - pad), default=y1)
-        new_y1 = max(limit, min(y1, reach - pad)) if reach < y1 else y1
+        if reach < y1:
+            new_y1 = max(limit, min(y1, reach - pad))
+        elif candidates and reach > y1 + 2 * pad:
+            strip = gray[y1:max(y1, reach - pad), x1:x2]
+            dark_box = (inside < 128).mean() > 0.55
+            ink_share = float((strip >= 180).mean() if dark_box else (strip < 140).mean()) if strip.size else 1.0
+            new_y1 = min(y2 - 8, reach - pad) if ink_share < 0.01 else y1
+        else:
+            new_y1 = y1
         new_x1, new_x2 = x1, x2
         for r, _ in small:
             pr = printed(r)

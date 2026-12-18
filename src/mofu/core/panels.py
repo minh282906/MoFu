@@ -215,17 +215,96 @@ def panels_in_reading_order(gray: Any) -> list[tuple[int, int, int, int]]:
 
 
 def panel_index(panels: list, rect: tuple) -> int:
-    """Reading-order index of the earliest panel holding >= 30% of rect, else nearest to its centre."""
+    """Reading-order index of the panel holding >= 30% of rect (preferring a nested inset panel), else nearest."""
     box_area = max(0.0, rect[2] - rect[0]) * max(0.0, rect[3] - rect[1])
     if box_area > 0:
+        hits = []
         for i, p in enumerate(panels):
             ow = max(0.0, min(p[2], rect[2]) - max(p[0], rect[0]))
             oh = max(0.0, min(p[3], rect[3]) - max(p[1], rect[1]))
             if ow * oh >= 0.30 * box_area:
-                return i
+                hits.append(i)
+        if len(hits) == 1:
+            return hits[0]
+        if len(hits) > 1:
+            areas = [max(1.0, (panels[i][2] - panels[i][0]) * (panels[i][3] - panels[i][1])) for i in hits]
+            if max(areas) > 1.8 * min(areas):
+                return hits[areas.index(min(areas))]
+            return hits[0]
     cx, cy = (rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0
 
     def distance(p: tuple) -> float:
         return max(p[0] - cx, 0.0, cx - p[2]) + max(p[1] - cy, 0.0, cy - p[3])
 
     return min(range(len(panels)), key=lambda i: distance(panels[i]))
+
+
+def dedup_detected_panels(raw_boxes: list[tuple], conf_floor: float = 0.45) -> list[tuple[int, int, int, int]]:
+    """Deduplicate class-3 (panel) boxes while preserving inset panels over large backdrop panels."""
+    cands = sorted(
+        [(int(round(c[0])), int(round(c[1])), int(round(c[2])), int(round(c[3])), c[4])
+         for c in raw_boxes if len(c) >= 6 and c[5] == 3 and c[4] >= conf_floor and c[2] - c[0] > 10 and c[3] - c[1] > 10],
+        key=lambda b: -b[4],
+    )
+    kept: list[tuple] = []
+    for b in cands:
+        ab = max(0, b[2] - b[0]) * max(0, b[3] - b[1])
+        dup = False
+        for k in kept:
+            ov = max(0, min(b[2], k[2]) - max(b[0], k[0])) * max(0, min(b[3], k[3]) - max(b[1], k[1]))
+            ak = max(0, k[2] - k[0]) * max(0, k[3] - k[1])
+            un = ab + ak - ov
+            if un > 0 and (ov / un >= 0.65 or (ab >= 0.70 * ak and ov >= 0.85 * ab)):
+                dup = True
+                break
+        if not dup:
+            kept.append(b)
+    return [b[:4] for b in kept]
+
+
+def sort_detected_panels(panels: list[tuple[int, int, int, int]], height: int, width: int) -> list[tuple[int, int, int, int]]:
+    """Sort detected panel boxes in manga order (top to bottom, right to left) via recursive XY clustering."""
+    del width
+    if len(panels) <= 1:
+        return list(panels)
+
+    def cluster_axis(items: list[tuple[int, int, int, int]], axis: int, tol_frac: float) -> list[list[tuple[int, int, int, int]]]:
+        lo_i, hi_i = axis, axis + 2
+        ordered = sorted(items, key=lambda b: (b[lo_i], b[hi_i]))
+        groups: list[list[tuple[int, int, int, int]]] = []
+        cur_group: list[tuple[int, int, int, int]] = []
+        cur_end = -10**9
+        for b in ordered:
+            span = b[hi_i] - b[lo_i]
+            tol = tol_frac * max(1, span)
+            if not cur_group or b[lo_i] < cur_end - tol:
+                cur_group.append(b)
+                cur_end = max(cur_end, b[hi_i])
+            else:
+                groups.append(cur_group)
+                cur_group = [b]
+                cur_end = b[hi_i]
+        if cur_group:
+            groups.append(cur_group)
+        return groups
+
+    def rec(items: list[tuple[int, int, int, int]], depth: int) -> list[tuple[int, int, int, int]]:
+        if len(items) <= 1:
+            return items
+        if depth < 8:
+            rows = cluster_axis(items, axis=1, tol_frac=0.12)
+            if len(rows) > 1:
+                out: list[tuple[int, int, int, int]] = []
+                for g in rows:
+                    out.extend(rec(g, depth + 1))
+                return out
+            cols = cluster_axis(items, axis=0, tol_frac=0.12)
+            if len(cols) > 1:
+                out = []
+                for g in reversed(cols):
+                    out.extend(rec(g, depth + 1))
+                return out
+        row_band = max(40, int(0.08 * height))
+        return sorted(items, key=lambda b: (((b[1] + b[3]) // 2) // row_band, -((b[0] + b[2]) // 2)))
+
+    return rec(list(panels), 0)

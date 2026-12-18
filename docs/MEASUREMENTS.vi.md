@@ -37,6 +37,7 @@ Nguyên nhân chậm chủ yếu là do **đọc furigana**: model đọc furiga
   **Cách chấm:** một subagent dùng model Claude Opus chép lại mọi furigana từ ảnh mà không được xem kết quả của app; chỗ lệch được một subagent Opus khác xét lại, cũng không biết bên nào là của app; chỗ còn không chắc thì người làm app tự phân xử. Chỉ tính chữ in phía trên hoặc bên cạnh chữ gốc là furigana. Chỗ cả người chấm lẫn app cùng bỏ qua thì không lộ ra, nên số thật có thể thấp hơn chút.
 
 - Chỉ đọc cách đọc **thực sự được in**. App không đoán cách đọc cho chữ không có furigana.
+- **Đo hồi quy bản `0.2.0` (160 trang chuẩn = `100 CHECK + 60 TEST`, `2018` cách đọc in sẵn):** số cách đọc khớp chuẩn tăng từ `1936/2018` (`v0.1.11`, `35` nhãn dư/lệch) lên **`1959/2018`** (`38` nhãn dư/lệch, tăng ròng **`+23`**: `CHECK 1333/1380`, `TEST 626/638`).
 
 ### Ví dụ
 
@@ -56,7 +57,7 @@ Lấy từ một đợt đo trước (12 bộ khác), cắt đúng theo khung ap
 - **Chữ tiêu đề cỡ rất lớn, chữ cách điệu, chữ vỡ kính** (bìa, tựa chương): hay bị bỏ sót, vỡ thành mảnh hoặc đọc sai; đôi khi còn gắn cách đọc không hề có trong truyện. Detector *có thấy* chữ lớn nhưng chấm độ tin cậy thấp nên bị loại.
 - **Chữ lớn bị hình vẽ hoặc khuôn mặt nhân vật chen cắt ngang giữa từ** (ví dụ hai chữ trắng tách xa nhau qua mặt người): cả hai bộ dò khung gần như bỏ qua và bộ đọc cũng khó đọc gộp thành một khung; cần khoanh tách riêng từng chữ hoặc gõ tay.
 - **SFX cỡ lớn** đôi khi bị tách từng chữ; một số SFX nhỏ bị nhầm với nét vẽ (tim, mắt, số trang).
-- **Chữ nghiêng quá khoảng 30 độ** hoặc xoay hẳn: bộ đọc đọc sai (xem [thử nghiệm xoay](#chữ-nghiêng-và-xoay)).
+- **Chữ nghiêng quá khoảng 30 độ** hoặc xoay hẳn: nhận diện tự động còn yếu (xem [thử nghiệm xoay](#chữ-nghiêng-và-xoay)), nhưng bạn có thể khoanh và xoay góc khung thủ công để đọc chữ nghiêng.
 - **Ảnh nhỏ** (ngang khoảng 700 px): furigana đọc kém rõ; có bản nét hơn thì nên dùng.
 - Chữ mờ dày trên màn hình/diễn đàn, nhiều bình luận chồng nhau: có thể gộp hoặc sai thứ tự.
 - Chỉ tiếng Nhật. Tiếng Anh/Việt không được tối ưu (đọc ra rác ở vài thử nghiệm).

@@ -6,11 +6,11 @@
 
 1. **Mở chương:** mở thư mục hoặc kéo thả thư mục/ảnh vào cửa sổ (cũng có thể mở ảnh lẻ).
 2. **Đọc:** đọc cả chương (từ 2 trang trở lên) hoặc đọc/đọc lại trang đang xem. Khi đang đọc cả chương, các nút chuyển trang bị khoá còn cột ảnh thu nhỏ vẫn cuộn tự do; kết quả hiện ra khi đọc xong hoặc khi bạn tạm dừng.
-3. **Đọc thêm một vùng:** khoanh quanh chữ bị sót (có thể bật chế độ kéo thường trong Cài đặt), rồi bấm đọc các khung đã chọn (có nút *Dừng* khi đọc nhiều khung).
+3. **Đọc thêm một vùng:** khoanh quanh chữ bị sót (có thể bật chế độ kéo thường trong Cài đặt), chỉnh lại khung ngay trên trang — bấm chọn khung, kéo bên trong để di chuyển, kéo 4 cạnh để đổi kích thước, rê ra sát góc ngoài để xoay đọc chữ nghiêng (giữ <kbd>Shift</kbd> khoá từng nấc 15°; tự hít quanh 0°/±90°/180°), hoặc giữ <kbd>Ctrl</kbd> + bấm chọn nhiều khung rồi xoá cùng lúc — sau đó bấm đọc các khung đã chọn (có nút *Dừng* khi đọc nhiều khung).
 4. **Chỉnh tay:** bấm khung trên trang hoặc bấm số thứ tự để chọn dòng rồi sửa tại chỗ (dòng đang sửa hiện cả `《》`). Có thể chọn nhiều dòng liên tiếp hoặc rời để đổi thứ tự hoặc xoá hàng loạt, kéo cột số để sắp xếp lại, và hoàn tác / làm lại riêng theo từng trang trong phiên.
 5. **Furigana, dịch & ghi chú:** nút **ふり** bật/tắt hiển thị furigana. Dưới mỗi câu có thể gõ bản dịch hoặc ghi chú (chọn câu là thấy ô trống; nút ghi chú trên thanh công cụ mở ô cho mọi câu). Ghi chú lưu cùng câu, đọc lại trang vẫn còn, có trong `.mofu` và `.txt`. MoFu không tự dịch.
 6. **Lưu:** ghi thẳng `<tên thư mục>.txt` vào thư mục chương theo kiểu chữ đã chọn trong Cài đặt (kèm furigana hay chữ thuần; mở ảnh lẻ từ nhiều thư mục thì hỏi nơi lưu). Bấm nút Lưu trên thanh công cụ xổ menu 3 mục (**Lưu .txt**, **Lưu .txt thành…**, **Lưu dự án (.mofu)**) — file `.mofu` nằm cạnh ảnh, giữ chữ đã đọc và đã sửa, tự cập nhật từ đó về sau. App cũng tự nhận lại trang đã đọc theo nội dung ảnh, dù bạn đổi tên hay chuyển thư mục.
-7. **Cập nhật:** có bản mới thì app báo một lần khi mở (bấm *Để sau* thì không báo lại bản đó); xem phiên bản và kiểm tra lại ở mục **Phiên bản** trên màn hình đầu, mục này có chấm khi còn bản mới. Gói cập nhật chỉ chứa phần app (khoảng 100 MB), model giữ nguyên.
+7. **Cập nhật:** có bản mới thì app báo một lần khi mở (bấm *Để sau* thì không báo lại bản đó); xem phiên bản và kiểm tra lại ở mục **Phiên bản** trên màn hình đầu, mục này có chấm khi còn bản mới. Các bản cập nhật chỉ sửa code thường khoảng 100 MB (giữ nguyên model cũ); các bản nâng cấp model (như `0.2.0`) sẽ tự mang và thay thế phần model mới.
 
 Định dạng furigana trong file: `漢字《かんじ》`; khi cách đọc ứng với nhiều chữ liền nhau dùng `｜` đánh dấu đầu chữ gốc, ví dụ `｜今世《こんせ》のわたし`.
 
@@ -23,6 +23,8 @@
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> (hoặc kéo thả) | Mở thư mục chương / Mở ảnh lẻ |
 | <kbd>F5</kbd> / <kbd>F6</kbd> | Đọc cả chương (≥ 2 trang) / Đọc hoặc đọc lại trang đang xem |
 | <kbd>Shift</kbd> + kéo chuột (hoặc <kbd>M</kbd>) | Khoanh vùng đọc chữ bị sót |
+| Kéo khung / 4 cạnh / góc ngoài | Di chuyển, kéo cỡ, hoặc xoay góc khung khoanh tay (giữ <kbd>Shift</kbd> xoay từng nấc 15°) |
+| <kbd>Ctrl</kbd> + bấm nhiều khung rồi <kbd>Delete</kbd> | Chọn nhiều khung khoanh tay và xoá cùng lúc |
 | <kbd>Space</kbd> / <kbd>Esc</kbd> | Đọc các khung đã khoanh / Xoá khung đang khoanh (hoặc bỏ chọn dòng) |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Lưu thẳng `<tên thư mục>.txt` theo kiểu chữ trong Cài đặt / **Lưu .txt thành…** |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> | Mở Cài đặt |

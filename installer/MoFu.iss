@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.11"
+  #define MyAppVersion "0.2.0"
 #endif
 
 [Setup]
@@ -41,10 +41,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\_internal"
+Type: files; Name: "{app}\models\detector\manga-text.onnx"
 
 [Files]
 #ifdef UpdateOnly
-Source: "..\dist\MoFu\*"; DestDir: "{app}"; Excludes: "\models"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\MoFu\*"; DestDir: "{app}"; Excludes: "\models\hayai-onnx,\models\ogkalu,\models\paddleocr-vl-manga,\models\llama"; Flags: ignoreversion recursesubdirs createallsubdirs
 #else
 Source: "..\dist\MoFu\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 #endif
