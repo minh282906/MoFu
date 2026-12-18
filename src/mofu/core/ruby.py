@@ -1154,10 +1154,33 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
             new_y1 = min(y2 - 8, reach - pad) if ink_share < 0.01 else y1
         else:
             new_y1 = y1
+        left_lim, right_lim = 0, width
+        for other in neighbours:
+            ox1, oy1, ox2, oy2 = other[:4]
+            if min(y2, oy2) > max(new_y1, oy1):
+                if ox2 <= x1 + 2:
+                    left_lim = max(left_lim, int((ox2 + x1) / 2))
+                if ox1 >= x2 - 2:
+                    right_lim = min(right_lim, int((x2 + ox1) / 2))
         new_x1, new_x2 = x1, x2
+        main_rows = gray[max(0, y1 + max(2, (y2 - y1) // 6)):min(height, y2), :]
+        if main_rows.size:
+            dark_box = (inside < 128).mean() > 0.55
+            ink_line = (main_rows >= 180) if dark_box else (main_rows < level)
+            cols_ink = ink_line.any(axis=0)
+            if x1 > left_lim and x1 < width and cols_ink[min(width - 1, x1)] and cols_ink[x1 - 1]:
+                cx = x1 - 1
+                while cx > max(left_lim, x1 - 6) and cols_ink[cx - 1]:
+                    cx -= 1
+                new_x1 = max(left_lim, max(x1 - 6, cx - pad))
+            if 0 < x2 < right_lim and cols_ink[x2 - 1] and cols_ink[x2]:
+                cx = x2
+                while cx + 1 < min(right_lim, x2 + 6) and cols_ink[cx + 1]:
+                    cx += 1
+                new_x2 = min(right_lim, min(x2 + 6, cx + 1 + pad))
         for r, _ in small:
             pr = printed(r)
             if pr[1] >= limit - pad and pr[3] <= y2 + pad:
-                new_x1 = max(0, min(new_x1, pr[0] - pad))
-                new_x2 = min(width, max(new_x2, pr[2] + pad))
+                new_x1 = max(left_lim, min(new_x1, pr[0] - pad))
+                new_x2 = min(right_lim, max(new_x2, pr[2] + pad))
         return (new_x1, new_y1, new_x2, y2, *box[4:])

@@ -957,6 +957,22 @@ class TestV020Upgrades(unittest.TestCase):
         capped = LocalOcr._rotated_crop(Image.new("RGB", (200, 300)), (-5000, -5000, 5000, 5000), 25.0)
         self.assertEqual(capped.size, (400, 600))
 
+    def test_box_with_furigana_horizontal_expands_clipped_side_edges_within_cap(self) -> None:
+        from mofu.core import ruby
+
+        gray = np.full((120, 300), 255, dtype=np.uint8)
+        gray[60:86, 62:214] = 0                                      # horizontal main text ink at x=62..214
+        gray[46:55, 76:130] = 0                                      # furigana above main text
+        # Box slightly clips left edge of ink (x1=65 > 62) and right edge (x2=211 < 214)
+        grown = ruby.box_with_furigana(gray, (65, 58, 211, 88), "｜冒険者《ぼうけんしゃ》")
+        self.assertLessEqual(grown[0], 62)
+        self.assertGreaterEqual(grown[0], 65 - 6)
+        self.assertGreaterEqual(grown[2], 214)
+        self.assertLessEqual(grown[2], 211 + 6)
+        # Never crosses halfway into a close left neighbour (ox2=63 -> midpoint 64)
+        bounded = ruby.box_with_furigana(gray, (65, 58, 211, 88), "｜冒険者《ぼうけんしゃ》", neighbours=[(20, 58, 63, 88)])
+        self.assertGreaterEqual(bounded[0], 64)
+
 
 if __name__ == "__main__":
     unittest.main()
