@@ -2,8 +2,10 @@
 'use strict';
 press('#gohome', () => {closeSaveMenu(); goHome()});
 press('#webmode', () => api.open_in_browser());
-press('#picks .read', readPicks);
+press('#picks .read', () => editingBox ? commitBoxEdit() : readPicks());
+press('#picks .keep', keepPicks);
 press('#picks .drop', dropPicks);
+press('#boxedit .editbox', () => {if (editor.current >= 0) startBoxEdit(editor.current)});
 press('#openFolder', opener('open_folder'));
 press('#drop', () => {if (inBrowser()) opener('open_folder')()});
 press('#openImages', opener('open_images'));
@@ -87,10 +89,11 @@ async function start(){
   document.documentElement.dataset.theme = s.theme === 'light' ? 'light' : 'dark';
   body.style.setProperty('--navw', s.navw + 'px'); body.style.setProperty('--right', s.right + 'px');
   body.classList.toggle('nonav', s.nonav);
-  keymap = s.keys || {}; prefs = {furigana_read: s.furigana_read, sound: s.sound, one_click_edit: s.one_click_edit, app_one_click_edit: s.app_one_click_edit, update_check: s.update_check, update_skipped: s.update_skipped, shift_mark: s.shift_mark === 'hover' ? 'hover' : 'drag', sfx_read: s.sfx_read, sfx_export: s.sfx_export, note_export: s.note_export, notes_all: s.notes_all, sfx_open: s.sfx_open, dev: !!boot.dev, seeAll: false};
+  keymap = s.keys || {}; prefs = {furigana_read: s.furigana_read, sound: s.sound, one_click_edit: s.one_click_edit, app_one_click_edit: s.app_one_click_edit, update_check: s.update_check, update_skipped: s.update_skipped, shift_mark: s.shift_mark === 'hover' ? 'hover' : 'drag', sfx_read: s.sfx_read, sfx_export: s.sfx_export, note_export: s.note_export, notes_all: s.notes_all, sfx_open: s.sfx_open, dev_env: !!boot.dev_env, dev_mode: !!s.dev_mode, dev: !!(boot.dev || s.dev_mode), seeAll: false};
   setTextSize(s.textsize);
   showNotes(!!s.notes_all);
   $('[data-tip="seeBoxes"]').hidden = !prefs.dev;
+  $('[data-tip="askAI"]').hidden = !prefs.dev_env;
   words();
   if (model.state !== 'ready') api.load_models();
   api.app_info().then(info => {appVersion = info.version; paintVersion(); if (prefs.update_check) lookForUpdate(false)});

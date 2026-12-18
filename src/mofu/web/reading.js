@@ -41,7 +41,7 @@ const samePlace = (a, b) => {
 };
 let readingPicks = false;
 async function readPicks(){
-  if (!picks.length || readingPicks || quiet()) return;
+  if (!picks.length || readingPicks || editingBox || quiet()) return;
   const page = index, key = chapter, areas = picks.slice(), added = [];
   let found = 0, stopped = false;
   readingPicks = true; marking(false);

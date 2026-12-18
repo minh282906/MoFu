@@ -78,7 +78,7 @@ $('#howto').addEventListener('click', e => {
 async function openSettings(first){
   const found = await api.detect_settings();
   draft = {lang, theme: document.documentElement.dataset.theme, furigana_export: furiExport, furigana_read: prefs.furigana_read,
-           sound: prefs.sound, one_click_edit: prefs[oneClickKey()], shift_mark: prefs.shift_mark, sfx_read: prefs.sfx_read, sfx_export: prefs.sfx_export, note_export: prefs.note_export, keys: {...keymap}, detect: found, seeAll: !!prefs.seeAll, textsize: prefs.textsize, touched: false};
+           sound: prefs.sound, one_click_edit: prefs[oneClickKey()], shift_mark: prefs.shift_mark, sfx_read: prefs.sfx_read, sfx_export: prefs.sfx_export, note_export: prefs.note_export, dev_mode: !!prefs.dev_mode, keys: {...keymap}, detect: found, seeAll: !!prefs.seeAll, textsize: prefs.textsize, touched: false};
   category = first || 'general'; paintSettings(); $('#settings').showModal();
   $('#settings .cats [aria-selected=true]').focus();     // not the first button, which would look picked too
 }
@@ -88,7 +88,7 @@ const check = (name, value) => `<input type="checkbox" data-set="${name}" ${valu
 const number = (name, value) => `<input type="number" step="any" data-det="${name}" value="${value}">`;
 function paintSettings(){
   const w = t(), d = draft.detect;
-  $('#settings .cats').innerHTML = `<h3>${w.settings}</h3>` + ['general', 'detect', 'shortcuts'].filter(c => c !== 'detect' || prefs.dev)
+  $('#settings .cats').innerHTML = `<h3>${w.settings}</h3>` + ['general', 'detect', 'shortcuts'].filter(c => c !== 'detect' || prefs.dev_env || draft.dev_mode)
     .map(c => `<button data-cat="${c}" aria-selected="${c === category}">${w[c]}</button>`).join('');
   $('#settings [data-act=cancel]').textContent = w.cancel; $('#settings [data-act=ok]').textContent = w.apply;
   const pane = $('#settings .pane');
@@ -106,7 +106,8 @@ function paintSettings(){
     option(w.sfxRead, check('sfx_read', draft.sfx_read), w.sfxNote) +
     option(w.sfxExport, check('sfx_export', draft.sfx_export)) +
     option(w.noteExport, check('note_export', draft.note_export)) +
-    option(w.sound, check('sound', draft.sound), w.soundNote);
+    option(w.sound, check('sound', draft.sound), w.soundNote) +
+    option(w.devMode, check('dev_mode', draft.dev_mode), w.devNote);
   else if (category === 'detect') pane.innerHTML =
     option(w.detector, `<select data-det="detector">${[['yolo+ogkalu', 'YOLO + ogkalu'], ['yolo', 'YOLO'], ['ogkalu', 'ogkalu']].map(([v, l]) => `<option value="${v}" ${d.detector === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`) +
     option(w.conf, number('conf', d.conf)) + option(w.conf2, number('conf2', d.conf2)) + option(w.sfx_conf, number('sfx_conf', d.sfx_conf)) + option(w.iou, number('iou', d.iou)) +
@@ -123,7 +124,8 @@ function paintKeys(){
   const w = t(), wanted = ($('#keysearch')?.value || '').toLowerCase();
   let group = '', html = '';
   for (const [g, name] of ACTIONS){
-    if ((name === 'seeBoxes' || name === 'askAI') && !prefs.dev) continue;
+    if (name === 'seeBoxes' && !(prefs.dev_env || draft.dev_mode)) continue;
+    if (name === 'askAI' && !prefs.dev_env) continue;
     const key = keyOf(name, draft.keys);
     if (wanted && !(w[name] + ' ' + pretty(key)).toLowerCase().includes(wanted)) continue;
     if (g !== group){group = g; html += `<h4>${w[g]}</h4>`}
@@ -146,6 +148,7 @@ $('#settings').addEventListener('change', async e => {
   if (el.dataset.set){
     const name = el.dataset.set, value = el.type === 'checkbox' ? el.checked : el.value;
     draft[name] = (name === 'furigana_export' || name === 'one_click_edit') ? value === 'true' : value;
+    if (name === 'dev_mode') paintSettings();
   } else if (el.dataset.det){
     draft.touched = true;
     if (el.dataset.det === 'detector'){draft.detect = await api.detect_settings(el.value); paintSettings()}
@@ -174,12 +177,20 @@ function applySettings(){
   setTextSize(draft.textsize); api.set_setting('textsize', prefs.textsize);
   for (const name of ['sfx_read', 'sfx_export', 'note_export']){prefs[name] = draft[name]; api.set_setting(name, draft[name])}
   furiExport = draft.furigana_export; api.set_setting('furigana_export', furiExport);
+  prefs.dev_mode = !!draft.dev_mode; api.set_setting('dev_mode', prefs.dev_mode);
+  prefs.dev = !!(prefs.dev_env || prefs.dev_mode);
+  $('[data-tip="seeBoxes"]').hidden = !prefs.dev;
+  $('[data-tip="askAI"]').hidden = !prefs.dev_env;
+  if (!prefs.dev){
+    draft.seeAll = false;
+    if (editingBox) cancelBoxEdit();
+  }
   const d = draft.detect;
   if (draft.touched && d.conf >= 0 && d.conf < 1 && d.iou > 0 && d.iou <= 1 && d.imgsz >= 320 && d.imgsz <= 2560 && d.imgsz % 32 === 0)
     api.set_setting('detect', d);
   prefs.seeAll = draft.seeAll; seen = null;
   $('[data-tip="seeBoxes"]').setAttribute('aria-pressed', !!prefs.seeAll);
-  if (chapter){paintBoxes(); if (prefs.seeAll) lookAtAll()}
+  if (chapter){paintBoxes(); paintPicks(); if (prefs.seeAll) lookAtAll()}
   fade(() => {setTheme(draft.theme); setLang(draft.lang)});
 }
 

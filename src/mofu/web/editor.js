@@ -79,6 +79,7 @@ const EDITOR = (() => {
         s: l.s, box: l.box, sfx: !!l.sfx,
         ...(l.quad ? {quad: l.quad} : {}),
         ...(l.manual ? {manual: true} : {}),
+        ...(l.hand ? {hand: true} : {}),
         ...(l.conf != null ? {conf: l.conf} : {}),
         ...(l.note ? {note: l.note} : {}),
       })),

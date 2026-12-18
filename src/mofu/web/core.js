@@ -170,7 +170,7 @@ async function showPage(i, byBatch){
   await flush();
   const turn = ++showing, data = await api.page(i);
   if (turn !== showing) return;                       // a later page was asked for meanwhile
-  index = i; size = data.size; editor.loadPage(data.lines, pageIds[i]); seen = null; picks = []; selectedPicks.clear(); cancelShiftDraw();
+  index = i; size = data.size; editor.loadPage(data.lines, pageIds[i]); seen = null; editingBox = null; picks = []; selectedPicks.clear(); cancelShiftDraw();
   $('#page').src = data.image;
   $('#pager').textContent = `${i+1} / ${chapter.labels.length}`;
   $$('#pages figure').forEach(f => f.toggleAttribute('aria-current', +f.dataset.i === i));

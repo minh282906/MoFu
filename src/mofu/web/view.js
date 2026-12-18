@@ -31,12 +31,32 @@ view.addEventListener('wheel', e => {
 const marking = on => {body.classList.toggle('marking', on); $('[data-tip="region"]').setAttribute('aria-pressed', on)};
 // areas marked on this page and not read yet, as {x1, y1, x2, y2, angle} shares of the page
 let picks = [];
+let editingBox = null;
 const selectedPicks = new Set();
-const placedRect = (el, a) => Object.assign(el.style, {
-  left: a.x1 * 100 + '%', top: a.y1 * 100 + '%',
-  width: (a.x2 - a.x1) * 100 + '%', height: (a.y2 - a.y1) * 100 + '%',
-  transform: a.angle ? `rotate(${a.angle}deg)` : '',
-});
+function edgeCursor(nx, ny){
+  let a = Math.atan2(ny, nx) * 180 / Math.PI;
+  a = ((a % 180) + 180) % 180;
+  if (a < 22.5 || a >= 157.5) return 'ew-resize';
+  if (a < 67.5) return 'nwse-resize';
+  if (a < 112.5) return 'ns-resize';
+  return 'nesw-resize';
+}
+function syncRectEdgeCursors(el, angle){
+  const rad = (angle || 0) * Math.PI / 180, c = Math.cos(rad), s = Math.sin(rad);
+  const ns = edgeCursor(s, -c), ew = edgeCursor(c, s);
+  for (const h of el.querySelectorAll('.pick-h')){
+    const side = h.dataset.handle;
+    h.style.cursor = (side === 'n' || side === 's') ? ns : ew;
+  }
+}
+const placedRect = (el, a) => {
+  Object.assign(el.style, {
+    left: a.x1 * 100 + '%', top: a.y1 * 100 + '%',
+    width: (a.x2 - a.x1) * 100 + '%', height: (a.y2 - a.y1) * 100 + '%',
+    transform: a.angle ? `rotate(${a.angle}deg)` : '',
+  });
+  syncRectEdgeCursors(el, a.angle || 0);
+};
 const placedBox = (el, a) => Object.assign(el.style, {
   left: a[0] * 100 + '%', top: a[1] * 100 + '%',
   width: (a[2] - a[0]) * 100 + '%', height: (a[3] - a[1]) * 100 + '%',
@@ -88,12 +108,15 @@ function placedQuad(el, pts, W, H){
       r.style.top = `calc(${pts[i][1] * 100}% + ${(dy / len * 18).toFixed(1)}px)`;
     }
   }
-  const edges = {n: [0, 1], e: [1, 2], s: [2, 3], w: [3, 0]};
-  for (const [name, [i, j]] of Object.entries(edges)){
+  const edges = {n: [0, 1, 2, 3], e: [1, 2, 3, 0], s: [2, 3, 0, 1], w: [3, 0, 1, 2]};
+  for (const [name, [i, j, oi, oj]] of Object.entries(edges)){
     const h = el.querySelector(`[data-handle="${name}"]`);
     if (h){
-      h.style.left = (pts[i][0] + pts[j][0]) * 50 + '%';
-      h.style.top = (pts[i][1] + pts[j][1]) * 50 + '%';
+      const mx = (pts[i][0] + pts[j][0]) / 2, my = (pts[i][1] + pts[j][1]) / 2;
+      const ox = (pts[oi][0] + pts[oj][0]) / 2, oy = (pts[oi][1] + pts[oj][1]) / 2;
+      h.style.left = mx * 100 + '%';
+      h.style.top = my * 100 + '%';
+      h.style.cursor = edgeCursor((mx - ox) * W, (my - oy) * H);
     }
   }
   const badge = el.querySelector('.pick-angle');
@@ -101,6 +124,65 @@ function placedQuad(el, pts, W, H){
     badge.style.left = cx * 100 + '%';
     badge.style.top = Math.min(...pts.map(q => q[1])) * 100 + '%';
   }
+}
+function pickToGeometry(p, W, H){
+  if ((p.pts && p.pts.length === 4) || Math.abs(p.angle || 0) >= 0.5){
+    const pts = (p.pts && p.pts.length === 4) ? p.pts : rectToPts(p, W, H);
+    const quad = pts.map(([x, y]) => [Math.round(x * 1000), Math.round(y * 1000)]);
+    const xs = quad.map(q => q[0]), ys = quad.map(q => q[1]);
+    return {box: [Math.min(...ys), Math.min(...xs), Math.max(...ys), Math.max(...xs)], quad};
+  }
+  return {box: [Math.round(p.y1 * 1000), Math.round(p.x1 * 1000), Math.round(p.y2 * 1000), Math.round(p.x2 * 1000)], quad: null};
+}
+function lineToPick(line){
+  if (line.quad && line.quad.length === 4){
+    const pts = line.quad.map(([x, y]) => [x / 1000, y / 1000]);
+    return {...quadBounds(pts), angle: 0, pts};
+  }
+  const [y1, x1, y2, x2] = line.box;
+  return {x1: x1 / 1000, y1: y1 / 1000, x2: x2 / 1000, y2: y2 / 1000, angle: 0};
+}
+function syncBoxEditPill(){
+  const bar = $('#boxedit');
+  if (!bar) return;
+  const line = editor.current >= 0 ? editor.lines[editor.current] : null;
+  const show = !!(prefs.dev && chapter && !editingBox && !picks.length && !quiet() && !singleRun && editor.selected().length === 1 && line?.box);
+  bar.hidden = !show;
+  if (show) bar.querySelector('.editbox').textContent = t().editBox;
+}
+function keepPicks(){
+  if (!picks.length || editingBox || quiet()) return;
+  const frame = sheet.getBoundingClientRect(), W = frame.width || 1, H = frame.height || 1;
+  const items = picks.map(p => {
+    const {box, quad} = pickToGeometry(p, W, H);
+    return {s: '', box, ...(quad ? {quad} : {}), sfx: false, manual: true, hand: true};
+  });
+  picks = []; selectedPicks.clear(); marking(false);
+  editor.appendReadLines(items); changed(); paint();
+  if (editor.current >= 0) edit(editor.current);
+}
+function startBoxEdit(i){
+  const line = editor.lines[i];
+  if (!prefs.dev || !chapter || quiet() || !line?.box) return;
+  cancelShiftDraw(); marking(false);
+  editingBox = {idx: i};
+  picks = [lineToPick(line)];
+  selectedPicks.clear(); selectedPicks.add(0);
+  paintBoxes();
+}
+function commitBoxEdit(){
+  if (!editingBox || !picks[0]) return;
+  const frame = sheet.getBoundingClientRect(), W = frame.width || 1, H = frame.height || 1;
+  const {box, quad} = pickToGeometry(picks[0], W, H);
+  const idx = editingBox.idx;
+  editingBox = null; picks = []; selectedPicks.clear();
+  editor.replaceLine(idx, {box, quad: quad || undefined, hand: true});
+  changed(); paint();
+}
+function cancelBoxEdit(){
+  if (!editingBox) return;
+  editingBox = null; picks = []; selectedPicks.clear();
+  paintBoxes();
 }
 function paintPicks(){
   $$('.pick').forEach(p => p.remove());
@@ -128,19 +210,30 @@ function paintPicks(){
       placedRect(el, p);
       el.innerHTML = `<button data-pick="${k}" aria-label="×">×</button>` + handles;
       sheet.append(el);
+      syncRectEdgeCursors(el, p.angle || 0);
     }
   });
   $('#picks').hidden = !picks.length || !!singleRun;
-  $('#picks .read').innerHTML = `${esc(t().readPicks(picks.length))} <kbd>Space</kbd>`;
-  $('#picks .drop').innerHTML = `${esc(t().dropPicks)} <kbd>Esc</kbd>`;
+  if (editingBox){
+    $('#picks .read').innerHTML = `${esc(t().saveBox)} <kbd>Enter</kbd>`;
+    $('#picks .keep').hidden = true;
+    $('#picks .drop').innerHTML = `${esc(t().cancel)} <kbd>Esc</kbd>`;
+  } else {
+    $('#picks .read').innerHTML = `${esc(t().readPicks(picks.length))} <kbd>Space</kbd>`;
+    const keepBtn = $('#picks .keep');
+    keepBtn.hidden = !prefs.dev;
+    keepBtn.textContent = t().keepPicks;
+    $('#picks .drop').innerHTML = `${esc(t().dropPicks)} <kbd>Esc</kbd>`;
+  }
+  syncBoxEditPill();
 }
 function deleteSelectedPicks(){
-  if (!selectedPicks.size) return;
+  if (!selectedPicks.size || editingBox) return;
   picks = picks.filter((_, k) => !selectedPicks.has(k));
   selectedPicks.clear();
   paintPicks();
 }
-const dropPicks = () => {cancelShiftDraw(); picks = []; selectedPicks.clear(); marking(false); paintPicks()};
+const dropPicks = () => {if (editingBox) return cancelBoxEdit(); cancelShiftDraw(); picks = []; selectedPicks.clear(); marking(false); paintPicks()};
 let panned = false, lastPointer = null, shiftDraw = null;
 const shareOf = pt => {
   const frame = sheet.getBoundingClientRect();
@@ -158,7 +251,7 @@ function cancelShiftDraw(){
   shiftDraw = null;
 }
 function startShiftDraw(){
-  if (shiftDraw || prefs.shift_mark !== 'hover' || !chapter || quiet() || !onSheet(lastPointer)) return;
+  if (shiftDraw || editingBox || prefs.shift_mark !== 'hover' || !chapter || quiet() || !onSheet(lastPointer)) return;
   if ($('dialog[open]')) return;
   const from = shareOf(lastPointer), mark = document.createElement('div');
   mark.id = 'marquee';
@@ -298,19 +391,20 @@ view.addEventListener('pointerdown', e => {
   const cross = e.target.closest('[data-pick]');
   if (cross){
     cancelShiftDraw(); e.preventDefault(); panned = true;
+    if (editingBox) return cancelBoxEdit();
     const drop = +cross.dataset.pick;
     picks.splice(drop, 1);
     const nextSel = [...selectedPicks].filter(k => k !== drop).map(k => k > drop ? k - 1 : k);
     selectedPicks.clear(); nextSel.forEach(k => selectedPicks.add(k));
     return paintPicks();
   }
-  if (e.button === 0 && (body.classList.contains('marking') || e.shiftKey) && !quiet()){cancelShiftDraw(); return markArea(e)}
+  if (!editingBox && e.button === 0 && (body.classList.contains('marking') || e.shiftKey) && !quiet()){cancelShiftDraw(); return markArea(e)}
   const pickEl = e.target.closest('.pick[data-pick-idx]');
   if (e.button === 0 && pickEl && !quiet()){
     cancelShiftDraw();
     const idx = +pickEl.dataset.pickIdx, h = e.target.closest('[data-handle]')?.dataset.handle;
     if (h) return editPick(e, idx, h, pickEl);
-    if (e.ctrlKey || e.metaKey){
+    if (!editingBox && (e.ctrlKey || e.metaKey)){
       e.preventDefault(); panned = true;
       selectedPicks.has(idx) ? selectedPicks.delete(idx) : selectedPicks.add(idx);
       return paintPicks();
@@ -322,7 +416,7 @@ view.addEventListener('pointerdown', e => {
     }
     return editPick(e, idx, 'move', pickEl);
   }
-  if (selectedPicks.size){selectedPicks.clear(); paintPicks()}
+  if (!editingBox && selectedPicks.size){selectedPicks.clear(); paintPicks()}
   e.preventDefault(); document.activeElement?.blur();
   const from = [e.clientX, e.clientY, view.scrollLeft, view.scrollTop];
   const move = ev => {

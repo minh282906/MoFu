@@ -29,7 +29,8 @@ PAGE_HEIGHT = 2200      # enough to zoom in on; boxes are relative, so the size 
 THUMB_HEIGHT = 340
 
 
-def _line(text: str, box, sfx, manual: bool = False, conf: float | None = None, note: str = "", quad=None) -> dict:
+def _line(text: str, box, sfx, manual: bool = False, conf: float | None = None,
+          note: str = "", quad=None, hand: bool = False) -> dict:
     """A line as it is kept; only sound effects, hand-marked boxes and noted lines carry extra fields."""
     item: dict = {"s": text, "box": box}
     if quad and len(quad) == 4:
@@ -40,6 +41,8 @@ def _line(text: str, box, sfx, manual: bool = False, conf: float | None = None, 
         item["sfx"] = True
     if manual:
         item["manual"] = True
+    if hand:
+        item["hand"] = True
     if conf is not None:
         item["conf"] = round(float(conf), 2)
     return item
@@ -57,7 +60,8 @@ def start_again(*arguments: str) -> None:
 
 def _lines(items: list[dict]) -> list[dict]:
     return [
-        _line(i["text"], i["box_2d"], i.get("sfx"), bool(i.get("manual")), i.get("conf"), quad=i.get("quad"))
+        _line(i["text"], i["box_2d"], i.get("sfx"), bool(i.get("manual")),
+              i.get("conf"), quad=i.get("quad"), hand=bool(i.get("hand")))
         for i in items
     ]
 
@@ -100,8 +104,10 @@ class Api:
     # ---------------------------------------------------------------- start, settings, models
     def boot(self) -> dict:
         # detection tuning is for whoever works on the app, not for its users
-        return {"settings": self._library.settings(), "recent": self.recent(), "model": self._model,
-                "dev": bool(os.environ.get("MOFU_DEV"))}
+        settings = self._library.settings()
+        dev_env = bool(os.environ.get("MOFU_DEV"))
+        return {"settings": settings, "recent": self.recent(), "model": self._model,
+                "dev": bool(dev_env or settings.get("dev_mode")), "dev_env": dev_env}
 
     def set_setting(self, name: str, value) -> None:
         self._library.set(name, value)
@@ -306,6 +312,7 @@ class Api:
                     x.get("conf"),
                     str(x.get("note") or ""),
                     quad=x.get("quad"),
+                    hand=bool(x.get("hand")),
                 )
                 for x in lines
             ]

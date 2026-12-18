@@ -53,6 +53,7 @@ function lock(){
   $('#pager').classList.toggle('off', on);
   if (on) marking(false);
   $('#picks').hidden = !picks.length || single;
+  if (on || single) $('#boxedit').hidden = true; else syncBoxEditPill();
   $('#progress').hidden = !batch || on;
   paintRun(); paintSingle(); paintDone();
   if (!on){const arc = $('#sleeper .arc'); if (arc) arc.style.strokeDasharray = `0 ${RING}`}
@@ -60,7 +61,7 @@ function lock(){
 const opener = method => async () => {const opened = await api[method](); if (opened) openChapter(opened)};
 const flip = (button, fn) => {const on = button.getAttribute('aria-pressed') !== 'true'; button.setAttribute('aria-pressed', on); fn(on)};
 const setTheme = name => {document.documentElement.dataset.theme = name; api.set_setting('theme', name)};
-const setLang = name => {lang = name; words(); api.set_setting('lang', name)};
+const setLang = name => {lang = name; words(); if (chapter) paintPicks(); api.set_setting('lang', name)};
 
 function pageGrid(){
   if (!chapter || batch || singleRun) return;
@@ -155,9 +156,12 @@ addEventListener('keydown', e => {
   if (combo === 'Escape'){
     if (!$('#savemenu').hidden){e.preventDefault(); return closeSaveMenu()}
     if (e.target.isContentEditable){e.preventDefault(); return discardEdit(e.target)}
+    if (editingBox){e.preventDefault(); return cancelBoxEdit()}
     select(-1); return dropPicks();
   }
   const typing = e.target.isContentEditable || !!e.target.closest?.('input, textarea, select'), home = body.classList.contains('home');
+  if (editingBox && !typing && combo === 'Enter'){e.preventDefault(); return commitBoxEdit()}
+  if (editingBox && !typing && combo === 'Space'){e.preventDefault(); return}
   if (combo === 'Space' && picks.length && !typing){e.preventDefault(); return readPicks()}
   if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey && selectedPicks.size && !typing && !quiet()){
     e.preventDefault(); return deleteSelectedPicks();

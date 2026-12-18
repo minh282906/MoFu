@@ -29,7 +29,7 @@ function paintBoxes(){
         put(line.box, 'seen manual' + (line.sfx ? ' sfx' : ''), tag, undefined, line.quad);
       }
     });
-  } else editor.lines.forEach((line, i) => {if (line.box) put(line.box, (line.sfx ? 'sfx ' : '') + (editor.isPicked(i) ? 'on' : ''), label(i), i, line.quad)});
+  } else editor.lines.forEach((line, i) => {if (line.box) put(line.box, (line.sfx ? 'sfx ' : '') + (editor.isPicked(i) ? 'on ' : '') + (editingBox && i === editingBox.idx ? 'editing-box' : ''), label(i), i, line.quad)});
   paintPicks();
 }
 // dialogue is numbered 1, 2, 3; sound effects, kept after it, S1, S2
@@ -60,6 +60,7 @@ function syncSelection(reveal){
   $$('.box[data-i]').forEach(b => b.classList.toggle('on', editor.isPicked(+b.dataset.i)));
   rowOf(editor.current)?.scrollIntoView({block:'nearest'});
   if (reveal) $(`.box[data-i="${editor.current}"]`)?.scrollIntoView({block:'nearest', inline:'nearest'});
+  syncBoxEditPill();
 }
 function select(i, reveal){
   editor.select(i);

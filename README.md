@@ -59,7 +59,7 @@ MoFu started from [ObyG](https://github.com/HunderBlade/ObyG), a batch manga OCR
 
 ## Help wanted
 
-None of the models in MoFu was trained by me; MoFu is the glue between them. What would help most is a **small local model that reads Japanese text together with its furigana**. If you can share data you have the right to share, labelling work, compute or a better model, or just want to report what MoFu reads wrong, join [this discussion](https://github.com/minh282906/MoFu/discussions/3) or open an issue.
+None of the models in MoFu was trained by me; MoFu is the glue between them. What would help most is a **small local model that reads Japanese text together with its furigana**. You can turn on **Settings → General → Developer / labeling mode** to draw or adjust 2D/3D boxes directly on pages (with or without OCR) and save a `.mofu` project next to the images. If you can share `.mofu` + image data you have the right to share, labelling work, compute or a better model, or just want to report what MoFu reads wrong, join [this discussion](https://github.com/minh282906/MoFu/discussions/3) or open an issue.
 
 ## More
 

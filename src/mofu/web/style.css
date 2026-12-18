@@ -94,7 +94,7 @@ footer .grow{flex:1 1 0;min-width:0}
 #tip.on{opacity:1}
 #home{display:none;grid-column:1/-1;grid-row:2/-1;min-height:0;grid-template-columns:230px 1fr}
 body.home #home{display:grid}
-body.home nav,body.home #navsplit,body.home main,body.home #picks,body.home #split,body.home aside,body.home footer,
+body.home nav,body.home #navsplit,body.home main,body.home #picks,body.home #boxedit,body.home #split,body.home aside,body.home footer,
 body.home header>:not(.grow):not(#webmode):not(#lang):not(#theme){display:none}
 :root[data-mode=browser] #webmode{display:none!important}
 #gone{position:fixed;inset:0;z-index:100;display:grid;place-content:center;padding:24px;text-align:center;background:var(--panel);color:var(--ink);font-size:16px}
@@ -167,7 +167,7 @@ body.marking .pick,body.shift-marking .pick{pointer-events:none}
 .pick .pick-h[data-handle="s"]{bottom:-6px;left:50%;transform:translateX(-50%);cursor:ns-resize}
 .pick .pick-h[data-handle="e"]{right:-6px;top:50%;transform:translateY(-50%);cursor:ew-resize}
 .pick .pick-h[data-handle="w"]{left:-6px;top:50%;transform:translateY(-50%);cursor:ew-resize}
-.pick .pick-c{position:absolute;width:10px;height:10px;background:#fff;border:1.5px solid var(--pick);border-radius:50%;z-index:4;pointer-events:auto;box-sizing:border-box;cursor:move;transform:translate(-50%,-50%)}
+.pick .pick-c{position:absolute;width:10px;height:10px;background:#fff;border:1.5px solid var(--pick);border-radius:50%;z-index:4;pointer-events:auto;box-sizing:border-box;cursor:crosshair;transform:translate(-50%,-50%)}
 .pick .pick-c[data-handle="c-0"]{left:0;top:0}
 .pick .pick-c[data-handle="c-1"]{left:100%;top:0}
 .pick .pick-c[data-handle="c-2"]{left:100%;top:100%}
@@ -183,23 +183,24 @@ body.marking .pick,body.shift-marking .pick{pointer-events:none}
 .pick-quad .pick-poly{fill:var(--pick-bg);stroke:var(--pick);stroke-width:2;vector-effect:non-scaling-stroke;stroke-dasharray:6 4;pointer-events:all;cursor:grab}
 .pick-quad.selected .pick-poly{stroke-dasharray:none;filter:drop-shadow(0 0 1px #fff8)}
 .pick-quad.dragging .pick-poly{cursor:grabbing}
-.pick.pick-quad .pick-h[data-handle]{transform:translate(-50%,-50%);right:auto;bottom:auto;cursor:grab}
+.pick.pick-quad .pick-h[data-handle]{transform:translate(-50%,-50%);right:auto;bottom:auto}
 .pick.pick-quad .pick-rot[data-handle]{transform:translate(-50%,-50%);right:auto;bottom:auto}
+.box.editing-box{display:none!important}
 .pick-quad button[data-pick]{right:auto;transform:translate(-50%,-135%);border-radius:3px}
 body.marking .pick-quad .pick-poly,body.shift-marking .pick-quad .pick-poly{pointer-events:none}
 .pick .pick-angle{position:absolute;left:50%;top:-26px;transform:translateX(-50%);padding:1px 6px;border-radius:4px;background:var(--chrome);color:var(--ink);border:1px solid var(--soft);font:600 11px/16px "Segoe UI",sans-serif;pointer-events:none;white-space:nowrap;box-shadow:0 2px 6px #0006;z-index:4}
 .pick-quad .pick-angle{transform:translate(-50%,-26px)}
-#picks{grid-area:2/3;align-self:end;justify-self:center;margin:0 8px 18px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;max-width:calc(100% - 16px);
+#picks,#boxedit{grid-area:2/3;align-self:end;justify-self:center;margin:0 8px 18px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;max-width:calc(100% - 16px);
   background:color-mix(in srgb,var(--chrome) 92%,transparent);backdrop-filter:blur(8px);
   border:1px solid var(--soft);border-radius:8px;padding:6px 8px;white-space:nowrap;box-shadow:0 6px 24px #0007;z-index:3}
-:root[data-theme=light] #picks{box-shadow:0 6px 20px #1c1a1f24}
-#picks[hidden]{display:none}
-#picks button{height:30px;padding:0 12px;border-radius:5px;border:1px solid var(--soft);background:var(--panel);color:var(--ink);
+:root[data-theme=light] #picks,:root[data-theme=light] #boxedit{box-shadow:0 6px 20px #1c1a1f24}
+#picks[hidden],#boxedit[hidden]{display:none}
+#picks button,#boxedit button{height:30px;padding:0 12px;border-radius:5px;border:1px solid var(--soft);background:var(--panel);color:var(--ink);
   cursor:pointer;display:inline-flex;align-items:center;gap:7px;font-weight:500;transition:background .12s,filter .12s}
-#picks button:hover{background:var(--hover)}
+#picks button:hover,#boxedit button:hover{background:var(--hover)}
 #picks .read{background:var(--accent);border-color:var(--accent);color:var(--field);font-weight:600}
 #picks .read:hover{background:var(--accent);filter:brightness(1.08)}
-#picks kbd{font-size:10px;line-height:15px;padding:0 5px;min-width:0;border-bottom-width:1px;opacity:.85}
+#picks kbd,#boxedit kbd{font-size:10px;line-height:15px;padding:0 5px;min-width:0;border-bottom-width:1px;opacity:.85}
 #picks .read kbd{background:#0002;border-color:#0003;color:var(--field)}
 :root[data-theme=light] #picks .read kbd{background:#fff3;border-color:#fff5;color:#fff}
 #list li.none{display:block;border:0;padding:18px;color:var(--dim)}

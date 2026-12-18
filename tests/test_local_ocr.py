@@ -1032,6 +1032,92 @@ class TestV020Upgrades(unittest.TestCase):
         api.set_lines(0, [{"s": "abc", "box": [200, 100, 700, 900], "quad": sample_quad, "manual": True}])
         self.assertEqual(api._chapter.pages[0][0]["quad"], sample_quad)
 
+    def test_mofu_project_saves_version_and_hand_flag(self) -> None:
+        import json
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from mofu import __version__
+        from mofu.app import Api
+        from mofu.core.library import Library
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        page = root / "1.png"
+        Image.new("RGB", (200, 300), (255, 255, 255)).save(page)
+        engine = mock.Mock(furigana=False, sfx=False, devices=lambda: None)
+        api = Api(Library(root / "data"), engine)
+        api.open_paths([str(page)])
+        api.set_lines(0, [{"s": "｜兄様《にいさま》", "box": [100, 100, 300, 300], "hand": True, "manual": True}])
+        target = root / "chapter.mofu"
+        api._chapter.save_project(target)
+        saved = json.loads(target.read_text(encoding="utf-8"))
+        self.assertEqual(saved["version"], __version__)
+        self.assertTrue(saved["pages"][0]["lines"][0]["hand"])
+
+    def test_export_dataset_splits_detector_and_ocr(self) -> None:
+        import importlib.util
+        import json
+        import shutil
+        import tempfile
+        from pathlib import Path
+
+        spec = importlib.util.spec_from_file_location(
+            "export_dataset",
+            Path(__file__).resolve().parents[1] / "scripts" / "export_dataset.py",
+        )
+        assert spec is not None and spec.loader is not None
+        exporter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(exporter)
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        page = root / "001.png"
+        Image.new("RGB", (400, 600), (240, 240, 240)).save(page)
+        proj = root / "ch.mofu"
+        proj.write_text(json.dumps({
+            "mofu": 1,
+            "version": "0.2.0",
+            "name": "ch",
+            "pages": [{
+                "file": "001.png",
+                "hash": "unused",
+                "lines": [
+                    {"s": "｜兄様《にいさま》", "box": [100, 100, 300, 300], "sfx": False},
+                    {"s": "真理峰探偵学園", "box": [340, 200, 640, 800], "quad": [[200, 440], [800, 340], [800, 480], [200, 580]], "hand": True, "manual": True},
+                    {"s": "", "box": [700, 600, 900, 900], "sfx": True, "hand": True, "manual": True},
+                ],
+            }],
+        }, ensure_ascii=False), encoding="utf-8")
+
+        out = root / "out"
+        summary = exporter.export_projects([proj], out)
+        self.assertEqual(summary["pages"], 1)
+        self.assertEqual(summary["detector_boxes"], 3)
+        self.assertEqual(summary["detector_quads"], 1)
+        self.assertEqual(summary["ocr_crops"], 2)
+        self.assertEqual(summary["hand_boxes"], 2)
+
+        bbox_files = list((out / "detector" / "labels_bbox").glob("*.txt"))
+        obb_files = list((out / "detector" / "labels_obb").glob("*.txt"))
+        self.assertEqual(len(bbox_files), 1)
+        self.assertEqual(len(obb_files), 1)
+        bbox_lines = bbox_files[0].read_text(encoding="utf-8").strip().splitlines()
+        obb_lines = obb_files[0].read_text(encoding="utf-8").strip().splitlines()
+        self.assertEqual([ln.split()[0] for ln in bbox_lines], ["0", "0", "1"])
+        self.assertEqual([ln.split()[0] for ln in obb_lines], ["0", "0", "1"])
+        self.assertEqual(len(obb_lines[1].split()), 9)
+
+        ocr_rows = [json.loads(line) for line in (out / "ocr" / "labels.jsonl").read_text(encoding="utf-8").splitlines() if line]
+        self.assertEqual(len(ocr_rows), 2)
+        self.assertEqual(ocr_rows[0]["text_plain"], "兄様")
+        self.assertEqual(ocr_rows[0]["text_furi"], "｜兄様《にいさま》")
+        self.assertTrue(ocr_rows[1]["is_quad"])
+        self.assertTrue((out / "ocr" / ocr_rows[0]["image"]).is_file())
+        self.assertTrue((out / "ocr" / ocr_rows[1]["image"]).is_file())
+
 
 if __name__ == "__main__":
     unittest.main()
