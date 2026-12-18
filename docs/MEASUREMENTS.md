@@ -57,8 +57,9 @@ From an earlier round (12 other series), cut exactly to the box the app drew, at
 - **Very large titles, stylised lettering, shattered-glass lettering** (covers, chapter titles): often missed, broken into pieces or misread, sometimes with readings that are not in the book. The detector *does see* big lettering but scores it low, so it is dropped.
 - **Large lettering split across artwork or a character's face** (for example two white characters spaced far apart over a face): both text detectors largely miss it and the reader cannot reliably read it as one box; mark each character separately or type it by hand.
 - **Large SFX** are sometimes split letter by letter; a few small SFX are confused with drawing (hearts, eyes, page numbers).
-- **Text tilted more than about 30 degrees** or rotated: automatic OCR is weak (see the [rotation experiment](#rotated-and-tilted-text)), though manually drawing and rotating a selection box recovers tilted lettering.
+- **Text tilted more than about 30 degrees** or on a 3D slanted surface: automatic OCR is weak (see the [rotation experiment](#rotated-and-tilted-text)), though manually drawing a selection and rotating it or dragging its 4 corner points to match a 3D plane recovers tilted and perspective text.
 - **Small images** (about 700 px wide): furigana reads poorly; use a sharper copy if there is one.
+- Thought/narration boxes placed beside or below speech bubbles inside a wide panel can be ordered strictly by box centres and occasionally interleave with adjacent speech bubbles (kept natural rather than forcing heuristic grouping).
 - Dense faint text on screens or forums and many overlapping comments may be merged or out of order.
 - Japanese only. English and Vietnamese are not optimised (garbage in some tests).
 - Not code-signed.

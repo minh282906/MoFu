@@ -77,6 +77,7 @@ const EDITOR = (() => {
       selectedIndices,
       serialize: () => lines.map(l => ({
         s: l.s, box: l.box, sfx: !!l.sfx,
+        ...(l.quad ? {quad: l.quad} : {}),
         ...(l.manual ? {manual: true} : {}),
         ...(l.conf != null ? {conf: l.conf} : {}),
         ...(l.note ? {note: l.note} : {}),
@@ -230,6 +231,7 @@ const EDITOR = (() => {
           ...lines[i - 1],
           s: lines[i - 1].s + lines[i].s,
           box: union(lines[i - 1].box, lines[i].box),
+          quad: undefined,
           note: joinNotes(lines[i - 1].note, lines[i].note),
         };
         lines.splice(i, 1);

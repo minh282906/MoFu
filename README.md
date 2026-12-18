@@ -6,7 +6,7 @@ Read the text and the **furigana** of Japanese manga on your own computer: no ac
 
 https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
-> **Status:** experimental release `0.2.0`. Upgraded the main text/SFX/panel detector to `hayai-yolo26l-segmentation`, added `PP-OCRv5_server_det` for ultra-tall columns and color SFX, improved furigana accuracy (`1959/2018` on the 160-page graded test), and added rotatable/resizable manual selection boxes. See [Known limitations](#known-limitations) for what is still weak.
+> **Status:** experimental release `0.2.0`. Upgraded the main text/SFX/panel detector to `hayai-yolo26l-segmentation`, added `PP-OCRv5_server_det` for ultra-tall columns and color SFX, improved furigana accuracy (`1959/2018` on the 160-page graded test), and added rotatable & 4-corner 3D perspective manual selection boxes with tight polygon result overlays. See [Known limitations](#known-limitations) for what is still weak.
 >
 > **Help wanted:** a small local model that reads Japanese text together with its furigana. [Read why, and how to help](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -39,7 +39,7 @@ On first launch Windows may say *"Windows protected your PC"* because the progra
 ## Features
 
 - Finds the text boxes itself, reads them in order, puts the **furigana** on the right characters and collects SFX separately.
-- Reads a whole chapter in one go; drag around anything it missed to read that too, and resize, move, or rotate hand-drawn boxes for tilted text.
+- Reads a whole chapter in one go; drag around anything it missed to read that too — move, resize, rotate, or drag its 4 corners independently for slanted/3D perspective text, with tight polygon result overlays.
 - Edit right in the list: split, merge, reorder, type a translation or a note.
 - Export a `.txt` with or without furigana, or save a `.mofu` project to continue later.
 - **Browser mode** (the globe icon): use extensions such as Yomitan, Jiten Reader or a link to Anki.
@@ -54,7 +54,7 @@ MoFu started from [ObyG](https://github.com/HunderBlade/ObyG), a batch manga OCR
 
 - **Very large titles and stylised lettering:** often missed or misread.
 - **Small images** (about 700 px wide): furigana reads poorly.
-- **Text tilted more than about 30 degrees:** automatic detection is still weak, though you can mark and rotate a box by hand to read tilted text.
+- **Text tilted more than about 30 degrees or on 3D surfaces:** automatic detection is still weak, though you can mark an area, rotate it, or drag its 4 corner points to straighten perspective text before OCR.
 - **A few smaller limitations** (SFX, faint text, languages…): see the [measurements page](docs/MEASUREMENTS.md#known-limitations).
 
 ## Help wanted

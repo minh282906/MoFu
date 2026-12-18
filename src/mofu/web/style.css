@@ -44,6 +44,17 @@ main{grid-area:2/3;background:var(--stage);overflow:auto;min-height:0;min-width:
 .box{position:absolute;border:1.5px solid #e03e6e}
 .box b{position:absolute;right:-1.5px;top:-11px;font:600 8.5px/10px "Segoe UI",sans-serif;background:#e03e6e;color:#fff;padding:0 2.5px;white-space:nowrap}
 .box.on{border-width:2.5px;background:#e03e6e2b}
+.box.quad{border:0;background:none;pointer-events:none}
+.box.quad svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.box.quad polygon{fill:transparent;stroke:#e03e6e;stroke-width:1.5;vector-effect:non-scaling-stroke;pointer-events:all;cursor:pointer}
+.box.quad.on polygon{stroke-width:2.5;fill:#e03e6e2b}
+.box.quad.sfx polygon{stroke:#2f86d6}
+.box.quad.sfx.on polygon{fill:#2f86d62b}
+.box.quad.seen polygon{stroke-width:1;fill:none;pointer-events:none}
+.box.quad.seen.manual polygon{stroke:#8b5cf6;stroke-dasharray:4 3}
+.box.quad b{right:auto;transform:translate(-100%,-100%);pointer-events:all}
+main.panning .box.quad polygon{cursor:grabbing}
+body.marking .box.quad polygon,body.shift-marking .box.quad polygon{pointer-events:none}
 .noboxes .box{display:none}
 
 #split,#navsplit{cursor:col-resize;background:var(--chrome);border-inline:1px solid var(--line);touch-action:none;min-width:0}
@@ -149,18 +160,35 @@ body.marking .pick,body.shift-marking .pick{pointer-events:none}
 .pick.dragging{cursor:grabbing}
 .pick button[data-pick]{position:absolute;right:-2px;top:-2px;width:18px;height:18px;padding:0;border:0;border-radius:0 2px 0 4px;background:var(--pick);color:#fff;
   font:600 13px/18px "Segoe UI",sans-serif;cursor:pointer;pointer-events:auto;transition:filter .12s;z-index:3}
+.pick.single-sel:not(.pick-quad) button[data-pick]{top:-21px;right:2px;border-radius:3px}
 .pick button[data-pick]:hover{filter:brightness(1.12)}
 .pick .pick-h{position:absolute;width:10px;height:10px;background:#fff;border:1.5px solid var(--pick);border-radius:2px;z-index:3;pointer-events:auto;box-sizing:border-box}
 .pick .pick-h[data-handle="n"]{top:-6px;left:50%;transform:translateX(-50%);cursor:ns-resize}
 .pick .pick-h[data-handle="s"]{bottom:-6px;left:50%;transform:translateX(-50%);cursor:ns-resize}
 .pick .pick-h[data-handle="e"]{right:-6px;top:50%;transform:translateY(-50%);cursor:ew-resize}
 .pick .pick-h[data-handle="w"]{left:-6px;top:50%;transform:translateY(-50%);cursor:ew-resize}
-.pick .pick-rot{position:absolute;width:18px;height:18px;pointer-events:auto;z-index:2;cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-3-6.7L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3Cpath d='M21 12a9 9 0 1 1-3-6.7L21 8' stroke='%2318161b' stroke-width='1.4'/%3E%3Cpath d='M21 3v5h-5' stroke='%2318161b' stroke-width='1.4'/%3E%3C/svg%3E") 11 11,alias}
-.pick .pick-rot[data-handle="rot-nw"]{top:-14px;left:-14px}
-.pick .pick-rot[data-handle="rot-ne"]{top:-14px;right:-14px}
-.pick .pick-rot[data-handle="rot-se"]{bottom:-14px;right:-14px}
-.pick .pick-rot[data-handle="rot-sw"]{bottom:-14px;left:-14px}
+.pick .pick-c{position:absolute;width:10px;height:10px;background:#fff;border:1.5px solid var(--pick);border-radius:50%;z-index:4;pointer-events:auto;box-sizing:border-box;cursor:move;transform:translate(-50%,-50%)}
+.pick .pick-c[data-handle="c-0"]{left:0;top:0}
+.pick .pick-c[data-handle="c-1"]{left:100%;top:0}
+.pick .pick-c[data-handle="c-2"]{left:100%;top:100%}
+.pick .pick-c[data-handle="c-3"]{left:0;top:100%}
+.pick .pick-rot{position:absolute;width:16px;height:16px;pointer-events:auto;z-index:2;cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-3-6.7L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3Cpath d='M21 12a9 9 0 1 1-3-6.7L21 8' stroke='%2318161b' stroke-width='1.4'/%3E%3Cpath d='M21 3v5h-5' stroke='%2318161b' stroke-width='1.4'/%3E%3C/svg%3E") 11 11,alias}
+.pick .pick-rot[data-handle="rot-nw"]{top:-21px;left:-21px}
+.pick .pick-rot[data-handle="rot-ne"]{top:-21px;right:-21px}
+.pick .pick-rot[data-handle="rot-se"]{bottom:-21px;right:-21px}
+.pick .pick-rot[data-handle="rot-sw"]{bottom:-21px;left:-21px}
+.pick-quad{inset:0;width:100%;height:100%;border:0;background:none;pointer-events:none;box-shadow:none}
+.pick-quad.selected{box-shadow:none}
+.pick-quad .pick-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.pick-quad .pick-poly{fill:var(--pick-bg);stroke:var(--pick);stroke-width:2;vector-effect:non-scaling-stroke;stroke-dasharray:6 4;pointer-events:all;cursor:grab}
+.pick-quad.selected .pick-poly{stroke-dasharray:none;filter:drop-shadow(0 0 1px #fff8)}
+.pick-quad.dragging .pick-poly{cursor:grabbing}
+.pick.pick-quad .pick-h[data-handle]{transform:translate(-50%,-50%);right:auto;bottom:auto;cursor:grab}
+.pick.pick-quad .pick-rot[data-handle]{transform:translate(-50%,-50%);right:auto;bottom:auto}
+.pick-quad button[data-pick]{right:auto;transform:translate(-50%,-135%);border-radius:3px}
+body.marking .pick-quad .pick-poly,body.shift-marking .pick-quad .pick-poly{pointer-events:none}
 .pick .pick-angle{position:absolute;left:50%;top:-26px;transform:translateX(-50%);padding:1px 6px;border-radius:4px;background:var(--chrome);color:var(--ink);border:1px solid var(--soft);font:600 11px/16px "Segoe UI",sans-serif;pointer-events:none;white-space:nowrap;box-shadow:0 2px 6px #0006;z-index:4}
+.pick-quad .pick-angle{transform:translate(-50%,-26px)}
 #picks{grid-area:2/3;align-self:end;justify-self:center;margin:0 8px 18px;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;max-width:calc(100% - 16px);
   background:color-mix(in srgb,var(--chrome) 92%,transparent);backdrop-filter:blur(8px);
   border:1px solid var(--soft);border-radius:8px;padding:6px 8px;white-space:nowrap;box-shadow:0 6px 24px #0007;z-index:3}

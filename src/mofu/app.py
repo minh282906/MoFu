@@ -29,9 +29,11 @@ PAGE_HEIGHT = 2200      # enough to zoom in on; boxes are relative, so the size 
 THUMB_HEIGHT = 340
 
 
-def _line(text: str, box, sfx, manual: bool = False, conf: float | None = None, note: str = "") -> dict:
+def _line(text: str, box, sfx, manual: bool = False, conf: float | None = None, note: str = "", quad=None) -> dict:
     """A line as it is kept; only sound effects, hand-marked boxes and noted lines carry extra fields."""
     item: dict = {"s": text, "box": box}
+    if quad and len(quad) == 4:
+        item["quad"] = [[int(round(p[0])), int(round(p[1]))] for p in quad]
     if note:
         item["note"] = note
     if sfx:
@@ -54,7 +56,10 @@ def start_again(*arguments: str) -> None:
 
 
 def _lines(items: list[dict]) -> list[dict]:
-    return [_line(i["text"], i["box_2d"], i.get("sfx"), bool(i.get("manual")), i.get("conf")) for i in items]
+    return [
+        _line(i["text"], i["box_2d"], i.get("sfx"), bool(i.get("manual")), i.get("conf"), quad=i.get("quad"))
+        for i in items
+    ]
 
 
 class Api:
@@ -293,7 +298,15 @@ class Api:
             if self._chapter is None or not (0 <= index < len(self._chapter.files)):
                 return
             self._chapter.pages[index] = [
-                _line(str(x["s"]), x["box"], x.get("sfx"), bool(x.get("manual")), x.get("conf"), str(x.get("note") or ""))
+                _line(
+                    str(x["s"]),
+                    x["box"],
+                    x.get("sfx"),
+                    bool(x.get("manual")),
+                    x.get("conf"),
+                    str(x.get("note") or ""),
+                    quad=x.get("quad"),
+                )
                 for x in lines
             ]
             self._chapter.save()
@@ -342,23 +355,38 @@ class Api:
         return {"lines": self._keep(chapter, index, _lines(items))}
 
     def read_region(self, index: int, region: list[float]) -> dict:
-        """Read a hand-drawn area (x1, y1, x2, y2[, angle_deg]) and return its lines."""
+        """Read a hand-drawn area (x1, y1, x2, y2[, angle_deg] or 8-float quad) and return its lines."""
         chapter = self._chapter
         with self._lock:
             self._reading += 1
         try:
             width, height = load_rgb_image(chapter.files[index]).size
-            angle = float(region[4]) if len(region) >= 5 else 0.0
-            x1, y1 = int(region[0] * width), int(region[1] * height)
-            x2, y2 = int(region[2] * width), int(region[3] * height)
-            x1, x2 = min(x1, x2), max(x1, x2)
-            y1, y2 = min(y1, y2), max(y1, y2)
-            if abs(angle) < 0.5:
-                x1, x2 = max(0, min(width - 1, x1)), max(1, min(width, x2))
-                y1, y2 = max(0, min(height - 1, y1)), max(1, min(height, y2))
-                x2, y2 = max(x1 + 1, x2), max(y1 + 1, y2)
-            pixels = (x1, y1, x2, y2)
-            items = self._engine.read_region(chapter.files[index], pixels, angle=angle) if angle else self._engine.read_region(chapter.files[index], pixels)
+            if len(region) == 8:
+                quad = [(float(region[i]) * width, float(region[i + 1]) * height) for i in range(0, 8, 2)]
+                xs = [p[0] for p in quad]
+                ys = [p[1] for p in quad]
+                pixels = (
+                    max(0, min(width - 1, int(round(min(xs))))),
+                    max(0, min(height - 1, int(round(min(ys))))),
+                    max(1, min(width, int(round(max(xs))))),
+                    max(1, min(height, int(round(max(ys))))),
+                )
+                items = self._engine.read_region(chapter.files[index], pixels, quad=quad)
+            else:
+                angle = float(region[4]) if len(region) >= 5 else 0.0
+                x1, y1 = int(region[0] * width), int(region[1] * height)
+                x2, y2 = int(region[2] * width), int(region[3] * height)
+                x1, x2 = min(x1, x2), max(x1, x2)
+                y1, y2 = min(y1, y2), max(y1, y2)
+                if abs(angle) < 0.5:
+                    x1, x2 = max(0, min(width - 1, x1)), max(1, min(width, x2))
+                    y1, y2 = max(0, min(height - 1, y1)), max(1, min(height, y2))
+                    x2, y2 = max(x1 + 1, x2), max(y1 + 1, y2)
+                pixels = (x1, y1, x2, y2)
+                items = (
+                    self._engine.read_region(chapter.files[index], pixels, angle=angle)
+                    if angle else self._engine.read_region(chapter.files[index], pixels)
+                )
         except Exception as exc:
             return {"error": self._say(exc)}
         finally:

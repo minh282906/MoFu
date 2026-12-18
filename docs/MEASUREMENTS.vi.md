@@ -57,8 +57,9 @@ Lấy từ một đợt đo trước (12 bộ khác), cắt đúng theo khung ap
 - **Chữ tiêu đề cỡ rất lớn, chữ cách điệu, chữ vỡ kính** (bìa, tựa chương): hay bị bỏ sót, vỡ thành mảnh hoặc đọc sai; đôi khi còn gắn cách đọc không hề có trong truyện. Detector *có thấy* chữ lớn nhưng chấm độ tin cậy thấp nên bị loại.
 - **Chữ lớn bị hình vẽ hoặc khuôn mặt nhân vật chen cắt ngang giữa từ** (ví dụ hai chữ trắng tách xa nhau qua mặt người): cả hai bộ dò khung gần như bỏ qua và bộ đọc cũng khó đọc gộp thành một khung; cần khoanh tách riêng từng chữ hoặc gõ tay.
 - **SFX cỡ lớn** đôi khi bị tách từng chữ; một số SFX nhỏ bị nhầm với nét vẽ (tim, mắt, số trang).
-- **Chữ nghiêng quá khoảng 30 độ** hoặc xoay hẳn: nhận diện tự động còn yếu (xem [thử nghiệm xoay](#chữ-nghiêng-và-xoay)), nhưng bạn có thể khoanh và xoay góc khung thủ công để đọc chữ nghiêng.
+- **Chữ nghiêng quá khoảng 30 độ** hoặc nằm trên mặt phẳng nghiêng 3D: nhận diện tự động còn yếu (xem [thử nghiệm xoay](#chữ-nghiêng-và-xoay)), nhưng bạn có thể khoanh vùng thủ công rồi xoay khung hoặc kéo 4 điểm góc bám sát chữ nghiêng 3D để duỗi phẳng trước khi đọc.
 - **Ảnh nhỏ** (ngang khoảng 700 px): furigana đọc kém rõ; có bản nét hơn thì nên dùng.
+- Hộp suy nghĩ / dẫn chuyện đặt chếch hoặc bên dưới bóng thoại trong cùng một khung tranh lớn đôi khi có thể xen thứ tự với bóng thoại kế cận theo tọa độ tâm khung (app giữ sắp xếp trung thực theo tọa độ thay vì gộp đoán mò).
 - Chữ mờ dày trên màn hình/diễn đàn, nhiều bình luận chồng nhau: có thể gộp hoặc sai thứ tự.
 - Chỉ tiếng Nhật. Tiếng Anh/Việt không được tối ưu (đọc ra rác ở vài thử nghiệm).
 - Chưa ký số.

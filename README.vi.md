@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
-> **Trạng thái:** bản thử nghiệm `0.2.0`. Nâng cấp detector chính lên `hayai-yolo26l-segmentation` (kèm dò khung tranh bằng model), bổ sung `PP-OCRv5_server_det` cho cột chữ siêu dài & SFX màu, tăng độ chính xác furigana (`1959/2018` trên 160 trang chuẩn), và thêm khung khoanh tay chỉnh cỡ/xoay góc kiểu Photoshop. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
+> **Trạng thái:** bản thử nghiệm `0.2.0`. Nâng cấp detector chính lên `hayai-yolo26l-segmentation` (kèm dò khung tranh bằng model), bổ sung `PP-OCRv5_server_det` cho cột chữ siêu dài & SFX màu, tăng độ chính xác furigana (`1959/2018` trên 160 trang chuẩn), và thêm khung khoanh tay chỉnh cỡ, xoay góc hoặc kéo 4 góc nghiêng 3D kèm viền đa giác bám sát chữ. Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
 >
 > **Cần góp sức:** một model local nhỏ đọc chữ Nhật kèm luôn furigana. [Xem lý do và cách tham gia](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -39,7 +39,7 @@ Lần đầu mở, Windows có thể báo *"Windows protected your PC"* vì chư
 ## Tính năng
 
 - Tự tìm khung chữ, đọc theo đúng thứ tự, **furigana** gắn đúng chữ, SFX gom riêng.
-- Đọc cả chương một lượt; chỗ nào sót thì kéo chuột khoanh để đọc thêm, và có thể di chuyển, kéo cạnh sửa cỡ hoặc xoay góc khung khoanh tay cho chữ nghiêng.
+- Đọc cả chương một lượt; chỗ nào sót thì kéo chuột khoanh để đọc thêm — có thể di chuyển, kéo cạnh sửa cỡ, xoay góc hoặc kéo 4 điểm góc độc lập để đọc chữ nghiêng/mặt phẳng 3D, với khung kết quả dạng đa giác ôm sát chữ.
 - Sửa ngay trên danh sách: tách câu, gộp câu, đổi thứ tự, gõ thêm bản dịch hoặc ghi chú.
 - Xuất `.txt` kèm furigana hoặc chữ thuần, hoặc lưu dự án `.mofu` để làm tiếp.
 - **Chế độ trình duyệt** (biểu tượng quả địa cầu): dùng được tiện ích mở rộng như Yomitan, Jiten Reader hay nối sang Anki.
@@ -54,7 +54,7 @@ MoFu bắt đầu từ [ObyG](https://github.com/HunderBlade/ObyG), một app OC
 
 - **Chữ tiêu đề rất lớn, chữ cách điệu:** hay bị sót hoặc đọc sai.
 - **Ảnh nhỏ** (ngang khoảng 700 px): furigana đọc kém rõ.
-- **Chữ nghiêng quá khoảng 30 độ:** đọc tự động vẫn yếu, nhưng bạn có thể khoanh và xoay khung thủ công để đọc chữ nghiêng.
+- **Chữ nghiêng quá khoảng 30 độ hoặc mặt phẳng 3D:** đọc tự động vẫn yếu, nhưng bạn có thể khoanh thủ công, xoay khung hoặc kéo 4 điểm góc để duỗi thẳng chữ nghiêng/3D trước khi đọc.
 - **Còn vài hạn chế nhỏ khác** (SFX, chữ mờ, ngôn ngữ…): xem chi tiết hơn ở [trang Số đo](docs/MEASUREMENTS.vi.md#hạn-chế-đã-biết).
 
 ## Cần góp sức

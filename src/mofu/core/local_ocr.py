@@ -1159,11 +1159,12 @@ class LocalOcr:
             for number, (text, box, sfx) in enumerate(self._read_blocks(image), 1)
         ]
 
-    def read_region(self, path: Path, region: tuple[int, int, int, int], angle: float = 0.0) -> list[dict]:
+    def read_region(self, path: Path, region: tuple[int, int, int, int], angle: float = 0.0,
+                    quad: tuple[tuple[float, float], ...] | list[tuple[float, float]] | None = None) -> list[dict]:
         """Every block inside a hand-drawn region, each with its own box in page coordinates. When the
         detector finds nothing there, the whole region is read as one block. angle (degrees clockwise) rotates
-        slanted text upright before OCR and maps detected boxes back into page coordinates."""
-        return self._thread.run(lambda: self._read_region_now(path, region, angle))
+        slanted text upright, or quad (4 [x, y] corners on page) perspective-warps 3D text upright before OCR."""
+        return self._thread.run(lambda: self._read_region_now(path, region, angle, quad))
 
     def _region_text_ok(self, crop: Image.Image, gray: np.ndarray, box: tuple,
                         text: str, from_detector: bool) -> str:
@@ -1205,31 +1206,76 @@ class LocalOcr:
         return Image.fromarray(warped)
 
     @staticmethod
+    def _perspective_crop(page: Image.Image,
+                          quad: tuple[tuple[float, float], ...] | list[tuple[float, float]]) -> tuple[Image.Image, np.ndarray]:
+        tl, tr, br, bl = [(float(p[0]), float(p[1])) for p in quad]
+        rw = min(page.width * 2, max(8, int(round((math.hypot(tr[0] - tl[0], tr[1] - tl[1])
+                                                   + math.hypot(br[0] - bl[0], br[1] - bl[1])) / 2.0))))
+        rh = min(page.height * 2, max(8, int(round((math.hypot(bl[0] - tl[0], bl[1] - tl[1])
+                                                   + math.hypot(br[0] - tr[0], br[1] - tr[1])) / 2.0))))
+        src = np.array([tl, tr, br, bl], dtype=np.float32)
+        dst = np.array([[0.0, 0.0], [float(rw), 0.0], [float(rw), float(rh)], [0.0, float(rh)]], dtype=np.float32)
+        mat = cv2.getPerspectiveTransform(src, dst)
+        inv = cv2.getPerspectiveTransform(dst, src)
+        rgb = np.asarray(page.convert("RGB"))
+        warped = cv2.warpPerspective(rgb, mat, (rw, rh), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+        return Image.fromarray(warped), inv
+
+    @staticmethod
+    def _to_page_quad(box: tuple, region: tuple[int, int, int, int], angle: float,
+                      page_w: int, page_h: int,
+                      inv_mat: np.ndarray | None = None) -> tuple[tuple[float, float, float, float], list[tuple[float, float]]]:
+        corners = ((float(box[0]), float(box[1])), (float(box[2]), float(box[1])),
+                   (float(box[2]), float(box[3])), (float(box[0]), float(box[3])))
+        if inv_mat is not None:
+            mapped = cv2.perspectiveTransform(np.array([corners], dtype=np.float32), inv_mat)[0]
+            pts = [
+                (max(0.0, min(float(page_w), float(x))), max(0.0, min(float(page_h), float(y))))
+                for x, y in mapped
+            ]
+        elif abs(angle) < 0.5:
+            left, top = float(region[0]), float(region[1])
+            pts = [
+                (max(0.0, min(float(page_w), x + left)), max(0.0, min(float(page_h), y + top)))
+                for x, y in corners
+            ]
+        else:
+            cx = (region[0] + region[2]) / 2.0
+            cy = (region[1] + region[3]) / 2.0
+            hw = max(8, int(round(region[2] - region[0]))) / 2.0
+            hh = max(8, int(round(region[3] - region[1]))) / 2.0
+            rad = math.radians(angle)
+            cos_a, sin_a = math.cos(rad), math.sin(rad)
+            pts = []
+            for x, y in corners:
+                dx, dy = x - hw, y - hh
+                px = max(0.0, min(float(page_w), cx + dx * cos_a - dy * sin_a))
+                py = max(0.0, min(float(page_h), cy + dx * sin_a + dy * cos_a))
+                pts.append((px, py))
+        pxs = [p[0] for p in pts]
+        pys = [p[1] for p in pts]
+        return (min(pxs), min(pys), max(pxs), max(pys)), pts
+
+    @staticmethod
     def _to_page_box(box: tuple, region: tuple[int, int, int, int], angle: float,
                      page_w: int, page_h: int) -> tuple[float, float, float, float]:
-        if abs(angle) < 0.5:
-            left, top = region[0], region[1]
-            return (box[0] + left, box[1] + top, box[2] + left, box[3] + top)
-        cx = (region[0] + region[2]) / 2.0
-        cy = (region[1] + region[3]) / 2.0
-        hw = max(8, int(round(region[2] - region[0]))) / 2.0
-        hh = max(8, int(round(region[3] - region[1]))) / 2.0
-        rad = math.radians(angle)
-        cos_a, sin_a = math.cos(rad), math.sin(rad)
-        corners = ((box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3]))
-        pxs, pys = [], []
-        for x, y in corners:
-            dx, dy = x - hw, y - hh
-            pxs.append(max(0.0, min(float(page_w), cx + dx * cos_a - dy * sin_a)))
-            pys.append(max(0.0, min(float(page_h), cy + dx * sin_a + dy * cos_a)))
-        return (min(pxs), min(pys), max(pxs), max(pys))
+        return LocalOcr._to_page_quad(box, region, angle, page_w, page_h)[0]
 
-    def _read_region_now(self, path: Path, region: tuple[int, int, int, int], angle: float = 0.0) -> list[dict]:
+    def _read_region_now(self, path: Path, region: tuple[int, int, int, int], angle: float = 0.0,
+                         quad: tuple[tuple[float, float], ...] | list[tuple[float, float]] | None = None) -> list[dict]:
         self._load_now()
         self._retake_card()
         page = load_rgb_image(path)
-        rotated = abs(angle) >= 0.5
-        crop = self._rotated_crop(page, region, angle) if rotated else page.crop(region)
+        inv_mat: np.ndarray | None = None
+        if quad is not None and len(quad) == 4:
+            crop, inv_mat = self._perspective_crop(page, quad)
+            warped_shape = True
+        elif abs(angle) >= 0.5:
+            crop = self._rotated_crop(page, region, angle)
+            warped_shape = True
+        else:
+            crop = page.crop(region)
+            warped_shape = False
         crop_gray = np.asarray(crop.convert("L"), dtype=np.uint8)
         used = self.settings
         # The detector sees a marked area at the scale it sees the whole page at. Blown up to the full size,
@@ -1267,14 +1313,29 @@ class LocalOcr:
         effects = [e for e in seen if e[5] != TEXT_CLASS]
         speech = [t for t in seen if t[5] == TEXT_CLASS and t[4] > used.conf]
         page_boxes = []
+        page_quads: list[list[list[int]] | None] = []
+        pw, ph = page.size
         for i, (text, box, _) in enumerate(found):
-            there = self._to_page_box(box, region, angle, *page.size)
+            there, pts = self._to_page_quad(box, region, angle, pw, ph, inv_mat=inv_mat)
             page_boxes.append(there)
+            page_quads.append(
+                [[round(px / pw * 1000), round(py / ph * 1000)] for px, py in pts]
+                if warped_shape else None
+            )
             if any(overlap_area(e, there) >= 0.5 * min(area(e), area(there)) for e in effects) and not any(
                     overlap_area(t, there) >= 0.5 * area(there) for t in speech):
                 found[i] = (text, box, True)
-        return [
-            {"id": number, "text": text, "sfx": sfx, "manual": True, "conf": crop_confs[number - 1],
-             "box_2d": to_box_2d(page_boxes[number - 1], *page.size)}
-            for number, (text, box, sfx) in enumerate(found, 1)
-        ]
+        results = []
+        for number, (text, _box, sfx) in enumerate(found, 1):
+            item: dict = {
+                "id": number,
+                "text": text,
+                "sfx": sfx,
+                "manual": True,
+                "conf": crop_confs[number - 1],
+                "box_2d": to_box_2d(page_boxes[number - 1], pw, ph),
+            }
+            if page_quads[number - 1] is not None:
+                item["quad"] = page_quads[number - 1]
+            results.append(item)
+        return results

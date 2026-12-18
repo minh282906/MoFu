@@ -3,10 +3,22 @@
 // ------------------------------------------------------------ lines and boxes
 function paintBoxes(){
   sheet.replaceChildren($('#page'), $('#scan'));
-  const put = (box, cls, label, i) => {
+  const put = (box, cls, label, i, quad) => {
     const [y1, x1, y2, x2] = box, b = document.createElement('div');
-    b.className = 'box ' + cls; if (i !== undefined) b.dataset.i = i; b.innerHTML = `<b>${label}</b>`;
-    Object.assign(b.style, {top: y1/10+'%', left: x1/10+'%', height: (y2-y1)/10+'%', width: (x2-x1)/10+'%'});
+    if (i !== undefined) b.dataset.i = i;
+    const bw = Math.max(1, x2 - x1), bh = Math.max(1, y2 - y1);
+    Object.assign(b.style, {top: y1/10+'%', left: x1/10+'%', height: bh/10+'%', width: bw/10+'%'});
+    if (quad && quad.length === 4){
+      b.className = 'box quad ' + cls;
+      const pts = quad.map(p => `${p[0] - x1},${p[1] - y1}`).join(' ');
+      const topPt = quad.reduce((best, p) => (p[1] < best[1] || (p[1] === best[1] && p[0] > best[0])) ? p : best, quad[1]);
+      const lx = ((topPt[0] - x1) / bw * 100).toFixed(2), ly = ((topPt[1] - y1) / bh * 100).toFixed(2);
+      b.innerHTML = `<svg viewBox="0 0 ${bw} ${bh}" preserveAspectRatio="none"><polygon points="${pts}"/></svg>` +
+        `<b style="left:${lx}%;top:${ly}%">${label}</b>`;
+    } else {
+      b.className = 'box ' + cls;
+      b.innerHTML = `<b>${label}</b>`;
+    }
     sheet.append(b);
   };
   if (seen){
@@ -14,10 +26,10 @@ function paintBoxes(){
     editor.lines.forEach(line => {
       if (line.box && line.manual){
         const tag = line.conf != null ? `M ${line.conf.toFixed(2)}` : 'M';
-        put(line.box, 'seen manual' + (line.sfx ? ' sfx' : ''), tag);
+        put(line.box, 'seen manual' + (line.sfx ? ' sfx' : ''), tag, undefined, line.quad);
       }
     });
-  } else editor.lines.forEach((line, i) => {if (line.box) put(line.box, (line.sfx ? 'sfx ' : '') + (editor.isPicked(i) ? 'on' : ''), label(i), i)});
+  } else editor.lines.forEach((line, i) => {if (line.box) put(line.box, (line.sfx ? 'sfx ' : '') + (editor.isPicked(i) ? 'on' : ''), label(i), i, line.quad)});
   paintPicks();
 }
 // dialogue is numbered 1, 2, 3; sound effects, kept after it, S1, S2

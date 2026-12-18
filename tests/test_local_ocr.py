@@ -973,6 +973,65 @@ class TestV020Upgrades(unittest.TestCase):
         bounded = ruby.box_with_furigana(gray, (65, 58, 211, 88), "｜冒険者《ぼうけんしゃ》", neighbours=[(20, 58, 63, 88)])
         self.assertGreaterEqual(bounded[0], 64)
 
+    def test_perspective_crop_and_read_region_quad_maps_back(self) -> None:
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        capped, _ = LocalOcr._perspective_crop(
+            Image.new("RGB", (200, 300)),
+            [(-4000.0, -4000.0), (4000.0, -4000.0), (4000.0, 4000.0), (-4000.0, 4000.0)],
+        )
+        self.assertEqual(capped.size, (400, 600))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "p.png"
+            Image.new("RGB", (400, 600), (255, 255, 255)).save(p)
+            ocr = LocalOcr()
+            ocr._load_now = lambda: "CPU"
+            ocr._retake_card = lambda: None
+            ocr._read_blocks = lambda crop, **_kw: [("真理峰探偵学園", (0, 0, crop.width, crop.height), False)]
+            ocr._candidates = lambda *a, **k: []
+            quad = [(100.0, 260.0), (300.0, 160.0), (300.0, 240.0), (100.0, 340.0)]
+            with patch.object(ocr, "_region_text_ok", side_effect=lambda _c, _g, _b, t, **_kw: t):
+                res = ocr.read_region(p, (100, 160, 300, 340), quad=quad)
+            self.assertEqual(len(res), 1)
+            self.assertEqual(res[0]["text"], "真理峰探偵学園")
+            self.assertEqual(res[0]["box_2d"], [267, 250, 567, 750])
+            expected_quad = [[250, 433], [750, 267], [750, 400], [250, 567]]
+            for got, exp in zip(res[0]["quad"], expected_quad, strict=True):
+                self.assertAlmostEqual(got[0], exp[0], delta=2)
+                self.assertAlmostEqual(got[1], exp[1], delta=2)
+
+    def test_api_read_region_quad_and_set_lines_preserves_quad(self) -> None:
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from mofu.app import Api
+        from mofu.core.library import Library
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        page = root / "1.png"
+        Image.new("RGB", (200, 300), (255, 255, 255)).save(page)
+        seen_quads: list = []
+        sample_quad = [[100, 400], [900, 200], [900, 500], [100, 700]]
+        engine = mock.Mock(furigana=False, sfx=False, devices=lambda: None)
+        engine.read_region.side_effect = (
+            lambda _path, _pixels, **kw: seen_quads.append(kw.get("quad")) or [
+                {"id": 1, "text": "abc", "box_2d": [200, 100, 700, 900], "quad": sample_quad, "manual": True}
+            ]
+        )
+        api = Api(Library(root / "data"), engine)
+        api.open_paths([str(page)])
+        out = api.read_region(0, [0.1, 0.4, 0.9, 0.2, 0.9, 0.5, 0.1, 0.7])
+        self.assertEqual(seen_quads, [[(20.0, 120.0), (180.0, 60.0), (180.0, 150.0), (20.0, 210.0)]])
+        self.assertEqual(out["lines"][0]["quad"], sample_quad)
+        api.set_lines(0, [{"s": "abc", "box": [200, 100, 700, 900], "quad": sample_quad, "manual": True}])
+        self.assertEqual(api._chapter.pages[0][0]["quad"], sample_quad)
+
 
 if __name__ == "__main__":
     unittest.main()
