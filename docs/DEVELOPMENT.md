@@ -11,10 +11,10 @@ uv sync
 uv run mofu
 ```
 
-**Developer mode** (optional — turn it on in **Settings → General → Developer mode** for UI labeling & inspection, or launch with `MOFU_DEV="1"` when also tuning detector thresholds and debugging with online `askAI`):
+**Developer mode** (optional — turn it on in **Settings → General → Developer mode** for in-app data labeling, or launch with `MOFU_DEV="1"` to inspect all detector candidates, tune detector thresholds, and use online `askAI`):
 
-- `Ctrl+D` shows every candidate box of the detector with its confidence, and the `M` label and confidence of hand-marked areas.
-- Adds **Add without OCR** on the selection bar (saves raw `box`/`quad` geometry with `"hand": true`) and **Adjust box** when a single line is selected (edit its 2D/3D frame without losing its text).
+- In-app (**Settings → Developer mode**): unlocks **Add without OCR** on the selection bar (saves raw `box`/`quad` geometry with `"hand": true`), **Adjust box** (edit an existing box's 2D/3D frame without losing its text), a quick **SFX** toggle button, and a first-time overwrite warning before re-reading or resetting edited pages.
+- Launched with `MOFU_DEV="1"`: also unlocks `Ctrl+D` (show every candidate box with its confidence and `M` manual tags), **Settings → Detection** thresholds, and online `askAI` debug.
 - Split contributed `.mofu` project files + images cleanly into independent `detector/` (`labels_bbox` + `labels_obb`) and `ocr/` (warped upright crops + `labels.jsonl` with furigana & plain text) datasets (see [CONTRIBUTING_DATA.md](CONTRIBUTING_DATA.md)):
 
 ```powershell

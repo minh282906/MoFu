@@ -760,7 +760,8 @@ class TestV020Upgrades(unittest.TestCase):
             Image.new("RGB", (600, 800), (255, 255, 255)).save(p)
             ocr = LocalOcr()
             ocr._load_now = lambda: "CPU"
-            ocr._read_blocks = lambda crop, **_kw: [("テスト", (10, 10, 90, 50), False)]
+            ocr._read_blocks = lambda *_a, **_kw: self.fail("_read_blocks must not run for rotated crops")
+            ocr._read_speech = lambda *_a, **_kw: "テスト"
             ocr._candidates = lambda *a, **k: []
             with patch.object(ocr, "_region_text_ok", side_effect=lambda _c, _g, _b, t, **_kw: t):
                 res = ocr.read_region(p, (200, 300, 320, 380), angle=30.0)
@@ -990,7 +991,8 @@ class TestV020Upgrades(unittest.TestCase):
             ocr = LocalOcr()
             ocr._load_now = lambda: "CPU"
             ocr._retake_card = lambda: None
-            ocr._read_blocks = lambda crop, **_kw: [("真理峰探偵学園", (0, 0, crop.width, crop.height), False)]
+            ocr._read_blocks = lambda *_a, **_kw: self.fail("_read_blocks must not run for 3D quad crops")
+            ocr._read_speech = lambda *_a, **_kw: "真理峰探偵学園"
             ocr._candidates = lambda *a, **k: []
             quad = [(100.0, 260.0), (300.0, 160.0), (300.0, 240.0), (100.0, 340.0)]
             with patch.object(ocr, "_region_text_ok", side_effect=lambda _c, _g, _b, t, **_kw: t):

@@ -203,6 +203,7 @@ body.marking .pick-quad .pick-poly,body.shift-marking .pick-quad .pick-poly{poin
 #picks kbd,#boxedit kbd{font-size:10px;line-height:15px;padding:0 5px;min-width:0;border-bottom-width:1px;opacity:.85}
 #picks .read kbd{background:#0002;border-color:#0003;color:var(--field)}
 :root[data-theme=light] #picks .read kbd{background:#fff3;border-color:#fff5;color:#fff}
+#boxedit .togglesfx[aria-pressed=true]{background:#2f86d62b;border-color:#2f86d6;color:#2f86d6}
 #list li.none{display:block;border:0;padding:18px;color:var(--dim)}
 #list li.none:hover{background:none}
 dialog{margin:auto;border:1px solid var(--line);border-radius:4px;background:var(--chrome);color:var(--ink);padding:18px 20px;
@@ -210,7 +211,9 @@ dialog{margin:auto;border:1px solid var(--line);border-radius:4px;background:var
 dialog::backdrop{background:#0006}
 dialog h3{font:600 14px "Segoe UI",sans-serif;margin-bottom:8px}
 dialog p{margin-bottom:6px;white-space:pre-line;overflow-wrap:anywhere}
-dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+dialog .actions{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:16px}
+dialog .ask-check{margin-right:auto;display:inline-flex;align-items:center;gap:6px;color:var(--dim);cursor:pointer;user-select:none}
+dialog .ask-check input{accent-color:var(--accent);cursor:pointer}
 dialog button{border:1px solid var(--line);border-radius:3px;background:var(--panel);height:28px;padding:0 14px}
 dialog button:hover{background:var(--hover)}
 dialog button.main{background:var(--accent);color:var(--field);border-color:var(--accent);font-weight:600}

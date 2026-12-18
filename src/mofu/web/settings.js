@@ -124,7 +124,7 @@ function paintKeys(){
   const w = t(), wanted = ($('#keysearch')?.value || '').toLowerCase();
   let group = '', html = '';
   for (const [g, name] of ACTIONS){
-    if (name === 'seeBoxes' && !(prefs.dev_env || draft.dev_mode)) continue;
+    if (name === 'seeBoxes' && !prefs.dev_env) continue;
     if (name === 'askAI' && !prefs.dev_env) continue;
     const key = keyOf(name, draft.keys);
     if (wanted && !(w[name] + ' ' + pretty(key)).toLowerCase().includes(wanted)) continue;
@@ -179,12 +179,10 @@ function applySettings(){
   furiExport = draft.furigana_export; api.set_setting('furigana_export', furiExport);
   prefs.dev_mode = !!draft.dev_mode; api.set_setting('dev_mode', prefs.dev_mode);
   prefs.dev = !!(prefs.dev_env || prefs.dev_mode);
-  $('[data-tip="seeBoxes"]').hidden = !prefs.dev;
+  $('[data-tip="seeBoxes"]').hidden = !prefs.dev_env;
   $('[data-tip="askAI"]').hidden = !prefs.dev_env;
-  if (!prefs.dev){
-    draft.seeAll = false;
-    if (editingBox) cancelBoxEdit();
-  }
+  if (!prefs.dev_env) draft.seeAll = false;
+  if (!prefs.dev && editingBox) cancelBoxEdit();
   const d = draft.detect;
   if (draft.touched && d.conf >= 0 && d.conf < 1 && d.iou > 0 && d.iou <= 1 && d.imgsz >= 320 && d.imgsz <= 2560 && d.imgsz % 32 === 0)
     api.set_setting('detect', d);

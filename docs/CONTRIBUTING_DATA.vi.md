@@ -11,13 +11,14 @@ Mỗi file dự án `.mofu` đã chứa đầy đủ dữ liệu cho cả **dò 
 ### 1. Chuẩn bị & bật Chế độ nhà phát triển
 - Chỉ gửi những bộ/trang **bạn có quyền chia sẻ**.
 - Mở **MoFu** → **Cài đặt → Chung → bật `Chế độ nhà phát triển`** → bấm **OK** (bấm dấu `?` ngay cạnh tiêu đề để xem tóm tắt nhanh).
-  - Bật mục này trên bản `.exe`/`.zip` sẽ mở: **Thêm không đọc**, **Chỉnh khung**, và **Xem mọi khung (`Ctrl+D`)**.
+  - Bật mục này trên bản `.exe`/`.zip` sẽ mở: **Thêm không đọc**, **Chỉnh khung**, và **nút đổi nhanh SFX** (còn phần xem mọi khung `Ctrl+D` kèm độ tin cậy và chỉnh siêu tham số vẫn chỉ mở khi chạy với `MOFU_DEV=1`).
+- Nếu bấm chạy lại trang/chương (`F5`/`F6`) hoặc trả trang về bản gốc khi đang bật chế độ này, app sẽ cảnh báo lần đầu (có ô tick *Không hỏi lại*) để tránh ghi đè nhầm khung bạn đã sửa.
 
 ### 2. Rà soát và gán nhãn trên từng trang
 1. Mở thư mục ảnh và chạy đọc tự động trước (`F5`/`F6`) cho nhanh (hoặc bỏ qua nếu muốn tự vẽ tay từ đầu).
 2. Kiểm tra từng dòng ở cột phải:
    - Sửa chữ và furigana sai theo quy ước `漢字《かんじ》`, dùng `｜từ ghép《...》` khi một cách đọc trải dài qua nhiều chữ Hán.
-   - Đưa đúng các tiếng động vẽ trên tranh sang nhóm **SFX**.
+   - Đưa đúng các tiếng động vẽ trên tranh sang nhóm **SFX** (kéo sang mục SFX hoặc chọn dòng rồi bấm nút **SFX** cạnh *Chỉnh khung*).
    - Xoá khung rác/nhiễu.
 3. Chỉnh khung và thêm khung sót:
    - **Khung bị lệch mép:** bấm chọn khung đó trên trang → bấm **Chỉnh khung** ở cạnh dưới → kéo 4 cạnh, xoay 2D hoặc kéo 4 chấm góc 3D cho khít sát chữ → nhấn `Enter` để lưu (giữ nguyên chữ đã đọc).

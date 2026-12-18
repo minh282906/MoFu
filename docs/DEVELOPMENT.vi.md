@@ -11,10 +11,10 @@ uv sync
 uv run mofu
 ```
 
-**Chế độ nhà phát triển** (tuỳ chọn — bật trong **Cài đặt → Chung → Chế độ nhà phát triển** để gán nhãn & kiểm tra khung ngay trên app, hoặc chạy với `MOFU_DEV="1"` khi cần mở thêm tab chỉnh tham số bộ dò và nút debug `askAI` online):
+**Chế độ nhà phát triển** (tuỳ chọn — bật trong **Cài đặt → Chung → Chế độ nhà phát triển** để dùng bộ công cụ gán nhãn ngay trên app, hoặc chạy với `MOFU_DEV="1"` khi cần xem mọi khung ứng viên, chỉnh siêu tham số bộ dò và nút debug `askAI` online):
 
-- Mở nút `Ctrl+D` (soi mọi khung ứng viên của bộ dò kèm độ tin cậy, và hiện nhãn `M` + độ tin cậy của khung khoanh tay).
-- Bổ sung nút **Thêm không đọc** trên thanh khung khoanh (lưu thẳng `box`/`quad` gắn cờ `"hand": true`) và nút **Chỉnh khung** khi chọn 1 dòng có sẵn (kéo sửa khung 2D/3D mà vẫn giữ nguyên chữ).
+- Trong app (**Settings → Chế độ nhà phát triển**): bổ sung nút **Thêm không đọc** trên thanh khung khoanh (lưu thẳng `box`/`quad` gắn cờ `"hand": true`), **Chỉnh khung** (kéo sửa khung 2D/3D giữ nguyên chữ), nút chuyển nhanh **SFX**, và cảnh báo trước khi chạy lại/đặt lại đè lên khung đã sửa.
+- Chạy kèm `MOFU_DEV="1"`: mở thêm nút `Ctrl+D` (soi mọi khung ứng viên của bộ dò kèm độ tin cậy), tab **Cài đặt → Dò khung** (ngưỡng `conf` / `iou` / `imgsz` / `tighten`), và nút debug `askAI` online.
 - Tách sạch file `.mofu` + ảnh đóng góp thành 2 tập `detector/` (`labels_bbox` + `labels_obb`) và `ocr/` (mảnh crop đã duỗi thẳng + `labels.jsonl` gồm furigana & chữ thuần; xem thêm [CONTRIBUTING_DATA.vi.md](CONTRIBUTING_DATA.vi.md)) bằng lệnh:
 
 ```powershell

@@ -149,7 +149,20 @@ function syncBoxEditPill(){
   const line = editor.current >= 0 ? editor.lines[editor.current] : null;
   const show = !!(prefs.dev && chapter && !editingBox && !picks.length && !quiet() && !singleRun && editor.selected().length === 1 && line?.box);
   bar.hidden = !show;
-  if (show) bar.querySelector('.editbox').textContent = t().editBox;
+  if (show){
+    bar.querySelector('.editbox').textContent = t().editBox;
+    const sfxBtn = bar.querySelector('.togglesfx');
+    if (sfxBtn){sfxBtn.textContent = 'SFX'; sfxBtn.setAttribute('aria-pressed', !!line.sfx)}
+  }
+}
+function toggleSelectedSfx(){
+  if (!prefs.dev || editingBox || quiet() || editor.current < 0) return;
+  const line = editor.lines[editor.current];
+  if (!line) return;
+  const next = !line.sfx;
+  editor.replaceLine(editor.current, {sfx: next});
+  if (next && !prefs.sfx_open) openEffects(true);
+  changed(); paint();
 }
 function keepPicks(){
   if (!picks.length || editingBox || quiet()) return;

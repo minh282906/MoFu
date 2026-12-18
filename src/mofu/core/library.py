@@ -17,7 +17,7 @@ RECENT_LIMIT = 12
 DEFAULTS = {"lang": "vi", "theme": "dark", "navw": 140, "right": 400, "nonav": False, "furigana_export": True,
             "furigana_read": True, "sound": True, "shift_mark": "drag", "one_click_edit": False, "app_one_click_edit": True,
             "sfx_read": True, "sfx_export": True, "sfx_open": True, "note_export": True, "notes_all": False, "dev_mode": False,
-            "textsize": 21, "keys": {}, "detect": {}, "update_check": True, "update_skipped": ""}
+            "dev_warn_skip": False, "textsize": 21, "keys": {}, "detect": {}, "update_check": True, "update_skipped": ""}
 PROJECT_SUFFIX = ".mofu"
 DROPPED = "dropped"                    # in the data folder: copies of files dropped on the browser (core/dropped.py)    # a chapter's text in a file that lies beside its pages and travels with them
 

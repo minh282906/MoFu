@@ -71,8 +71,16 @@ async function readPicks(){
   editor.appendReadLines(added); changed(); paint();     // at the end; effects stay last
   if (stopped) toast(t().stopped);
 }
+async function confirmDevOverwrite(){
+  if (!prefs.dev || prefs.dev_warn_skip) return true;
+  const res = await ask(t().devWarnTitle, t().devWarnBody, [[t().cancel, false, false], [t().devWarnOk, true, true]], t().dontAskAgain);
+  if (!res || !res.value) return false;
+  if (res.checked){prefs.dev_warn_skip = true; api.set_setting('dev_warn_skip', true)}
+  return true;
+}
 async function reread(){
   if (!chapter || quiet()) return;
+  if ((chapter.counts[index] != null || editor.lines.length) && !(await confirmDevOverwrite())) return;
   cancelBoxEdit();
   await flush();
   const page = index, key = chapter;
@@ -101,6 +109,7 @@ async function askAI(){
 }
 async function resetPage(){
   if (!chapter) return;
+  if (!(await confirmDevOverwrite())) return;
   cancelBoxEdit();
   await flush();                                        // the notes come back with the machine's lines
   const page = index, original = await api.original(page);
@@ -114,7 +123,10 @@ async function readChapter(){
   batch = newBatch(index);
   let redo = false, total = await api.start_batch(false);
   if (total === 0){
-    if (await ask(t().allReadTitle, t().allRead, [[t().cancel, false], [t().again, true]])){redo = true; total = await api.start_batch(true)}
+    const go = prefs.dev && !prefs.dev_warn_skip
+      ? await confirmDevOverwrite()
+      : await ask(t().allReadTitle, t().allRead, [[t().cancel, false], [t().again, true]]);
+    if (go){redo = true; total = await api.start_batch(true)}
   }
   if (total <= 0){batch = null; return}
   batch.redo = redo;

@@ -115,7 +115,7 @@ const ACTIONS = [
 ];
 // developer view: every box the detector proposes, with its confidence
 function toggleSeen(){
-  if (!prefs.dev || !chapter) return;
+  if (!prefs.dev_env || !chapter) return;
   prefs.seeAll = !prefs.seeAll; seen = null;
   $('[data-tip="seeBoxes"]').setAttribute('aria-pressed', prefs.seeAll);
   paintBoxes(); if (prefs.seeAll) lookAtAll();

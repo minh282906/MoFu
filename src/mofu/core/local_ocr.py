@@ -1283,12 +1283,13 @@ class LocalOcr:
         scaled = used.imgsz * max(crop.size) / max(page.size)
         size = min(used.imgsz, max(REGION_MIN_SIDE, -(-int(scaled) // 32) * 32))
         region_settings = replace(used, imgsz=size)
-        found_raw = self._read_blocks(crop, settings=region_settings, region_check=True)
         found: list[tuple[str, tuple, bool]] = []
-        for text, box, sfx in found_raw:
-            kept = self._region_text_ok(crop, crop_gray, box, text, from_detector=True)
-            if kept:
-                found.append((kept, box, sfx))
+        if not warped_shape:
+            found_raw = self._read_blocks(crop, settings=region_settings, region_check=True)
+            for text, box, sfx in found_raw:
+                kept = self._region_text_ok(crop, crop_gray, box, text, from_detector=True)
+                if kept:
+                    found.append((kept, box, sfx))
         manual_fallback = False
         if not found:
             raw_text = self._read_speech(crop, crop_gray, (0, 0, *crop.size), require_dark_patch=False, region_check=True)

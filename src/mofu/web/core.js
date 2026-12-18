@@ -28,12 +28,27 @@ function toast(message, at){const el = $('#toast'); el.hidden = true; void el.of
 // a count that goes up: the words change in place, since showing the box again would make it blink
 function progress(message){const el = $('#toast'); if (el.hidden || el.classList.contains('at')) toast(message);
   el.textContent = message; clearTimeout(toast.timer); toast.timer = setTimeout(() => el.hidden = true, 10000)}
-function ask(title, message, buttons){
+function ask(title, message, buttons, checkLabel){
   const d = $('#ask'); d.querySelector('h3').textContent = title; d.querySelector('p').textContent = message;
   return new Promise(done => {
-    d.querySelector('.actions').replaceChildren(...buttons.map(([label, value, main]) => {
+    let cb = null;
+    const nodes = [];
+    if (checkLabel){
+      const wrap = document.createElement('label');
+      wrap.className = 'ask-check';
+      cb = document.createElement('input');
+      cb.type = 'checkbox';
+      const span = document.createElement('span');
+      span.textContent = checkLabel;
+      wrap.append(cb, span);
+      nodes.push(wrap);
+    }
+    for (const [label, value, main] of buttons){
       const b = document.createElement('button'); b.textContent = label; if (main) b.className = 'main';
-      b.onclick = () => {d.close(); done(value)}; return b}));
+      b.onclick = () => {d.close(); done(cb ? {value, checked: cb.checked} : value)};
+      nodes.push(b);
+    }
+    d.querySelector('.actions').replaceChildren(...nodes);
     d.oncancel = () => done(null);
     d.showModal(); d.querySelector('.main')?.focus();
   });
