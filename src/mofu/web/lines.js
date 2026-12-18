@@ -107,15 +107,17 @@ async function flush(){
   }
   await flushing;
 }
-const undo = () => {if (editor.undo()){document.activeElement?.blur(); changed(); paint()}};
-const redo = () => {if (editor.redo()){document.activeElement?.blur(); changed(); paint()}};
+const undo = () => {cancelBoxEdit(); if (editor.undo()){document.activeElement?.blur(); changed(); paint()}};
+const redo = () => {cancelBoxEdit(); if (editor.redo()){document.activeElement?.blur(); changed(); paint()}};
 function removeLine(i = editor.current){
+  cancelBoxEdit();
   const keepSelect = !document.activeElement?.matches?.('.t');
   if (!editor.removeLines(i)) return;
   changed(); paint();
   if (keepSelect && editor.current >= 0) rowOf(editor.current)?.querySelector('.n')?.focus({preventScroll: true});
 }
 function moveLine(step){
+  cancelBoxEdit();
   const wasEditing = document.activeElement?.matches?.('.t');
   const at = wasEditing ? caret(document.activeElement)[0] : undefined;
   if (!editor.moveLines(step)) return;
@@ -136,7 +138,7 @@ function stepSelect(step, extend){
   if (extend) selectRange(next, true); else select(next, true);
   if (inList) rowOf(next)?.querySelector('.n')?.focus({preventScroll: true});
 }
-function addLine(){if (!chapter) return; const at = editor.addLine(); changed(); paint(); if (at >= 0) edit(at, 0)}
+function addLine(){if (!chapter) return; cancelBoxEdit(); const at = editor.addLine(); changed(); paint(); if (at >= 0) edit(at, 0)}
 
 function commitEdit(field, i){
   editor.endEdit(i);

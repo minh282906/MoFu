@@ -73,6 +73,7 @@ async function readPicks(){
 }
 async function reread(){
   if (!chapter || quiet()) return;
+  cancelBoxEdit();
   await flush();
   const page = index, key = chapter;
   startSingle('page', t().readingPage);
@@ -86,7 +87,7 @@ async function reread(){
 }
 // developer aid: one box, read online, to compare with the models here
 async function askAI(){
-  if (!prefs.dev || !chapter || quiet()) return;
+  if (!prefs.dev_env || !chapter || quiet()) return;
   const line = editor.lines[editor.current], page = index, key = chapter;
   if (!line?.box) return toast(t().pickLine);
   await flush();
@@ -100,6 +101,7 @@ async function askAI(){
 }
 async function resetPage(){
   if (!chapter) return;
+  cancelBoxEdit();
   await flush();                                        // the notes come back with the machine's lines
   const page = index, original = await api.original(page);
   if (page !== index) return;

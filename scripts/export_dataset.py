@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shutil
@@ -40,18 +41,17 @@ def _collect_projects(inputs: list[Path]) -> list[Path]:
     return found
 
 
-def _resolve_page(project_dir: Path, entry: dict, hash_index: dict[str, Path]) -> Path | None:
-    rel = (project_dir / entry["file"]).resolve()
-    if rel.is_file():
+def _resolve_page(project_dir: Path, entry: dict, hash_cache: dict[Path, dict[str, Path]]) -> Path | None:
+    root = project_dir.resolve()
+    rel = (root / str(entry["file"])).resolve()
+    if rel.is_relative_to(root) and rel.is_file():
         return rel
     digest = entry.get("hash")
     if isinstance(digest, str) and digest:
-        return hash_index.get(digest)
+        if root not in hash_cache:
+            hash_cache[root] = {page_hash(f): f for f in find_pages([root], limit=None)}
+        return hash_cache[root].get(digest)
     return None
-
-
-def _build_hash_index(folder: Path) -> dict[str, Path]:
-    return {page_hash(f): f for f in find_pages([folder], limit=None)}
 
 
 def _yolo_bbox_line(cls_id: int, box: list) -> str:
@@ -108,6 +108,9 @@ def export_projects(inputs: list[Path], out_dir: Path, only_hand: bool = False) 
         if not entries:
             continue
         pdir = project.parent
+        proj_tag = hashlib.sha1(project.stem.encode("utf-8")).hexdigest()[:6]
+        proj_prefix = _slug(project.stem)
+        proj_slug = f"{proj_prefix}_{proj_tag}" if proj_prefix else f"p_{proj_tag}"
         for entry in entries:
             lines = entry.get("lines")
             if not isinstance(lines, list) or not lines:
@@ -119,14 +122,11 @@ def export_projects(inputs: list[Path], out_dir: Path, only_hand: bool = False) 
             ]
             if not filtered:
                 continue
-            rel = (pdir / entry["file"]).resolve()
-            if not rel.is_file() and pdir not in hash_cache:
-                hash_cache[pdir] = _build_hash_index(pdir)
-            img_path = _resolve_page(pdir, entry, hash_cache.get(pdir, {}))
+            img_path = _resolve_page(pdir, entry, hash_cache)
             if img_path is None:
                 continue
 
-            base = _slug(f"{project.stem}_{img_path.stem}")
+            base = f"{proj_slug}_{_slug(img_path.stem)}"
             slug = base
             seq = 1
             while slug in used_slugs:

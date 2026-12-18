@@ -11,18 +11,17 @@ uv sync
 uv run mofu
 ```
 
-**Chế độ nhà phát triển / Gán nhãn** (tuỳ chọn — bật ngay trong **Cài đặt → Chung → Chế độ nhà phát triển / Gán nhãn**, hoặc chạy bằng `MOFU_DEV="1"` nếu cần thêm nút debug `askAI` online):
+**Chế độ nhà phát triển** (tuỳ chọn — bật trong **Cài đặt → Chung → Chế độ nhà phát triển** để gán nhãn & kiểm tra khung ngay trên app, hoặc chạy với `MOFU_DEV="1"` khi cần mở thêm tab chỉnh tham số bộ dò và nút debug `askAI` online):
 
 - Mở nút `Ctrl+D` (soi mọi khung ứng viên của bộ dò kèm độ tin cậy, và hiện nhãn `M` + độ tin cậy của khung khoanh tay).
-- Mở mục tinh chỉnh ngưỡng/tham số bộ dò trong **Cài đặt → Dò khung**.
 - Bổ sung nút **Thêm không đọc** trên thanh khung khoanh (lưu thẳng `box`/`quad` gắn cờ `"hand": true`) và nút **Chỉnh khung** khi chọn 1 dòng có sẵn (kéo sửa khung 2D/3D mà vẫn giữ nguyên chữ).
-- Tách sạch file `.mofu` + ảnh đóng góp thành 2 tập `detector/` (`labels_bbox` + `labels_obb`) và `ocr/` (mảnh crop đã duỗi thẳng + `labels.jsonl` gồm furigana & chữ thuần) bằng lệnh:
+- Tách sạch file `.mofu` + ảnh đóng góp thành 2 tập `detector/` (`labels_bbox` + `labels_obb`) và `ocr/` (mảnh crop đã duỗi thẳng + `labels.jsonl` gồm furigana & chữ thuần; xem thêm [CONTRIBUTING_DATA.vi.md](CONTRIBUTING_DATA.vi.md)) bằng lệnh:
 
 ```powershell
 uv run python scripts/export_dataset.py <thư-mục-hoặc-file-mofu> -o dataset_out
 ```
 
-Tuỳ chọn biến môi trường (bật thêm `askAI` online khi debug):
+Chạy kèm `MOFU_DEV="1"` để mở thêm tab tinh chỉnh siêu tham số **Cài đặt → Dò khung** và `askAI` online:
 
 ```powershell
 $env:MOFU_DEV="1"; uv run mofu

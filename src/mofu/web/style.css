@@ -263,6 +263,8 @@ body.shift-marking .box{pointer-events:none}
 .opt input[type=checkbox]{width:15px;height:15px;accent-color:var(--accent);justify-self:start}
 .opt.plain input[type=checkbox]{justify-self:end;cursor:pointer}
 .opt small{display:block;color:var(--dim);line-height:1.35;margin-top:2px}
+#settings .help-dot{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-left:5px;padding:0;border-radius:50%;border:1px solid var(--soft);background:var(--panel);color:var(--dim);font:600 11px/1 "Segoe UI",sans-serif;vertical-align:middle;cursor:pointer}
+#settings .help-dot:hover{color:var(--ink);border-color:var(--accent)}
 #savemenu{position:fixed;z-index:10;min-width:260px;padding:5px;background:var(--chrome);border:1px solid var(--line);border-radius:5px;box-shadow:0 8px 28px #0007;display:flex;flex-direction:column;gap:2px}
 #savemenu[hidden]{display:none}
 #savemenu button{display:flex;align-items:baseline;justify-content:space-between;gap:16px;width:100%;padding:7px 10px;border:0;border-radius:3px;background:none;color:var(--ink);text-align:left;cursor:pointer;font:inherit}

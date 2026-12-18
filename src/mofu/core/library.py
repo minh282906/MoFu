@@ -214,9 +214,15 @@ class Chapter:
     def export_text(self, furigana: bool, sfx: bool = True, notes: bool = True) -> str:
         blocks = []
         for index, label in enumerate(self.labels()):
-            lines = [("SFX: " if line.get("sfx") else "") + (line["s"] if furigana else strip_ruby(line["s"]))
-                     + ("\n  → " + line["note"].replace("\n", "\n    ") if notes and line.get("note") else "")
-                     for line in self.pages.get(index, []) if sfx or not line.get("sfx")]
+            lines = []
+            for line in self.pages.get(index, []):
+                if not sfx and line.get("sfx"):
+                    continue
+                body = line["s"] if furigana else strip_ruby(line["s"])
+                note_suffix = "\n  → " + line["note"].replace("\n", "\n    ") if notes and line.get("note") else ""
+                if not body.strip() and not note_suffix:
+                    continue
+                lines.append(("SFX: " if line.get("sfx") and body.strip() else "") + body + note_suffix)
             blocks.append("\n".join([f"/{label}", *lines]))
         return "\n\n\n".join(blocks) + "\n"
 

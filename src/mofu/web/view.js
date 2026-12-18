@@ -28,6 +28,7 @@ view.addEventListener('wheel', e => {
   e.preventDefault(); step(Math.pow(1.15, -e.deltaY / (notch ? 100 : 40)), e.clientX, e.clientY);
 }, {passive:false});
 
+const QUAD_EDGES = {n: [0, 1, 2, 3], e: [1, 2, 3, 0], s: [2, 3, 0, 1], w: [3, 0, 1, 2]};
 const marking = on => {body.classList.toggle('marking', on); $('[data-tip="region"]').setAttribute('aria-pressed', on)};
 // areas marked on this page and not read yet, as {x1, y1, x2, y2, angle} shares of the page
 let picks = [];
@@ -108,8 +109,7 @@ function placedQuad(el, pts, W, H){
       r.style.top = `calc(${pts[i][1] * 100}% + ${(dy / len * 18).toFixed(1)}px)`;
     }
   }
-  const edges = {n: [0, 1, 2, 3], e: [1, 2, 3, 0], s: [2, 3, 0, 1], w: [3, 0, 1, 2]};
-  for (const [name, [i, j, oi, oj]] of Object.entries(edges)){
+  for (const [name, [i, j, oi, oj]] of Object.entries(QUAD_EDGES)){
     const h = el.querySelector(`[data-handle="${name}"]`);
     if (h){
       const mx = (pts[i][0] + pts[j][0]) / 2, my = (pts[i][1] + pts[j][1]) / 2;
@@ -126,13 +126,14 @@ function placedQuad(el, pts, W, H){
   }
 }
 function pickToGeometry(p, W, H){
+  const clamp = v => Math.round(Math.min(1, Math.max(0, v)) * 1000);
   if ((p.pts && p.pts.length === 4) || Math.abs(p.angle || 0) >= 0.5){
     const pts = (p.pts && p.pts.length === 4) ? p.pts : rectToPts(p, W, H);
-    const quad = pts.map(([x, y]) => [Math.round(x * 1000), Math.round(y * 1000)]);
+    const quad = pts.map(([x, y]) => [clamp(x), clamp(y)]);
     const xs = quad.map(q => q[0]), ys = quad.map(q => q[1]);
     return {box: [Math.min(...ys), Math.min(...xs), Math.max(...ys), Math.max(...xs)], quad};
   }
-  return {box: [Math.round(p.y1 * 1000), Math.round(p.x1 * 1000), Math.round(p.y2 * 1000), Math.round(p.x2 * 1000)], quad: null};
+  return {box: [clamp(p.y1), clamp(p.x1), clamp(p.y2), clamp(p.x2)], quad: null};
 }
 function lineToPick(line){
   if (line.quad && line.quad.length === 4){
@@ -164,6 +165,7 @@ function keepPicks(){
 function startBoxEdit(i){
   const line = editor.lines[i];
   if (!prefs.dev || !chapter || quiet() || !line?.box) return;
+  if (seen || prefs.seeAll) toggleSeen();
   cancelShiftDraw(); marking(false);
   editingBox = {idx: i};
   picks = [lineToPick(line)];
@@ -329,8 +331,7 @@ function editPick(e, idx, mode, el){
         const nextPts = orig.pts.map((q, i) => i === ci ? cand : q);
         if (isConvexQuad(nextPts, W, H)) p.pts = nextPts;
       } else {
-        const edgeMap = {n: [0, 1, 2, 3], e: [1, 2, 3, 0], s: [2, 3, 0, 1], w: [3, 0, 1, 2]};
-        const [i, j, oi, oj] = edgeMap[mode];
+        const [i, j, oi, oj] = QUAD_EDGES[mode];
         const mx = (orig.pts[i][0] + orig.pts[j][0]) / 2 * W, my = (orig.pts[i][1] + orig.pts[j][1]) / 2 * H;
         const ox = (orig.pts[oi][0] + orig.pts[oj][0]) / 2 * W, oy = (orig.pts[oi][1] + orig.pts[oj][1]) / 2 * H;
         const len = Math.hypot(mx - ox, my - oy) || 1;
@@ -455,7 +456,7 @@ function markArea(e){
 }
 // a click on a box selects its line; double-clicking opens it to edit; clicking the art lets go of the line
 view.addEventListener('click', e => {
-  if (panned || e.target.closest('.pick')) return;
+  if (panned || editingBox || e.target.closest('.pick')) return;
   const b = e.target.closest('.box[data-i]');
   if (b){
     document.activeElement?.blur();
@@ -468,7 +469,7 @@ view.addEventListener('click', e => {
   else {document.activeElement?.blur(); select(-1)}
 });
 view.addEventListener('dblclick', e => {
-  if (quiet()) return;
+  if (quiet() || editingBox) return;
   const b = e.target.closest('.box[data-i]');
   if (b) edit(+b.dataset.i);
 });

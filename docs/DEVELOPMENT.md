@@ -11,18 +11,17 @@ uv sync
 uv run mofu
 ```
 
-**Developer / labeling mode** (optional — turn it on in **Settings → General → Developer / labeling mode**, or launch with `MOFU_DEV="1"` when also debugging with online `askAI`):
+**Developer mode** (optional — turn it on in **Settings → General → Developer mode** for UI labeling & inspection, or launch with `MOFU_DEV="1"` when also tuning detector thresholds and debugging with online `askAI`):
 
 - `Ctrl+D` shows every candidate box of the detector with its confidence, and the `M` label and confidence of hand-marked areas.
-- Unlocks detector thresholds and parameters in **Settings → Detection**.
 - Adds **Add without OCR** on the selection bar (saves raw `box`/`quad` geometry with `"hand": true`) and **Adjust box** when a single line is selected (edit its 2D/3D frame without losing its text).
-- Split contributed `.mofu` project files + images cleanly into independent `detector/` (`labels_bbox` + `labels_obb`) and `ocr/` (warped upright crops + `labels.jsonl` with furigana & plain text) datasets using:
+- Split contributed `.mofu` project files + images cleanly into independent `detector/` (`labels_bbox` + `labels_obb`) and `ocr/` (warped upright crops + `labels.jsonl` with furigana & plain text) datasets (see [CONTRIBUTING_DATA.md](CONTRIBUTING_DATA.md)):
 
 ```powershell
 uv run python scripts/export_dataset.py <path-to-mofu-or-folder> -o dataset_out
 ```
 
-Environment variable option (also enables online `askAI` debug):
+Full developer launch with detector threshold tuning tab (**Settings → Detection**) + online `askAI`:
 
 ```powershell
 $env:MOFU_DEV="1"; uv run mofu

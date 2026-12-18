@@ -88,7 +88,7 @@ const check = (name, value) => `<input type="checkbox" data-set="${name}" ${valu
 const number = (name, value) => `<input type="number" step="any" data-det="${name}" value="${value}">`;
 function paintSettings(){
   const w = t(), d = draft.detect;
-  $('#settings .cats').innerHTML = `<h3>${w.settings}</h3>` + ['general', 'detect', 'shortcuts'].filter(c => c !== 'detect' || prefs.dev_env || draft.dev_mode)
+  $('#settings .cats').innerHTML = `<h3>${w.settings}</h3>` + ['general', 'detect', 'shortcuts'].filter(c => c !== 'detect' || prefs.dev_env)
     .map(c => `<button data-cat="${c}" aria-selected="${c === category}">${w[c]}</button>`).join('');
   $('#settings [data-act=cancel]').textContent = w.cancel; $('#settings [data-act=ok]').textContent = w.apply;
   const pane = $('#settings .pane');
@@ -107,7 +107,7 @@ function paintSettings(){
     option(w.sfxExport, check('sfx_export', draft.sfx_export)) +
     option(w.noteExport, check('note_export', draft.note_export)) +
     option(w.sound, check('sound', draft.sound), w.soundNote) +
-    option(w.devMode, check('dev_mode', draft.dev_mode), w.devNote);
+    option(`${w.devMode} <button type="button" class="help-dot" data-act="devInfo" aria-label="?">?</button>`, check('dev_mode', draft.dev_mode), w.devNote);
   else if (category === 'detect') pane.innerHTML =
     option(w.detector, `<select data-det="detector">${[['yolo+ogkalu', 'YOLO + ogkalu'], ['yolo', 'YOLO'], ['ogkalu', 'ogkalu']].map(([v, l]) => `<option value="${v}" ${d.detector === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`) +
     option(w.conf, number('conf', d.conf)) + option(w.conf2, number('conf2', d.conf2)) + option(w.sfx_conf, number('sfx_conf', d.sfx_conf)) + option(w.iou, number('iou', d.iou)) +
@@ -140,6 +140,7 @@ $('#settings').addEventListener('click', async e => {
   else if (b.dataset.clear){draft.keys[b.dataset.clear] = ''; paintKeys()}
   else if (b.dataset.act === 'resetkeys'){draft.keys = {}; paintKeys()}
   else if (b.dataset.act === 'recommended'){draft.detect = await api.detect_settings(draft.detect.detector); draft.touched = true; paintSettings()}
+  else if (b.dataset.act === 'devInfo') tell(t().devInfoTitle, t().devInfoBody);
   else if (b.dataset.act === 'cancel') $('#settings').close();
   else if (b.dataset.act === 'ok') applySettings();
 });
@@ -148,7 +149,6 @@ $('#settings').addEventListener('change', async e => {
   if (el.dataset.set){
     const name = el.dataset.set, value = el.type === 'checkbox' ? el.checked : el.value;
     draft[name] = (name === 'furigana_export' || name === 'one_click_edit') ? value === 'true' : value;
-    if (name === 'dev_mode') paintSettings();
   } else if (el.dataset.det){
     draft.touched = true;
     if (el.dataset.det === 'detector'){draft.detect = await api.detect_settings(el.value); paintSettings()}

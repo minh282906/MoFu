@@ -1118,6 +1118,71 @@ class TestV020Upgrades(unittest.TestCase):
         self.assertTrue((out / "ocr" / ocr_rows[0]["image"]).is_file())
         self.assertTrue((out / "ocr" / ocr_rows[1]["image"]).is_file())
 
+    def test_export_dataset_blocks_traversal_and_hashes_non_ascii_slugs(self) -> None:
+        import importlib.util
+        import json
+        import shutil
+        import tempfile
+        from pathlib import Path
+
+        spec = importlib.util.spec_from_file_location(
+            "export_dataset",
+            Path(__file__).resolve().parents[1] / "scripts" / "export_dataset.py",
+        )
+        assert spec is not None and spec.loader is not None
+        exporter = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(exporter)
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        outside = root / "secret.png"
+        Image.new("RGB", (100, 100), (200, 200, 200)).save(outside)
+
+        proj_dir = root / "contrib"
+        proj_dir.mkdir()
+        (proj_dir / "001.png").write_bytes(outside.read_bytes())
+        for title in ("シャーロック 1", "ミナミ 1"):
+            (proj_dir / f"{title}.mofu").write_text(json.dumps({
+                "mofu": 1,
+                "version": "0.2.0",
+                "name": title,
+                "pages": [
+                    {"file": "../secret.png", "hash": "missing", "lines": [{"s": "NG", "box": [10, 10, 90, 90]}]},
+                    {"file": "001.png", "hash": "unused", "lines": [{"s": "テスト", "box": [10, 10, 90, 90]}]},
+                ],
+            }, ensure_ascii=False), encoding="utf-8")
+
+        out = root / "out"
+        summary = exporter.export_projects([proj_dir], out)
+        self.assertEqual(summary["pages"], 2)
+        images = sorted(p.stem for p in (out / "detector" / "images").glob("*.png"))
+        self.assertEqual(len(images), 2)
+        self.assertNotEqual(images[0], images[1])
+        self.assertFalse(any("secret" in name for name in images))
+
+    def test_export_text_skips_empty_bbox_only_lines(self) -> None:
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from mofu.app import Api
+        from mofu.core.library import Library
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        page = root / "1.png"
+        Image.new("RGB", (200, 300), (255, 255, 255)).save(page)
+        engine = mock.Mock(furigana=False, sfx=False, devices=lambda: None)
+        api = Api(Library(root / "data"), engine)
+        api.open_paths([str(page)])
+        api.set_lines(0, [
+            {"s": "セリフ", "box": [10, 10, 100, 100]},
+            {"s": "", "box": [200, 200, 400, 400], "sfx": True, "hand": True, "manual": True},
+        ])
+        exported = api._chapter.export_text(True, sfx=True, notes=True)
+        self.assertEqual(exported, "/1.png\nセリフ\n")
+
 
 if __name__ == "__main__":
     unittest.main()

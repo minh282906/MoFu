@@ -59,7 +59,7 @@ MoFu bắt đầu từ [ObyG](https://github.com/HunderBlade/ObyG), một app OC
 
 ## Cần góp sức
 
-Không model nào trong MoFu do mình train; MoFu là phần keo dán chúng lại. Thứ giúp được nhiều nhất là một **model local nhỏ đọc chữ Nhật kèm luôn furigana**. Bạn có thể bật **Cài đặt → Chung → Chế độ nhà phát triển / Gán nhãn** để tự vẽ hoặc chỉnh lại khung 2D/3D ngay trên trang (có hoặc không cần chạy OCR) rồi lưu file `.mofu` cạnh ảnh. Nếu bạn có thể góp dữ liệu ảnh + `.mofu` mà bạn có quyền chia sẻ, công gán nhãn, sức mạnh tính toán hay một model tốt hơn, hoặc chỉ muốn báo chỗ MoFu đọc sai, hãy vào [thảo luận này](https://github.com/minh282906/MoFu/discussions/3) hoặc mở một issue.
+Không model nào trong MoFu do mình train; MoFu là phần keo dán chúng lại. Thứ giúp được nhiều nhất là một **model local nhỏ đọc chữ Nhật kèm luôn furigana**. Bạn có thể bật **Cài đặt → Chung → Chế độ nhà phát triển** để tự vẽ hoặc chỉnh lại khung 2D/3D ngay trên trang (có hoặc không cần chạy OCR) rồi lưu file `.mofu` cạnh ảnh — xem chi tiết ở [hướng dẫn đóng góp dữ liệu](docs/CONTRIBUTING_DATA.vi.md). Nếu bạn có thể góp dữ liệu ảnh + `.mofu` mà bạn có quyền chia sẻ, công gán nhãn, sức mạnh tính toán hay một model tốt hơn, hoặc chỉ muốn báo chỗ MoFu đọc sai, hãy vào [thảo luận này](https://github.com/minh282906/MoFu/discussions/3) hoặc mở một issue.
 
 ## Tìm hiểu thêm
 
