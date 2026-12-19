@@ -6,7 +6,7 @@ Read the text and the **furigana** of Japanese manga on your own computer: no ac
 
 https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
-> **Status:** experimental release `0.2.1` (patch for `0.2.0`). Fixed spaced kanji-as-furigana truncation (e.g. `｜第一秘匿講堂《事件現場》!`) on top of the `0.2.0` upgrades (`hayai-yolo26l-segmentation`, `PP-OCRv5_server_det`, `1959/2018` furigana accuracy, and rotatable/4-corner 3D manual selection boxes). See [Known limitations](#known-limitations) for what is still weak.
+> **Status:** experimental release `0.2.2` (patch for `0.2.1`). Reads tables and name lists row by row, and fixes text being lost when saving a `.mofu` project file. Built on the `0.2.0` upgrades (`hayai-yolo26l-segmentation`, `PP-OCRv5_server_det`, `1959/2018` furigana accuracy, and rotatable/4-corner 3D manual selection boxes). See [Known limitations](#known-limitations) for what is still weak.
 >
 > **Help wanted:** a small local model that reads Japanese text together with its furigana. [Read why, and how to help](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -21,9 +21,9 @@ https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
 The app works without a graphics card, but reading with furigana is slow (about 20 seconds a page, against 3 seconds with a card).
 
-**Option 1, zip (no install):** extract [`MoFu-0.2.1-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.1/MoFu-0.2.1-win64.zip) into a folder (keep the `models` folder with it) and run `MoFu.exe`.
+**Option 1, zip (no install):** extract [`MoFu-0.2.2-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.2/MoFu-0.2.2-win64.zip) into a folder (keep the `models` folder with it) and run `MoFu.exe`.
 
-**Option 2, installer:** run [`MoFu-Setup-0.2.1.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.1/MoFu-Setup-0.2.1.exe). No administrator rights needed.
+**Option 2, installer:** run [`MoFu-Setup-0.2.2.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.2/MoFu-Setup-0.2.2.exe). No administrator rights needed.
 
 Both files are also on the [**Releases**](https://github.com/minh282906/MoFu/releases/latest) page (too big for git: about 1.6 GB each, because they include the models).
 
