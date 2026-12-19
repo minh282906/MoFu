@@ -34,10 +34,18 @@ function paintSingle(){
   }
 }
 // whether two boxes [y1, x1, y2, x2] are the same piece of lettering
-const samePlace = (a, b) => {
+const boxesMeet = (a, b) => {
   const high = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), wide = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
   const area = x => Math.max(1, (x[2] - x[0]) * (x[3] - x[1]));
   return high > 0 && wide > 0 && high * wide >= 0.6 * area(a) && high * wide >= 0.5 * area(b);
+};
+// The upright boxes of tilted table rows cover one another; their own frames tell neighbouring rows apart.
+const samePlace = (a, b) => {
+  if (!boxesMeet(a.box, b.box)) return false;
+  if (!a.quad || !b.quad) return true;
+  const q = a.quad, short = Math.min(Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]));
+  const centre = l => [(l.quad[0][0] + l.quad[2][0]) / 2, (l.quad[0][1] + l.quad[2][1]) / 2], [ax, ay] = centre(a), [bx, by] = centre(b);
+  return Math.hypot(ax - bx, ay - by) < short / 2;
 };
 let readingPicks = false;
 async function readPicks(){
@@ -59,8 +67,8 @@ async function readPicks(){
       // Lines already there are never touched. A wide area adds only what is missing; an area holding nothing
       // new was drawn to have it read again, which is worth a line only where the reading now differs.
       const have = [...editor.lines, ...added].filter(l => l.box);
-      const fresh = result.lines.filter(n => !have.some(l => samePlace(n.box, l.box)));
-      added.push(...(fresh.length ? fresh : result.lines.filter(n => !have.some(l => l.s === n.s && samePlace(n.box, l.box)))));
+      const fresh = result.lines.filter(n => !have.some(l => samePlace(n, l)));
+      added.push(...(fresh.length ? fresh : result.lines.filter(n => !have.some(l => l.s === n.s && samePlace(n, l)))));
       found += result.lines.length;
       if (singleRun?.stopped){stopped = true; break}
     }

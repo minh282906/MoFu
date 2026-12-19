@@ -1,6 +1,7 @@
 """MoFu: opening a chapter, keeping the text, exporting it, and placing furigana (no models, no window)."""
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -18,7 +19,7 @@ from PIL import Image
 from mofu.app import Api
 from mofu.core import ruby
 from mofu.core.boxes import merge_effects, split_lumps
-from mofu.core.detectors import tighten_to_ink
+from mofu.core.detectors import DetectSettings, tighten_to_ink
 from mofu.core.furi_model import pick_device
 from mofu.core.images import find_pages
 from mofu.core.library import DEFAULTS, Library, carry_notes, project_pages
@@ -1230,24 +1231,78 @@ class TestMovedChapters(unittest.TestCase):
         self.assertEqual(len(api.recent()), 2)
 
 class TestTables(unittest.TestCase):
-    def read(self, boxes):
+    ROWS = [(x, y, x + w, y + 30) for y in (10, 60, 110) for x, w in ((200, 99), (10, 49))]
+
+    def read(self, boxes, tilted=None):
         engine = LocalOcr.__new__(LocalOcr)
-        quads = [([[a, b], [c, b], [c, d], [a, d]], 0.9, 0.9) for a, b, c, d in boxes]
+        def quads(boxes):
+            return [([[a, b], [c, b], [c, d], [a, d]], 0.9, 0.9) for a, b, c, d in boxes]
         detector = mock.MagicMock()
-        detector.detect_quads.return_value = quads
+        # tilted: what is seen on the picture as it is, `boxes` then being what is seen once it is turned level
+        detector.detect_quads.side_effect = lambda picture: tilted if tilted and picture.size == (600, 400) else quads(boxes)
         engine._ppocr_detector = lambda: detector
         engine._read_scored = lambda crop: (f"{crop.width}", [0.9])
         return engine._read_table(Image.new("RGB", (600, 400), "white"))
 
-    def test_a_table_is_read_cell_by_cell_row_by_row(self):
-        cells = [(x, y, x + w, y + 30) for y in (10, 60, 110) for x, w in ((200, 99), (10, 49))]
-        self.assertEqual(self.read(cells), "50 100 50 100 50 100")
+    def test_a_table_gives_one_line_per_row_cells_left_to_right(self):
+        rows = self.read(self.ROWS)
+        self.assertEqual([text for text, _ in rows], ["50 100"] * 3)
+        self.assertEqual(rows[0][1], [(10, 10), (300, 10), (300, 41), (10, 41)])
 
-    def test_vertical_speech_and_prose_with_furigana_are_not_tables(self):
-        self.assertEqual(self.read([(x, 10, x + 30, 300) for x in range(10, 400, 50)]), "")
+    def test_a_second_box_on_the_same_letters_is_read_once(self):
+        rows = self.read(self.ROWS + [(20, 12, 45, 38)])
+        self.assertEqual([text for text, _ in rows], ["50 100"] * 3)
+
+    def page_engine(self):
+        engine = LocalOcr.__new__(LocalOcr)
+        engine._load_now = engine._retake_card = lambda: None
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        Image.new("RGB", (500, 400), "white").save(folder / "p.png")
+        return engine, folder / "p.png"
+
+    def test_a_row_of_a_page_keeps_its_tilted_frame_inside_the_page(self):
+        engine, page = self.page_engine()
+        def blocks(image):
+            engine._row_quads = {(0, 10, 500, 90): [(-20, 40), (490, 10), (520, 60), (0, 90)]}
+            return [("一", (0, 10, 500, 90), False), ("二", (10, 200, 60, 300), False)]
+        engine._read_blocks = blocks
+        first, second = engine._read_page_now(page)
+        self.assertEqual(first["quad"], [[0, 100], [980, 25], [1000, 150], [0, 225]])
+        self.assertNotIn("quad", second)
+
+    def test_a_table_in_a_hand_drawn_frame_gives_one_tilted_line_per_row(self):
+        engine, page = self.page_engine()
+        engine.settings, engine.sfx = DetectSettings(), False
+        engine._candidates = lambda *a: []
+        engine._read_table = lambda crop: [("一", [(0, 0), (90, 10), (90, 40), (0, 30)]),
+                                           ("二", [(0, 50), (90, 60), (90, 90), (0, 80)])]
+        items = engine._read_region_now(page, (0, 0, 200, 100), quad=[(0, 0), (200, 0), (200, 100), (0, 100)])
+        self.assertEqual([i["text"] for i in items], ["一", "二"])
+        self.assertTrue(all(len(i["quad"]) == 4 for i in items))
+        self.assertLess(items[0]["quad"][0][1], items[0]["quad"][1][1])
+
+    def test_ranks_found_as_one_tall_box_are_cut_back_into_their_rows(self):
+        names = [(100, y, 250, y + 30) for y in (10, 45, 80, 150)]
+        rows = self.read(names + [(20, 10, 60, 110), (20, 150, 60, 180), (300, 150, 380, 180)])
+        self.assertEqual(len(rows), 4)
+        self.assertEqual([text for text, _ in rows[:3]], ["41 151"] * 3)
+
+    def test_a_tilted_table_is_levelled_and_its_rows_are_given_tilted(self):
+        slope = math.tan(math.radians(20))
+        seen = [([[x, y], [x + 100, y + 100 * slope], [x + 100, y + 30 + 100 * slope], [x, y + 30]], 0.9, 0.9)
+                for x in (50, 250) for y in (50, 120, 190)]
+        rows = self.read(self.ROWS, tilted=seen)
+        self.assertEqual(len(rows), 3)
+        (x1, y1), (x2, y2) = rows[0][1][:2]
+        self.assertAlmostEqual(math.degrees(math.atan2(y2 - y1, x2 - x1)), 20, delta=1)
+
+    def test_vertical_speech_columns_of_prose_and_prose_with_furigana_are_not_tables(self):
+        self.assertEqual(self.read([(x, 10, x + 30, 300) for x in range(10, 400, 50)]), [])
+        self.assertEqual(self.read([(x, y, x + 280, y + 25) for y in (10, 60, 110) for x in (5, 310)]), [])
         prose = [(x, y, x + 150, y + 40) for y in (40, 140, 240) for x in (10, 200)]
         ruby = [(x + 20, y - 18, x + 70, y) for x, y, *_ in prose]
-        self.assertEqual(self.read(prose + ruby), "")
+        self.assertEqual(self.read(prose + ruby), [])
 
 
 class TestMessagesFollowTheLanguage(_Case):

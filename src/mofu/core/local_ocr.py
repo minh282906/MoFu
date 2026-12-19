@@ -87,6 +87,7 @@ LIGHT_OGKALU_READ_PAD = 8      # tight margin so light-ground boxes do not pull 
 TABLE_AREA = 0.05      # of the page: only a block this large is looked at as a table
 TABLE_CELLS = 6        # lines of lettering before it can be one
 TABLE_ROWS = 3         # rows with two cells or more that make it one
+TABLE_LONG = 8         # cells this many times wider than high, on the whole, are lines of prose
 RUBY_HEIGHT = 0.7      # a line this much lower than the one under it is its furigana
 TABLE_SURE = 0.6       # mean confidence a cell's reading needs
 _JP_CHAR = re.compile(r"[ぁ-ゟァ-ヿ一-鿿々]")
@@ -506,12 +507,13 @@ class LocalOcr:
             return right_text + left_text
         return ""
 
-    def _read_table(self, image: Image.Image) -> str:
-        """A table or name list (rows of horizontal cells, maybe tilted) read cell by cell, "" for anything else.
+    def _read_table(self, image: Image.Image) -> list[tuple[str, list[tuple[int, int]]]]:
+        """[(text, its four corners on the image)], one per row, of a table or name list (rows of horizontal cells,
+        maybe tilted), [] for anything else.
         The reader is made for one speech bubble: given a whole table it answers with rubbish."""
         detector = self._ppocr_detector()
         if detector is None:
-            return ""
+            return []
         def tilt(picture: Image.Image) -> tuple[float, int]:
             """(median slope in degrees of the lines on the picture, how many lines)"""
             slopes = []
@@ -527,7 +529,7 @@ class LocalOcr:
 
         angle, lines = tilt(image)
         if lines < TABLE_CELLS or abs(angle) > 45:               # vertical lettering: ordinary manga text
-            return ""
+            return []
         upright = image
         if abs(angle) >= 3:
             angle += tilt(turned(angle))[0]                      # measured again on the nearly level block
@@ -536,33 +538,67 @@ class LocalOcr:
         for quad, *_ in detector.detect_quads(upright):
             xs, ys = [p[0] for p in quad], [p[1] for p in quad]
             cells.append((int(min(xs)), int(min(ys)), int(max(xs)) + 1, int(max(ys)) + 1))
+        # Short entries set close together under each other ("1位", "2位") are found as one tall box: cut it back.
+        usual = float(np.median([c[3] - c[1] for c in cells])) if cells else 0.0
+        for cell in list(cells):
+            x1, y1, x2, y2 = cell
+            stacked = round((y2 - y1) / usual) if usual and y2 - y1 > x2 - x1 else 1
+            if stacked >= 2:
+                cells.remove(cell)
+                edges = [y1 + (y2 - y1) * i // stacked for i in range(stacked + 1)]
+                cells += [(x1, top, x2, bottom) for top, bottom in zip(edges, edges[1:])]
+        # A stray box lying mostly on another one is a second look at the same letters: read once ("1位 1").
+        cells = [c for c in cells if not any(area(d) > area(c) and overlap_area(c, d) >= 0.6 * area(c) for d in cells)]
         if sum(c[2] - c[0] >= c[3] - c[1] for c in cells) < 0.8 * len(cells):
-            return ""
+            return []
         # Prose with furigana also lines up in "rows of cells": small print sitting right on top of larger
         # lettering. That is left to the ordinary reading and its furigana pass.
         ruby_like = sum(
             any(c[3] - c[1] < RUBY_HEIGHT * (d[3] - d[1]) and abs(d[1] - c[3]) <= 0.5 * (d[3] - d[1])
                 and min(c[2], d[2]) - max(c[0], d[0]) >= 0.5 * (c[2] - c[0]) for d in cells)
             for c in cells)
-        if ruby_like >= 2:
-            return ""
-        rows: list[list[tuple]] = []
-        for cell in sorted(cells, key=lambda c: c[1] + c[3]):
-            last = rows[-1][-1] if rows else None
-            if last and (cell[1] + cell[3]) / 2 < last[3] - 0.35 * (last[3] - last[1]):
-                rows[-1].append(cell)
-            else:
+        if ruby_like >= max(2, len(cells) // 5):              # a couple are specks of the pattern behind
+            return []
+        if np.median([(c[2] - c[0]) / (c[3] - c[1]) for c in cells]) >= TABLE_LONG:
+            return []                        # whole lines of prose side by side, not the cells of a table
+        rows: list[list[tuple]] = []         # built left to right, so that a row still sloping a little holds
+        for cell in sorted(cells):
+            near = [(abs(row[-1][1] + row[-1][3] - cell[1] - cell[3]) / 2, row) for row in rows]
+            gap, row = min(near, key=lambda n: n[0], default=(0.0, None))
+            if row is None or gap >= 0.5 * min(cell[3] - cell[1], row[-1][3] - row[-1][1]):
                 rows.append([cell])
+            else:
+                row.append(cell)
         if sum(len(row) >= 2 for row in rows) < TABLE_ROWS:
-            return ""
+            return []
+
+        turn = math.radians(angle if upright is not image else 0.0)
+        def back(x: float, y: float) -> tuple[float, float]:     # a point of the levelled picture, on the block
+            dx, dy = x - upright.width / 2, y - upright.height / 2
+            return (round(image.width / 2 + dx * math.cos(turn) - dy * math.sin(turn)),
+                    round(image.height / 2 + dx * math.sin(turn) + dy * math.cos(turn)))
+
         read = []
-        for row in rows:
-            for cell in sorted(row):
+        for row in sorted(rows, key=lambda r: sum(c[1] + c[3] for c in r) / len(r)):
+            texts, cells_read = [], []
+            for cell in row:
                 text, probs = self._read_scored(upright.crop(cell))
                 sure = not probs or sum(probs) / len(probs) >= TABLE_SURE    # the pattern behind reads as words
                 if sure and any(c.isalnum() for c in text) and not looped(text) and not gibberish(text):
-                    read.append(text)
-        return " ".join(read)
+                    texts.append(text)
+                    cells_read.append(cell)
+            if texts:
+                left, top = min(c[0] for c in cells_read), min(c[1] for c in cells_read)
+                right, bottom = max(c[2] for c in cells_read), max(c[3] for c in cells_read)
+                read.append((" ".join(texts), [back(left, top), back(right, top), back(right, bottom), back(left, bottom)]))
+        return read
+
+    @staticmethod
+    def _row(corners: list[tuple[int, int]], left: int, top: int) -> tuple[tuple, list]:
+        """(upright box, corners) of a table row, moved to where its block sits."""
+        moved = [(x + left, y + top) for x, y in corners]
+        xs, ys = [p[0] for p in moved], [p[1] for p in moved]
+        return (max(0, min(xs)), max(0, min(ys)), max(xs), max(ys)), moved
 
     def _ppocr_detector(self) -> PpOcrV5Detector | None:
         if self._ppocr_missing:
@@ -995,6 +1031,7 @@ class LocalOcr:
         self._tight_boxes = []
         self._skip_tighten = []
         self._detected_panels = []
+        self._row_quads: dict[tuple, list] = {}          # box of a table row -> its corners, which may be tilted
         confident, blockers, effects = self._detect(image) if settings is None else self._detect_with(image, used)
         tight_boxes, self._tight_boxes = self._tight_boxes, []
         skip_tighten, self._skip_tighten = self._skip_tighten, []
@@ -1065,7 +1102,10 @@ class LocalOcr:
                 shown_gray = np.asarray(shown.convert("L"), dtype=np.uint8)
             crop = shown.crop(crop_box)
             if area(box) >= TABLE_AREA * image.width * image.height and (table := self._read_table(crop)):
-                found.append([table, box, False])      # no furigana pass: it cannot take in a whole table
+                for row_text, corners in table:        # no furigana pass: it cannot take in a whole table
+                    row_box, on_page = self._row(corners, crop_box[0], crop_box[1])
+                    self._row_quads[row_box] = on_page
+                    found.append([row_text, row_box, False])
                 return
             text = self._read_speech(crop, gray, box, region_check=True) if region_check else self._read_speech(crop, gray, box)
             bh = box[3] - box[1]
@@ -1154,7 +1194,7 @@ class LocalOcr:
         for index, future in pending:           # the furigana of each block, in the order they were asked for
             found[index][0] = future.result()
         for entry in found:                     # speech boxes take in the small print beside them, read or not
-            if isinstance(entry, list):
+            if isinstance(entry, list) and entry[1] not in self._row_quads:
                 entry[1] = ruby.box_with_furigana(gray, entry[1], entry[0], [b for b in ordered_boxes if b != entry[1]])
         return self._join_letters(image, [tuple(entry) for entry in found])
 
@@ -1220,10 +1260,14 @@ class LocalOcr:
         self._load_now()
         self._retake_card()
         image = load_rgb_image(path)
-        return [
-            {"id": number, "text": text, "box_2d": to_box_2d(box, *image.size), "sfx": sfx}
-            for number, (text, box, sfx) in enumerate(self._read_blocks(image), 1)
-        ]
+        read = self._read_blocks(image)
+        items = [{"id": number, "text": text, "box_2d": to_box_2d(box, *image.size), "sfx": sfx}
+                 for number, (text, box, sfx) in enumerate(read, 1)]
+        for item, (_, box, _) in zip(items, read):
+            if quad := getattr(self, "_row_quads", {}).get(box):
+                item["quad"] = [[max(0, min(1000, round(x / image.width * 1000))),     # a tilted row at the edge
+                                 max(0, min(1000, round(y / image.height * 1000)))] for x, y in quad]
+        return items
 
     def read_region(self, path: Path, region: tuple[int, int, int, int], angle: float = 0.0,
                     quad: tuple[tuple[float, float], ...] | list[tuple[float, float]] | None = None) -> list[dict]:
@@ -1290,8 +1334,9 @@ class LocalOcr:
     @staticmethod
     def _to_page_quad(box: tuple, region: tuple[int, int, int, int], angle: float,
                       page_w: int, page_h: int,
-                      inv_mat: np.ndarray | None = None) -> tuple[tuple[float, float, float, float], list[tuple[float, float]]]:
-        corners = ((float(box[0]), float(box[1])), (float(box[2]), float(box[1])),
+                      inv_mat: np.ndarray | None = None,
+                      corners: list | None = None) -> tuple[tuple[float, float, float, float], list[tuple[float, float]]]:
+        corners = corners or ((float(box[0]), float(box[1])), (float(box[2]), float(box[1])),
                    (float(box[2]), float(box[3])), (float(box[0]), float(box[3])))
         if inv_mat is not None:
             mapped = cv2.perspectiveTransform(np.array([corners], dtype=np.float32), inv_mat)[0]
@@ -1350,16 +1395,22 @@ class LocalOcr:
         size = min(used.imgsz, max(REGION_MIN_SIDE, -(-int(scaled) // 32) * 32))
         region_settings = replace(used, imgsz=size)
         found: list[tuple[str, tuple, bool]] = []
+        self._row_quads = {}
         if not warped_shape:
             found_raw = self._read_blocks(crop, settings=region_settings, region_check=True)
             for text, box, sfx in found_raw:
-                kept = self._region_text_ok(crop, crop_gray, box, text, from_detector=True)
+                kept = text if box in self._row_quads else self._region_text_ok(
+                    crop, crop_gray, box, text, from_detector=True)
                 if kept:
                     found.append((kept, box, sfx))
         manual_fallback = False
         if not found:
-            raw_text = self._read_table(crop) or self._read_speech(
-                crop, crop_gray, (0, 0, *crop.size), require_dark_patch=False, region_check=True)
+            for row_text, corners in self._read_table(crop):
+                row_box, self._row_quads[row_box] = self._row(corners, 0, 0)
+                found.append((row_text, row_box, False))
+                manual_fallback = True
+        if not found:
+            raw_text = self._read_speech(crop, crop_gray, (0, 0, *crop.size), require_dark_patch=False, region_check=True)
             text = self._region_text_ok(crop, crop_gray, (0, 0, *crop.size), raw_text, from_detector=False)
             if text:
                 found = [(text, (0, 0, *crop.size), False)]
@@ -1384,11 +1435,12 @@ class LocalOcr:
         page_quads: list[list[list[int]] | None] = []
         pw, ph = page.size
         for i, (text, box, _) in enumerate(found):
-            there, pts = self._to_page_quad(box, region, angle, pw, ph, inv_mat=inv_mat)
+            row = self._row_quads.get(box)
+            there, pts = self._to_page_quad(box, region, angle, pw, ph, inv_mat=inv_mat, corners=row)
             page_boxes.append(there)
             page_quads.append(
                 [[round(px / pw * 1000), round(py / ph * 1000)] for px, py in pts]
-                if warped_shape else None
+                if warped_shape or row else None
             )
             if any(overlap_area(e, there) >= 0.5 * min(area(e), area(there)) for e in effects) and not any(
                     overlap_area(t, there) >= 0.5 * area(there) for t in speech):
