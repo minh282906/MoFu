@@ -8,9 +8,10 @@ import json
 import os
 import threading
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from mofu import __version__
+from mofu.core.images import natural_key
 from mofu.core.markup import strip_ruby
 
 RECENT_LIMIT = 12
@@ -72,7 +73,16 @@ def project_pages(project: Path) -> list[dict]:
     """[{"file": path relative to the project file, "hash", "lines", "original"}] of a project file, [] if it is none."""
     data = _read(project, {})
     pages = data.get("pages") if data.get("mofu") else None
-    return [p for p in pages if isinstance(p, dict) and isinstance(p.get("file"), str)] if isinstance(pages, list) else []
+    if not isinstance(pages, list):
+        return []
+    # A project file may come from someone else: a drive, root or \\\\server path would make Windows reach wherever it
+    # says (and offer the login to another computer). MoFu only ever writes relative ones.
+    return [p for p in pages if isinstance(p, dict) and isinstance(p.get("file"), str)
+            and not PureWindowsPath(p["file"]).anchor]
+
+
+def _place(path: Path) -> str:
+    return os.path.normcase(os.path.abspath(path))
 
 
 def _overlap(a: list | None, b: list | None) -> float:
@@ -113,6 +123,7 @@ class Chapter:
 
     def __init__(self, files: list[Path], folder: Path | None, store: Path) -> None:
         self.files = files
+        self.removed: dict[str, tuple] = {}                      # taken off the list: place -> (file, lines, original)
         self.folder = folder                                     # set when one folder was opened
         self.name = folder.name if folder else (files[0].parent.name if files else "")
         self.key = hashlib.sha1("\n".join(map(str, files)).encode()).hexdigest()[:16]
@@ -173,13 +184,42 @@ class Chapter:
         return self.project or (text.with_suffix(PROJECT_SUFFIX) if text else None)
 
     def save_project(self, target: Path) -> None:
-        pages = []
-        for index, file in enumerate(self.files):
-            entry = {"file": Path(os.path.relpath(file, target.parent)).as_posix(), "hash": page_hash(file)}
-            if index in self.pages:
-                entry["lines"] = self.pages[index]
-                entry["original"] = self.original.get(index)
-            pages.append(entry)
+        def entry(file: Path, lines, original) -> dict:
+            made = {"file": Path(os.path.relpath(file, target.parent)).as_posix(), "hash": page_hash(file)}
+            if lines is not None:
+                made["lines"], made["original"] = lines, original
+            return made
+
+        here = {_place(f): (f, self.pages.get(i), self.original.get(i)) for i, f in enumerate(self.files)}
+        kept = {_place(target.parent / p["file"]): p for p in project_pages(target)}
+        hashes = {page_hash(f) for f in self.files}
+        if not any(place in here or place in self.removed or p.get("hash") in hashes for place, p in kept.items()):
+            kept = {}                                            # "save as" over the file of other pictures
+        pages = {}
+        for place, old in kept.items():                          # pages not open now are never dropped from it
+            moved = old.get("hash") in hashes and not Path(place).is_file()     # renamed: listed under its new name
+            if place not in here and not moved:
+                pages[place] = old
+        renamed = {p["hash"]: p for place, p in kept.items() if "lines" in p and p.get("hash") and not Path(place).is_file()}
+        for place, (file, lines, original) in here.items():
+            old = kept.get(place, {})
+            if lines is None:                                    # not loaded: what the file has, also under an old name
+                old = old if "lines" in old else renamed.get(page_hash(file), {})
+                lines, original = old.get("lines"), old.get("original")
+            pages[place] = entry(file, lines, original)
+        for place, (file, lines, original) in self.removed.items():    # taken off the list: stays only if it has text
+            if place in here:
+                continue
+            old = pages.pop(place, {})
+            if lines is None:
+                lines, original = old.get("lines"), old.get("original")
+            if not lines:
+                continue
+            if file.is_file() and file.drive.lower() == target.drive.lower():   # no relative path across drives
+                pages[place] = entry(file, lines, original)
+            elif old:
+                pages[place] = old
+        pages = [pages[place] for place in sorted(pages, key=lambda p: natural_key(Path(p)))]
         write_atomic(target, json.dumps({"mofu": 1, "version": __version__, "name": self.name, "pages": pages}, ensure_ascii=False))
         self.project = target
 
@@ -194,6 +234,8 @@ class Chapter:
         """Remove a page from the chapter workspace (never deletes the file on disk)."""
         if index < 0 or index >= len(self.files):
             return False
+        file = self.files[index]
+        self.removed[_place(file)] = (file, self.pages.get(index), self.original.get(index))
         self.files.pop(index)
         self.key = hashlib.sha1("\n".join(map(str, self.files)).encode()).hexdigest()[:16]
         self.pages = {(k - 1 if k > index else k): v for k, v in self.pages.items() if k != index}
@@ -266,7 +308,11 @@ class Library:
                  "when": time.time()}
         drop = {chapter.key, replace_key} if replace_key else {chapter.key}
         with _CHANGING:
-            others = [r for r in self.recent() if r.get("key") not in drop]
+            # one folder, opened whole again, stands for the shortened list it had before; other pictures stay apart
+            files = set(entry["files"])
+            others = [r for r in self.recent() if r.get("key") not in drop and not (
+                entry["folder"] and r.get("folder") == entry["folder"]
+                and (files.issuperset(r["files"]) or files.issubset(r["files"])))]
             _write(self.store / "recent.json", [entry, *others][:RECENT_LIMIT])
 
     def chapter(self, files: list[Path], folder: Path | None) -> Chapter:

@@ -176,6 +176,7 @@ async function removePage(i){
   thumbs.disconnect();
   $$('#pages img').forEach(img => {if (!img.getAttribute('src')) thumbs.observe(img)});
   await showPage(res.page);
+  toast(t().pageRemoved);
   $(`#pages figure[data-i="${index}"]`)?.focus({preventScroll: true});
 }
 let showing = 0;

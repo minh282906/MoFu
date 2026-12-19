@@ -21,7 +21,7 @@ from mofu.core.boxes import merge_effects, split_lumps
 from mofu.core.detectors import tighten_to_ink
 from mofu.core.furi_model import pick_device
 from mofu.core.images import find_pages
-from mofu.core.library import DEFAULTS, Library, carry_notes
+from mofu.core.library import DEFAULTS, Library, carry_notes, project_pages
 from mofu.core.local_ocr import LocalOcr, NotEnoughMemoryError, check_memory
 from mofu.core.reading_checks import agreed, weak_effect
 
@@ -1157,6 +1157,77 @@ class TestMovedChapters(unittest.TestCase):
         self.assertEqual(opened["labels"], ["renamed.png", "2.png"])
         self.assertEqual(api.page(0)["lines"][0]["s"], "一")
 
+
+    def _listed(self, project):
+        return {p["file"]: [x["s"] for x in p.get("lines") or []] for p in json.loads(project.read_text(encoding="utf-8"))["pages"]}
+
+    def test_opening_one_picture_keeps_the_other_pages_in_the_project_file(self):
+        chapter = self.open(self.pages)
+        chapter.pages = {0: [{"s": "一", "box": [1, 2, 3, 4]}], 1: [{"s": "二", "box": [1, 2, 3, 4]}]}
+        target = chapter.project_target()
+        chapter.save_project(target)
+        api = Api(Library(self.root / "other"), mock.MagicMock())
+        api.open_paths([str(self.pages / "2.png")])
+        self.assertEqual(self._listed(target), {"1.png": ["一"], "2.png": ["二"]})
+
+    def test_a_page_taken_off_the_list_stays_in_the_project_file_only_when_it_has_text(self):
+        api = Api(Library(self.root / "store"), mock.MagicMock())
+        api.open_paths([str(self.pages)])
+        api.set_lines(0, [{"s": "一", "box": [1, 2, 3, 4]}])
+        target = Path(api.save_project()["saved"])
+        api.remove_page(1)                                            # never read
+        self.assertEqual(self._listed(target), {"1.png": ["一"]})
+        api.open_paths([str(self.pages)])
+        api.set_lines(1, [{"s": "二", "box": [1, 2, 3, 4]}])
+        api.remove_page(1)                                            # read
+        self.assertEqual(self._listed(target), {"1.png": ["一"], "2.png": ["二"]})
+
+    def test_saving_over_the_project_file_of_other_pictures_replaces_it(self):
+        target = self.pages / "other.mofu"
+        target.write_text(json.dumps({"mofu": 1, "pages": [{"file": "gone.png", "hash": "x", "lines": []}]}), encoding="utf-8")
+        chapter = self.open(self.pages)
+        chapter.save_project(target)
+        self.assertNotIn("gone.png", self._listed(target))
+
+    def test_a_project_file_cannot_point_outside_by_an_absolute_or_network_path(self):
+        target = self.pages / "evil.mofu"
+        names = ["//192.0.2.1/share/a.png", "\\\\192.0.2.1\\share\\a.png", "C:/x/a.png", "/x/a.png", "../side/a.png", "1.png"]
+        target.write_text(json.dumps({"mofu": 1, "pages": [{"file": n} for n in names]}), encoding="utf-8")
+        self.assertEqual([p["file"] for p in project_pages(target)], ["../side/a.png", "1.png"])
+
+    def test_recent_lists_a_folder_once(self):
+        api = Api(Library(self.root / "store"), mock.MagicMock())
+        api.open_paths([str(self.pages)])
+        api.remove_page(1)
+        api.open_paths([str(self.pages)])
+        self.assertEqual([e["total"] for e in api.recent()], [2])
+
+    def test_renamed_pictures_keep_their_text_when_saved_elsewhere(self):
+        chapter = self.open(self.pages)
+        chapter.pages = {0: [{"s": "一", "box": [1, 2, 3, 4]}], 1: [{"s": "二", "box": [1, 2, 3, 4]}]}
+        target = chapter.project_target()
+        chapter.save_project(target)
+        (self.pages / "1.png").rename(self.pages / "x1.png")
+        (self.pages / "2.png").rename(self.pages / "x2.png")
+        self.open(self.pages, store="other-computer").save_project(target)
+        self.assertEqual(self._listed(target), {"x1.png": ["一"], "x2.png": ["二"]})
+
+    def test_a_page_taken_off_the_list_keeps_the_capitals_of_its_name(self):
+        (self.pages / "2.png").rename(self.pages / "Page2.PNG")
+        api = Api(Library(self.root / "store"), mock.MagicMock())
+        api.open_paths([str(self.pages)])
+        api.set_lines(1, [{"s": "二", "box": [1, 2, 3, 4]}])
+        target = Path(api.save_project()["saved"])
+        api.remove_page(1)
+        self.assertIn("Page2.PNG", self._listed(target))
+
+    def test_two_project_files_of_one_folder_both_stay_in_recent(self):
+        for name in ("1", "2"):
+            (self.pages / f"set{name}.mofu").write_text(json.dumps({"mofu": 1, "pages": [{"file": f"{name}.png"}]}), encoding="utf-8")
+        api = Api(Library(self.root / "store"), mock.MagicMock())
+        api.open_paths([str(self.pages / "set1.mofu")])
+        api.open_paths([str(self.pages / "set2.mofu")])
+        self.assertEqual(len(api.recent()), 2)
 
 class TestMessagesFollowTheLanguage(_Case):
     def test_a_refusal_to_load_is_told_in_the_chosen_language(self) -> None:
