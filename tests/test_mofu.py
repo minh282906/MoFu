@@ -1229,6 +1229,27 @@ class TestMovedChapters(unittest.TestCase):
         api.open_paths([str(self.pages / "set2.mofu")])
         self.assertEqual(len(api.recent()), 2)
 
+class TestTables(unittest.TestCase):
+    def read(self, boxes):
+        engine = LocalOcr.__new__(LocalOcr)
+        quads = [([[a, b], [c, b], [c, d], [a, d]], 0.9, 0.9) for a, b, c, d in boxes]
+        detector = mock.MagicMock()
+        detector.detect_quads.return_value = quads
+        engine._ppocr_detector = lambda: detector
+        engine._read_scored = lambda crop: (f"{crop.width}", [0.9])
+        return engine._read_table(Image.new("RGB", (600, 400), "white"))
+
+    def test_a_table_is_read_cell_by_cell_row_by_row(self):
+        cells = [(x, y, x + w, y + 30) for y in (10, 60, 110) for x, w in ((200, 99), (10, 49))]
+        self.assertEqual(self.read(cells), "50 100 50 100 50 100")
+
+    def test_vertical_speech_and_prose_with_furigana_are_not_tables(self):
+        self.assertEqual(self.read([(x, 10, x + 30, 300) for x in range(10, 400, 50)]), "")
+        prose = [(x, y, x + 150, y + 40) for y in (40, 140, 240) for x in (10, 200)]
+        ruby = [(x + 20, y - 18, x + 70, y) for x, y, *_ in prose]
+        self.assertEqual(self.read(prose + ruby), "")
+
+
 class TestMessagesFollowTheLanguage(_Case):
     def test_a_refusal_to_load_is_told_in_the_chosen_language(self) -> None:
         def no_memory() -> None:

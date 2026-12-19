@@ -84,6 +84,11 @@ DARK_OGKALU_PAD = 40
 LIGHT_OGKALU_FLOOR = 0.35      # sub-threshold light-ground ogkalu candidates re-checked on a local patch
 LIGHT_OGKALU_MEAN_PROB = 0.65  # hayai mean token probability floor to keep a rescued light-ground box
 LIGHT_OGKALU_READ_PAD = 8      # tight margin so light-ground boxes do not pull surrounding artwork/chibi into hayai
+TABLE_AREA = 0.05      # of the page: only a block this large is looked at as a table
+TABLE_CELLS = 6        # lines of lettering before it can be one
+TABLE_ROWS = 3         # rows with two cells or more that make it one
+RUBY_HEIGHT = 0.7      # a line this much lower than the one under it is its furigana
+TABLE_SURE = 0.6       # mean confidence a cell's reading needs
 _JP_CHAR = re.compile(r"[ぁ-ゟァ-ヿ一-鿿々]")
 BLUSH_CHARS = set("ハノミシソツン/\\|｜一二三ー")
 DETECTOR_FILE = "hayai-yolo26l-seg.onnx"
@@ -500,6 +505,64 @@ class LocalOcr:
         ):
             return right_text + left_text
         return ""
+
+    def _read_table(self, image: Image.Image) -> str:
+        """A table or name list (rows of horizontal cells, maybe tilted) read cell by cell, "" for anything else.
+        The reader is made for one speech bubble: given a whole table it answers with rubbish."""
+        detector = self._ppocr_detector()
+        if detector is None:
+            return ""
+        def tilt(picture: Image.Image) -> tuple[float, int]:
+            """(median slope in degrees of the lines on the picture, how many lines)"""
+            slopes = []
+            for quad, *_ in detector.detect_quads(picture):
+                corners = cv2.boxPoints(cv2.minAreaRect(np.array(quad, dtype=np.float32)))
+                long = max(corners[1] - corners[0], corners[3] - corners[0], key=np.linalg.norm)
+                long = -long if long[0] < 0 else long
+                slopes.append(math.degrees(math.atan2(float(long[1]), float(long[0]))))
+            return (float(np.median(slopes)) if slopes else 90.0), len(slopes)
+
+        def turned(degrees: float) -> Image.Image:
+            return image.rotate(degrees, Image.Resampling.BICUBIC, expand=True, fillcolor=(0, 0, 0))
+
+        angle, lines = tilt(image)
+        if lines < TABLE_CELLS or abs(angle) > 45:               # vertical lettering: ordinary manga text
+            return ""
+        upright = image
+        if abs(angle) >= 3:
+            angle += tilt(turned(angle))[0]                      # measured again on the nearly level block
+            upright = turned(angle)
+        cells = []
+        for quad, *_ in detector.detect_quads(upright):
+            xs, ys = [p[0] for p in quad], [p[1] for p in quad]
+            cells.append((int(min(xs)), int(min(ys)), int(max(xs)) + 1, int(max(ys)) + 1))
+        if sum(c[2] - c[0] >= c[3] - c[1] for c in cells) < 0.8 * len(cells):
+            return ""
+        # Prose with furigana also lines up in "rows of cells": small print sitting right on top of larger
+        # lettering. That is left to the ordinary reading and its furigana pass.
+        ruby_like = sum(
+            any(c[3] - c[1] < RUBY_HEIGHT * (d[3] - d[1]) and abs(d[1] - c[3]) <= 0.5 * (d[3] - d[1])
+                and min(c[2], d[2]) - max(c[0], d[0]) >= 0.5 * (c[2] - c[0]) for d in cells)
+            for c in cells)
+        if ruby_like >= 2:
+            return ""
+        rows: list[list[tuple]] = []
+        for cell in sorted(cells, key=lambda c: c[1] + c[3]):
+            last = rows[-1][-1] if rows else None
+            if last and (cell[1] + cell[3]) / 2 < last[3] - 0.35 * (last[3] - last[1]):
+                rows[-1].append(cell)
+            else:
+                rows.append([cell])
+        if sum(len(row) >= 2 for row in rows) < TABLE_ROWS:
+            return ""
+        read = []
+        for row in rows:
+            for cell in sorted(row):
+                text, probs = self._read_scored(upright.crop(cell))
+                sure = not probs or sum(probs) / len(probs) >= TABLE_SURE    # the pattern behind reads as words
+                if sure and any(c.isalnum() for c in text) and not looped(text) and not gibberish(text):
+                    read.append(text)
+        return " ".join(read)
 
     def _ppocr_detector(self) -> PpOcrV5Detector | None:
         if self._ppocr_missing:
@@ -1001,6 +1064,9 @@ class LocalOcr:
                     shown.paste(fill, tuple(int(v) for v in b[:4]))
                 shown_gray = np.asarray(shown.convert("L"), dtype=np.uint8)
             crop = shown.crop(crop_box)
+            if area(box) >= TABLE_AREA * image.width * image.height and (table := self._read_table(crop)):
+                found.append([table, box, False])      # no furigana pass: it cannot take in a whole table
+                return
             text = self._read_speech(crop, gray, box, region_check=True) if region_check else self._read_speech(crop, gray, box)
             bh = box[3] - box[1]
             if self._is_ultra_tall(box) and (not text or looped(text) or gibberish(text) or len(text) < bh / 90):
@@ -1292,7 +1358,8 @@ class LocalOcr:
                     found.append((kept, box, sfx))
         manual_fallback = False
         if not found:
-            raw_text = self._read_speech(crop, crop_gray, (0, 0, *crop.size), require_dark_patch=False, region_check=True)
+            raw_text = self._read_table(crop) or self._read_speech(
+                crop, crop_gray, (0, 0, *crop.size), require_dark_patch=False, region_check=True)
             text = self._region_text_ok(crop, crop_gray, (0, 0, *crop.size), raw_text, from_detector=False)
             if text:
                 found = [(text, (0, 0, *crop.size), False)]
