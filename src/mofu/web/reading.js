@@ -39,13 +39,15 @@ const boxesMeet = (a, b) => {
   const area = x => Math.max(1, (x[2] - x[0]) * (x[3] - x[1]));
   return high > 0 && wide > 0 && high * wide >= 0.6 * area(a) && high * wide >= 0.5 * area(b);
 };
-// The upright boxes of tilted table rows cover one another; their own frames tell neighbouring rows apart.
+// The upright boxes of tilted table rows cover one another. Two readings of one row also lie on one line: measured
+// across the row only, since one reading may reach further along it (a label at the edge) than the other.
 const samePlace = (a, b) => {
   if (!boxesMeet(a.box, b.box)) return false;
   if (!a.quad || !b.quad) return true;
-  const q = a.quad, short = Math.min(Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]));
+  const [o, e, , s] = a.quad, long = Math.hypot(e[0] - o[0], e[1] - o[1]) || 1;
+  const across = (x, y) => Math.abs(x * (e[1] - o[1]) - y * (e[0] - o[0])) / long;
   const centre = l => [(l.quad[0][0] + l.quad[2][0]) / 2, (l.quad[0][1] + l.quad[2][1]) / 2], [ax, ay] = centre(a), [bx, by] = centre(b);
-  return Math.hypot(ax - bx, ay - by) < short / 2;
+  return across(ax - bx, ay - by) < across(s[0] - o[0], s[1] - o[1]) / 2;
 };
 let readingPicks = false;
 async function readPicks(){
