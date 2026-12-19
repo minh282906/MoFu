@@ -962,6 +962,81 @@ class TestFurigana(unittest.TestCase):
         self.assertIn(2, calls)
 
 
+class TestSecondLook(unittest.TestCase):
+    """A doubtful hand-drawn frame is read again turned and with its printed dots blurred."""
+    QUAD = [(50, 50), (90, 50), (90, 150), (50, 150)]
+
+    def engine(self, reads, blocks=(), dots=0):
+        """reads(upside) -> (text, probabilities): upside is the side of the frame, "right" and so on, that is on
+        top in the picture being read, or "blurred"."""
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        page = np.full((200, 200, 3), 255, np.uint8)
+        page[50:150, 50:90] = (255, 0, 0)                        # the frame: red left, green right,
+        page[50:150, 70:90] = (0, 255, 0)
+        page[50:60, 50:90], page[140:150, 50:90] = (0, 0, 255), (0, 0, 0)      # blue top, black bottom
+        Image.fromarray(page).save(folder / "p.png")
+        engine = LocalOcr(folder)
+        engine._dot_spacing = lambda crop: dots
+        engine._load_now = engine._retake_card = lambda: None
+        engine.settings, engine.sfx = DetectSettings(), False
+        engine._candidates = lambda *a: []
+        engine._read_table = lambda crop: []
+        engine._read_blocks = lambda *a, **k: list(blocks)
+        engine._read_speech = lambda *a, **k: "で"
+        engine._region_text_ok = lambda crop, gray, box, text, from_detector: text
+        self.looks = []
+
+        def scored(image):
+            top = tuple(int(v) for v in np.asarray(image)[2, image.width // 2])
+            side = {(0, 0, 255): "top", (0, 255, 0): "right", (0, 0, 0): "bottom", (255, 0, 0): "left"}.get(top, "blurred")
+            self.looks.append(side)
+            return reads(side)
+        engine._read_scored = scored
+        return engine, folder / "p.png"
+
+    def read(self, engine_page, quad=None):
+        engine, page = engine_page
+        return engine._read_region_now(page, (50, 50, 90, 150), quad=quad)
+
+    def test_text_on_its_side_is_read_and_its_frame_starts_at_the_first_letter(self):
+        for side, first in (("right", [450, 250]), ("bottom", [450, 750]), ("left", [250, 750])):
+            for quad in (self.QUAD, None):
+                with self.subTest(side=side, quad=bool(quad)):
+                    item, = self.read(self.engine(lambda s, side=side: ("えび", [.94]) if s == side else ("で", [.13])), quad)
+                    self.assertEqual(item["text"], "えび")
+                    self.assertEqual(item["quad"][0], first)
+                    self.assertEqual(item["box_2d"], [250, 250, 750, 450])
+
+    def test_letters_on_printed_dots_are_read_without_turning_the_frame(self):
+        item, = self.read(self.engine(lambda s: ("どき", [.9]) if s == "blurred" else ("...", [.33]), dots=10), self.QUAD)
+        self.assertEqual((item["text"], item["quad"][0]), ("どき", [250, 250]))
+
+    def test_printed_dots_are_told_from_plain_ground(self):
+        page = np.full((120, 160), 255, np.uint8)
+        page[40:80, 60:75] = 0
+        self.assertEqual(LocalOcr._dot_spacing(Image.fromarray(page)), 0)
+        for y in range(0, 120, 10):
+            for x in range(0, 160, 10):
+                page[y:y + 5, x:x + 5] = 0
+        self.assertEqual(LocalOcr._dot_spacing(Image.fromarray(page)), 10)
+
+    def test_a_sure_reading_is_left_alone(self):
+        item, = self.read(self.engine(lambda s: ("で", [.7]) if s == "top" else ("えび", [.99])), self.QUAD)
+        self.assertEqual((item["text"], self.looks), ("で", ["top"]))
+
+    def test_a_second_look_must_be_sure_and_hold_two_letters(self):
+        for other in (("えび", [.65]), ("ン", [.99]), ("...", [.99]), ("ヒ〜", [.99])):
+            with self.subTest(other=other):
+                item, = self.read(self.engine(lambda s, other=other: other if s != "top" else ("で", [.4])), self.QUAD)
+                self.assertEqual(item["text"], "で")
+
+    def test_several_blocks_in_one_frame_are_left_alone(self):
+        blocks = [("一", (0, 0, 40, 45), False), ("二", (0, 50, 40, 100), False)]
+        items = self.read(self.engine(lambda s: ("えび", [.99]) if s != "top" else ("で", [.1]), blocks))
+        self.assertEqual(([i["text"] for i in items], self.looks), (["一", "二"], []))
+
+
 class TestRegionFiltering(unittest.TestCase):
     def test_hallucinated_dots_without_printed_dots_are_dropped(self) -> None:
         ocr = LocalOcr()

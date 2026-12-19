@@ -90,6 +90,11 @@ TABLE_ROWS = 3         # rows with two cells or more that make it one
 TABLE_LONG = 8         # cells this many times wider than high, on the whole, are lines of prose
 RUBY_HEIGHT = 0.7      # a line this much lower than the one under it is its furigana
 TABLE_SURE = 0.6       # mean confidence a cell's reading needs
+LOOK_AGAIN = 0.6       # a hand-drawn frame read with less mean confidence than this is looked at again
+LOOK_SURE = 0.7        # what the second look needs to be believed, and by how much it must be surer
+LOOK_GAP = 0.3
+DOTTED = 0.65          # how well a picture must match itself one dot further on to be a ground of printed dots
+_LETTER = re.compile(r"[ぁ-ヺ一-鿿A-Za-z0-9]")
 _JP_CHAR = re.compile(r"[ぁ-ゟァ-ヿ一-鿿々]")
 BLUSH_CHARS = set("ハノミシソツン/\\|｜一二三ー")
 DETECTOR_FILE = "hayai-yolo26l-seg.onnx"
@@ -1303,6 +1308,46 @@ class LocalOcr:
         return text
 
     @staticmethod
+    def _dot_spacing(crop: Image.Image) -> float:
+        """Pixels from one printed dot to the next when the crop's ground is dotted, else 0."""
+        gray = np.asarray(crop.convert("L"), dtype=np.float32)
+        top, left = max(0, gray.shape[0] - 800) // 2, max(0, gray.shape[1] - 800) // 2
+        gray = gray[top:top + 800, left:left + 800]
+        gray = gray - cv2.GaussianBlur(gray, (0, 0), 12)
+        size = (2 * gray.shape[0] + 50, 2 * gray.shape[1] + 50)
+        match = np.fft.irfft2(np.abs(np.fft.rfft2(gray, s=size)) ** 2, s=size)     # with itself, moved by (y, x)
+        if match[0, 0] <= 0:
+            return 0.0
+        match = match / match[0, 0]
+        strong = [(math.hypot(x, y), float(match[y, x])) for y in range(25) for x in range(-24, 25)
+                  if 4 <= math.hypot(x, y) <= 24 and match[y, x] >= DOTTED
+                  and match[y // 2, int(x / 2)] < 0.5 * match[y, x]]       # solid black also matches itself, but all the way
+        best = max((same for _, same in strong), default=0.0)
+        return min((far for far, same in strong if same >= 0.9 * best), default=0.0)
+
+    def _look_again(self, crop: Image.Image) -> tuple[str, int] | None:
+        """(text, quarter turns to the left that set it upright) for a frame whose reading is doubtful, when it
+        reads far better lying on a side, upside down, or with a ground of printed dots blurred to grey."""
+        def sureness(image: Image.Image) -> tuple[str, float]:
+            text, probs = self._read_scored(image)
+            return text, float(np.mean(probs)) if probs else -1.0
+
+        first = sureness(crop)[1]
+        if not 0 <= first < LOOK_AGAIN:
+            return None
+        crop = crop.convert("RGB")
+        looks = [(crop.rotate(90 * turns, expand=True), turns) for turns in (1, 2, 3)]
+        if spacing := self._dot_spacing(crop):
+            looks.append((Image.fromarray(cv2.GaussianBlur(np.asarray(crop), (0, 0), spacing / 2)), 0))
+        best, best_sure = None, max(LOOK_SURE, first + LOOK_GAP)
+        for image, turns in looks:
+            text, sure = sureness(image)
+            # one letter alone proves nothing: a stroke of a drawing reads as a sure "ン" some way up
+            if sure >= best_sure and len(_LETTER.findall(text)) >= 2 and not looped(text) and not gibberish(text):
+                best, best_sure = (text, turns), sure
+        return best
+
+    @staticmethod
     def _rotated_crop(page: Image.Image, region: tuple[int, int, int, int], angle: float) -> Image.Image:
         cx = (region[0] + region[2]) / 2.0
         cy = (region[1] + region[3]) / 2.0
@@ -1415,6 +1460,13 @@ class LocalOcr:
             if text:
                 found = [(text, (0, 0, *crop.size), False)]
                 manual_fallback = True
+        turns = 0
+        whole = (0, 0, *crop.size)
+        if not self._row_quads and (not any(_LETTER.search(text) for text, _, _ in found)
+                                    or len(found) == 1 and area(found[0][1]) >= 0.5 * area(whole)):
+            if better := self._look_again(crop):
+                found, turns = [(better[0], whole, False)], better[1]
+                manual_fallback = True
         if not found:
             return []
         crop_confs: list[float | None] = [None] * len(found)
@@ -1437,10 +1489,11 @@ class LocalOcr:
         for i, (text, box, _) in enumerate(found):
             row = self._row_quads.get(box)
             there, pts = self._to_page_quad(box, region, angle, pw, ph, inv_mat=inv_mat, corners=row)
+            pts = pts[turns:] + pts[:turns]                  # the first corner is where the text begins
             page_boxes.append(there)
             page_quads.append(
                 [[round(px / pw * 1000), round(py / ph * 1000)] for px, py in pts]
-                if warped_shape or row else None
+                if warped_shape or row or turns else None
             )
             if any(overlap_area(e, there) >= 0.5 * min(area(e), area(there)) for e in effects) and not any(
                     overlap_area(t, there) >= 0.5 * area(there) for t in speech):
