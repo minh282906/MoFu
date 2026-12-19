@@ -30,3 +30,7 @@ exe = EXE(
     upx=False,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="MoFu", upx=False)
+
+# beside MoFu.exe, or the app does not open after a downloaded zip is extracted by Windows
+import shutil
+shutil.copy("installer/MoFu.exe.config", coll.name)
