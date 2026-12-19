@@ -742,27 +742,6 @@ def _can_read(word: str, reading: str) -> bool:
 
 
 @lru_cache(maxsize=65536)
-def _can_read_near(word: str, target: str) -> bool:
-    """Whether word can read within one kana typo of target (modulo voicing marks)."""
-    if len(target) < 2 or len(word) > 3:
-        return False
-    if any(_near_typo(r, target) for r in KNOWN_COMPOUNDS.get(word, ())):
-        return True
-    prefixes: set[str] = {""}
-    for i, ch in enumerate(word):
-        kanji = word[i - 1] if ch == "々" and i else ch
-        bare_shapes = sorted({_bare(s) for s in _shapes(kanji, i > 0, i < len(word) - 1)})
-        if not bare_shapes:
-            return False
-        rem = len(word) - 1 - i
-        max_len = len(target) + 1 - rem
-        prefixes = {p + s for p in prefixes for s in bare_shapes if len(p) + len(s) <= max_len}
-        if not prefixes:
-            return False
-    return any(len(target) - 1 <= len(r) <= len(target) + 1 and _near_typo(r, target) for r in prefixes)
-
-
-@lru_cache(maxsize=65536)
 def _can_read_bare(word: str, target: str) -> bool:
     """Whether the kanji of word can sound like target ignoring voicing marks (dakuten/handakuten)."""
     seen: set[tuple[int, int]] = set()
