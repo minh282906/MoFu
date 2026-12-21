@@ -21,7 +21,9 @@ Furigana format in files: `漢字《かんじ》`; when a reading covers several
 | Shortcut / Action | Description |
 | :--- | :--- |
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> (or drag & drop) | Open chapter folder / Open single images |
-| <kbd>F5</kbd> / <kbd>F6</kbd> | Read whole chapter (2+ pages) / Read or reread current page |
+| <kbd>F5</kbd> / <kbd>Shift</kbd>+<kbd>F5</kbd> / <kbd>F6</kbd> | Read unread pages (2+ pages) / Read all pages again / Read or reread current page |
+| <kbd>S</kbd> (or row **SFX** chip) | Toggle selected line(s) between dialogue and SFX (toggling off restores previous slot in session) |
+| Click filename in bottom bar | Reveal the current image file in File Explorer |
 | <kbd>Shift</kbd> + drag (or <kbd>M</kbd>) | Mark a missed text area on the page |
 | Drag box / edges / 4 corners / outer corner | Move, resize, warp 4 corners for 3D perspective, or rotate a marked area (hold <kbd>Shift</kbd> while rotating for 15° steps) |
 | <kbd>Ctrl</kbd> + click boxes, then <kbd>Delete</kbd> | Select multiple marked areas and remove them together |

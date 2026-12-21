@@ -41,7 +41,7 @@ const turnNav = () => {body.classList.add('sliding'); const hidden = body.classL
 body.addEventListener('transitionend', e => {if (e.target === body) body.classList.remove('sliding')});
 const press = (selector, fn) => $(selector).onclick = fn;
 // while pages are being read the view follows them: nothing that moves or reads may be used
-const LOCKED = ['open', 'openImages', 'prev', 'next', 'pages', 'ocr', 'reread', 'reset', 'region', 'askAI', 'undo', 'redo', 'editLine', 'editBox', 'toggleSfx', 'up', 'down', 'remove', 'add'];
+const LOCKED = ['open', 'openImages', 'prev', 'next', 'pages', 'ocr', 'ocrAgain', 'reread', 'reset', 'region', 'askAI', 'undo', 'redo', 'editLine', 'editBox', 'toggleSfx', 'up', 'down', 'remove', 'add'];
 function lock(){
   const on = quiet(), single = !!singleRun, picksMode = singleRun?.kind === 'picks';
   body.classList.toggle('locked', on);
@@ -100,7 +100,8 @@ const ACTIONS = [
   ['gView', 'seeBoxes', 'Ctrl+D', toggleSeen],
   ['gView', 'full', 'F11', () => api.full_screen(), true],
   ['gView', 'theme', 'Ctrl+T', () => fade(() => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark')), true],
-  ['gRead', 'ocr', 'F5', readChapter],
+  ['gRead', 'ocr', 'F5', () => readChapter(false)],
+  ['gRead', 'ocrAgain', 'Shift+F5', () => readChapter(true)],
   ['gRead', 'reread', 'F6', reread],
   ['gRead', 'region', 'M', () => marking(!body.classList.contains('marking'))],
   ['gRead', 'askAI', 'F7', askAI],
@@ -108,7 +109,7 @@ const ACTIONS = [
   ['gEdit', 'redo', 'Ctrl+Y', redo],
   ['gEdit', 'editLine', 'Enter', () => {if (editor.current >= 0 && editor.lines[editor.current]) edit(editor.current)}],
   ['gEdit', 'editBox', 'E', () => {if (prefs.dev && !editingBox && !picks.length && editor.pickedRows.size === 1 && editor.current >= 0) startBoxEdit(editor.current)}],
-  ['gEdit', 'toggleSfx', 'S', () => {if (prefs.dev && !editingBox && !picks.length && editor.pickedRows.size === 1 && editor.current >= 0) toggleSelectedSfx()}],
+  ['gEdit', 'toggleSfx', 'S', () => {if (!editingBox && !picks.length && editor.current >= 0) toggleSelectedSfx()}],
   ['gEdit', 'up', 'Ctrl+ArrowUp', () => moveLine(-1)],
   ['gEdit', 'down', 'Ctrl+ArrowDown', () => moveLine(1)],
   ['gEdit', 'remove', 'Ctrl+Delete', () => removeLine()],
@@ -168,7 +169,7 @@ addEventListener('keydown', e => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.metaKey && !e.altKey && selectedPicks.size && !typing && !quiet()){
     e.preventDefault(); return deleteSelectedPicks();
   }
-  if (typing && !e.ctrlKey && !e.altKey && !/^F\d+$/.test(combo)) return;           // that is text being typed
+  if (typing && !e.ctrlKey && !e.altKey && !/^(?:Shift\+)?F\d+$/.test(combo)) return;           // that is text being typed
   if (!typing && !home && !quiet()){
     if (!$('#pages').contains(e.target) && (combo === 'ArrowUp' || combo === 'ArrowDown' || combo === 'Shift+ArrowUp' || combo === 'Shift+ArrowDown') && editor.lines.length){
       e.preventDefault(); return stepSelect(e.key === 'ArrowUp' ? -1 : 1, e.shiftKey);

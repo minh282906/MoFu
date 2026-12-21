@@ -10,6 +10,7 @@ import base64
 import ctypes
 import io
 import json
+import math
 import os
 import secrets
 import socket
@@ -33,6 +34,8 @@ SERVER = Path("llama") / ("llama-server.exe" if sys.platform == "win32" else "ll
 COMMIT_NEEDED_GB = 3.3          # measured: the server takes about 3.1 GB
 START_SECONDS = 120
 ASK_SECONDS = 120
+MAX_IMAGE_PIXELS = 1_200_000    # keeps visual tokens safely below -c 4096 on high-res pages
+MAX_IMAGE_SIDE = 1600
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -172,16 +175,37 @@ class FuriganaModel:
 
     def ask(self, crop: Image.Image, prompt: str, max_tokens: int) -> str:
         """The model's answer to a prompt about a picture: "OCR:" reads the main text, "OCR2:" the small print."""
+        img = crop.convert("RGB")
+        orig_size = img.size
+        scale = min(
+            1.0,
+            MAX_IMAGE_SIDE / max(1, img.width, img.height),
+            math.sqrt(MAX_IMAGE_PIXELS / max(1, img.width * img.height)),
+        )
+        if scale < 1.0:
+            img = img.resize(
+                (max(1, round(img.width * scale)), max(1, round(img.height * scale))),
+                Image.Resampling.LANCZOS,
+            )
         png = io.BytesIO()
-        crop.convert("RGB").save(png, "PNG")
+        img.save(png, "PNG")
         url = "data:image/png;base64," + base64.b64encode(png.getvalue()).decode()
         body = {"temperature": 0, "max_tokens": max_tokens, "messages": [{"role": "user", "content": [
             {"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": prompt}]}]}
         request = urllib.request.Request(
             self._address + "/v1/chat/completions", json.dumps(body).encode(),
             {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"})
-        with urllib.request.urlopen(request, timeout=ASK_SECONDS) as answer:
-            return json.load(answer)["choices"][0]["message"]["content"]
+        try:
+            with urllib.request.urlopen(request, timeout=ASK_SECONDS) as answer:
+                return json.load(answer)["choices"][0]["message"]["content"]
+        except urllib.error.HTTPError as exc:
+            detail = ""
+            try:
+                detail = exc.read().decode("utf-8", "replace")[:600]
+            except OSError:
+                pass
+            _log_furi(f"HTTP {exc.code} for prompt={prompt!r} orig={orig_size} sent={img.size}: {detail!r}")
+            raise
 
     def readings(self, crop: Image.Image) -> list[str]:
         """The lines of small lettering the model sees in a crop holding one block of text."""

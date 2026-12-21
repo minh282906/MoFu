@@ -47,190 +47,296 @@ def _gutter_runs(clean: Any, other: Any, min_len: int) -> list[tuple[int, int]]:
 def panels_in_reading_order(gray: Any) -> list[tuple[int, int, int, int]]:
     """Recursive XY-cut along clean gutters, with a sheared-gutter fallback bordered on both sides."""
     H, W = gray.shape
-    white, black = gray > 215, gray < 45
-    min_gutter = max(4, int(0.004 * min(H, 1.45 * W)))
     min_side = int(0.05 * W)
+    min_row_side = max(min_side, int(0.08 * H))
     sheared_min_side = int(0.10 * W)
-    leaves: list[tuple[int, int, int, int]] = []
-    ws_cache: list[tuple[float, np.ndarray]] = []
+    min_gutter = max(4, int(0.004 * min(H, 1.45 * W)))
 
-    def _small_white() -> tuple[float, np.ndarray]:
-        if not ws_cache:
-            scale = min(1.0, 320.0 / max(1, H, W))
-            sh, sw = max(1, int(round(H * scale))), max(1, int(round(W * scale)))
-            if scale < 1.0:
-                ws = cv2.resize(white.astype(np.uint8) * 255, (sw, sh), interpolation=cv2.INTER_AREA) > 200
-            else:
-                ws = np.asarray(white, dtype=bool)
-            ws_cache.append((scale, ws))
-        return ws_cache[0]
+    def _run_xy(white_mask: np.ndarray, black_mask: np.ndarray) -> list[tuple[int, int, int, int]]:
+        leaves: list[tuple[int, int, int, int]] = []
+        ws_cache: list[tuple[float, np.ndarray]] = []
 
-    def _sheared_pieces(x1: int, y1: int, x2: int, y2: int, axis: int) -> list[tuple[int, int]]:
-        h, w = (y2 - y1, x2 - x1) if axis == 1 else (x2 - x1, y2 - y1)
-        min_span = int(0.28 * H) if axis == 1 else int(0.45 * W)
-        if h < max(2 * sheared_min_side, min_span) or w < int(0.30 * W):
-            return []
-        scale, ws_full = _small_white()
-        sx1, sy1 = int(round(x1 * scale)), int(round(y1 * scale))
-        sx2 = max(sx1 + 1, min(ws_full.shape[1], int(round(x2 * scale))))
-        sy2 = max(sy1 + 1, min(ws_full.shape[0], int(round(y2 * scale))))
-        ws = ws_full[sy1:sy2, sx1:sx2]
-        if axis == 0:
-            ws = ws.T
-        sh, sw = ws.shape
-        min_g = max(2, int(round(max(10, 0.006 * min(H, W)) * scale)))
-        max_g = max(min_g + 2, int(round(0.06 * min(H, W) * scale)))
-        min_s = max(4, int(round(sheared_min_side * scale)))
-        xs = np.arange(sw)
-        dx = xs - sw / 2.0
-        raw_cands: list[tuple[float, int, int, float]] = []
-        for slope in SHEARED_SLOPES:
-            shift = np.round(slope * dx).astype(int)
-            pad = int(np.max(np.abs(shift))) if sw else 0
-            if sh <= 2 * pad + min_g + 4:
-                continue
-            ys = np.arange(pad, sh - pad)[:, None] + shift[None, :]
-            w_line = ws[ys, xs[None, :]].mean(axis=1)
-            clean = w_line >= SHEARED_CLEAN
-            start = None
-            for i, val in enumerate(clean.tolist() + [False]):
-                if val and start is None:
-                    start = i
-                elif not val and start is not None:
-                    run_len = i - start
-                    if min_g <= run_len <= max_g:
-                        mid = pad + (start + i) // 2
-                        if min_s <= mid <= sh - min_s:
-                            raw_cands.append((float(w_line[start:i].mean()), pad + start, pad + i, slope))
-                    start = None
-        if not raw_cands:
-            return []
-        sub = gray[y1:y2, x1:x2] if axis == 1 else gray[y1:y2, x1:x2].T
-        strong_perp = np.flatnonzero((sub < 80).mean(axis=0) >= 0.55)
-        fxs = np.arange(w)
-        fdx = fxs - w / 2.0
-        band_px = max(14, int(round(4.0 / scale)))
-        margin = max(12, int(0.015 * min(H, W)))
-        min_stroke = int(SHEARED_MIN_STROKE * w)
+        def _small_white() -> tuple[float, np.ndarray]:
+            if not ws_cache:
+                scale = min(1.0, 320.0 / max(1, H, W))
+                sh, sw = max(1, int(round(H * scale))), max(1, int(round(W * scale)))
+                if scale < 1.0:
+                    ws = cv2.resize(white_mask.astype(np.uint8) * 255, (sw, sh), interpolation=cv2.INTER_AREA) > 200
+                else:
+                    ws = np.asarray(white_mask, dtype=bool)
+                ws_cache.append((scale, ws))
+            return ws_cache[0]
 
-        def _border_score(r0: int, r1: int, fshift: np.ndarray) -> tuple[float, int]:
-            if r1 <= r0:
-                return 0.0, 0
-            ys_grid = np.arange(r0, r1)[:, None] + fshift[None, :]
-            valid = (ys_grid >= 0) & (ys_grid < h)
-            ys_clip = np.clip(ys_grid, 0, h - 1)
-            dark_hit = (sub[ys_clip, fxs[None, :]] < 80) & valid
-            shares = dark_hit.mean(axis=1)
-            best_i = int(np.argmax(shares))
-            best_share = float(shares[best_i])
-            if best_share < SHEARED_EDGE:
-                return best_share, 0
-            lo_i, hi_i = max(0, best_i - 1), min(dark_hit.shape[0], best_i + 2)
-            return best_share, _longest_run(dark_hit[lo_i:hi_i].any(axis=0), max_gap=4)
-
-        cands: list[tuple[float, int]] = []
-        for mw, s_lo, s_hi, slope in raw_cands:
-            y_lo = max(0, int(round(s_lo / scale)))
-            y_hi = min(h, int(round(s_hi / scale)))
-            mid_y = (y_lo + y_hi) // 2
-            if not (sheared_min_side <= mid_y <= h - sheared_min_side):
-                continue
-            if len(strong_perp):
-                band = sub[max(0, mid_y - 4):min(h, mid_y + 5), strong_perp]
-                if ((band < 120).mean(axis=0) >= 0.5).any():
+        def _sheared_pieces(x1: int, y1: int, x2: int, y2: int, axis: int) -> list[tuple[int, int]]:
+            h, w = (y2 - y1, x2 - x1) if axis == 1 else (x2 - x1, y2 - y1)
+            min_span = int(0.28 * H) if axis == 1 else int(0.45 * W)
+            if h < max(2 * sheared_min_side, min_span) or w < int(0.30 * W):
+                return []
+            scale, ws_full = _small_white()
+            sx1, sy1 = int(round(x1 * scale)), int(round(y1 * scale))
+            sx2 = max(sx1 + 1, min(ws_full.shape[1], int(round(x2 * scale))))
+            sy2 = max(sy1 + 1, min(ws_full.shape[0], int(round(y2 * scale))))
+            ws = ws_full[sy1:sy2, sx1:sx2]
+            if axis == 0:
+                ws = ws.T
+            sh, sw = ws.shape
+            min_g = max(2, int(round(max(10, 0.006 * min(H, W)) * scale)))
+            max_g = max(min_g + 2, int(round(0.06 * min(H, W) * scale)))
+            min_s = max(4, int(round(sheared_min_side * scale)))
+            xs = np.arange(sw)
+            dx = xs - sw / 2.0
+            raw_cands: list[tuple[float, int, int, float]] = []
+            for slope in SHEARED_SLOPES:
+                shift = np.round(slope * dx).astype(int)
+                pad = int(np.max(np.abs(shift))) if sw else 0
+                if sh <= 2 * pad + min_g + 4:
                     continue
-            fshift = np.round(slope * fdx).astype(int)
-            pre_lo, pre_hi = max(0, y_lo - band_px), min(h, y_lo + 4)
-            post_lo, post_hi = max(0, y_hi - 4), min(h, y_hi + band_px)
-            d1, run1 = _border_score(pre_lo, pre_hi, fshift)
-            d2, run2 = _border_score(post_lo, post_hi, fshift)
-            if (
-                d1 < SHEARED_EDGE
-                or d2 < SHEARED_EDGE
-                or d1 + d2 < SHEARED_EDGE_SUM
-                or run1 < min_stroke
-                or run2 < min_stroke
-            ):
-                continue
-            top_end = max(0, pre_lo - margin)
-            bot_start = min(h, post_hi + margin)
-            if top_end < max(1, sheared_min_side // 2) or h - bot_start < max(1, sheared_min_side // 2):
-                continue
-            if float((sub[:top_end] < 215).mean()) < SHEARED_MIN_INK or float((sub[bot_start:] < 215).mean()) < SHEARED_MIN_INK:
-                continue
-            cands.append((mw + 0.5 * min(d1, d2), mid_y))
-        if not cands:
-            return []
-        cands.sort(key=lambda c: -c[0])
-        kept: list[int] = []
-        for _, pos in cands:
-            if all(abs(pos - k) >= sheared_min_side for k in kept):
-                kept.append(pos)
-        if not kept:
-            return []
-        cuts = [0] + sorted(kept) + [h]
-        return list(zip(cuts[:-1], cuts[1:]))
+                ys = np.arange(pad, sh - pad)[:, None] + shift[None, :]
+                w_line = ws[ys, xs[None, :]].mean(axis=1)
+                clean = w_line >= SHEARED_CLEAN
+                start = None
+                for i, val in enumerate(clean.tolist() + [False]):
+                    if val and start is None:
+                        start = i
+                    elif not val and start is not None:
+                        run_len = i - start
+                        if min_g <= run_len <= max_g:
+                            mid = pad + (start + i) // 2
+                            if min_s <= mid <= sh - min_s:
+                                raw_cands.append((float(w_line[start:i].mean()), pad + start, pad + i, slope))
+                        start = None
+            if not raw_cands:
+                return []
+            sub = gray[y1:y2, x1:x2] if axis == 1 else gray[y1:y2, x1:x2].T
+            strong_perp = np.flatnonzero((sub < 80).mean(axis=0) >= 0.55)
+            fxs = np.arange(w)
+            fdx = fxs - w / 2.0
+            band_px = max(14, int(round(4.0 / scale)))
+            margin = max(12, int(0.015 * min(H, W)))
+            min_stroke = int(SHEARED_MIN_STROKE * w)
 
-    def pieces(x1: int, y1: int, x2: int, y2: int, axis: int) -> list[tuple[int, int]]:
-        w = white[y1:y2, x1:x2].mean(axis=axis)
-        b = black[y1:y2, x1:x2].mean(axis=axis)
-        white_runs = _gutter_runs(w >= GUTTER_CLEAN, 1.0 - w, min_gutter)
-        black_runs = _gutter_runs(b >= GUTTER_CLEAN, 1.0 - b, min_gutter)
-        runs = sorted(white_runs + black_runs)
-        size = len(w)
-        cuts = [0] + [(s + e) // 2 for s, e in runs] + [size]
+            def _border_score(r0: int, r1: int, fshift: np.ndarray) -> tuple[float, int]:
+                if r1 <= r0:
+                    return 0.0, 0
+                ys_grid = np.arange(r0, r1)[:, None] + fshift[None, :]
+                valid = (ys_grid >= 0) & (ys_grid < h)
+                ys_clip = np.clip(ys_grid, 0, h - 1)
+                dark_hit = (sub[ys_clip, fxs[None, :]] < 80) & valid
+                shares = dark_hit.mean(axis=1)
+                best_i = int(np.argmax(shares))
+                best_share = float(shares[best_i])
+                if best_share < SHEARED_EDGE:
+                    return best_share, 0
+                lo_i, hi_i = max(0, best_i - 1), min(dark_hit.shape[0], best_i + 2)
+                return best_share, _longest_run(dark_hit[lo_i:hi_i].any(axis=0), max_gap=4)
+
+            cands: list[tuple[float, int]] = []
+            for mw, s_lo, s_hi, slope in raw_cands:
+                y_lo = max(0, int(round(s_lo / scale)))
+                y_hi = min(h, int(round(s_hi / scale)))
+                mid_y = (y_lo + y_hi) // 2
+                if not (sheared_min_side <= mid_y <= h - sheared_min_side):
+                    continue
+                if len(strong_perp):
+                    band = sub[max(0, mid_y - 4):min(h, mid_y + 5), strong_perp]
+                    if ((band < 120).mean(axis=0) >= 0.5).any():
+                        continue
+                fshift = np.round(slope * fdx).astype(int)
+                pre_lo, pre_hi = max(0, y_lo - band_px), min(h, y_lo + 4)
+                post_lo, post_hi = max(0, y_hi - 4), min(h, y_hi + band_px)
+                d1, run1 = _border_score(pre_lo, pre_hi, fshift)
+                d2, run2 = _border_score(post_lo, post_hi, fshift)
+                if (
+                    d1 < SHEARED_EDGE
+                    or d2 < SHEARED_EDGE
+                    or d1 + d2 < SHEARED_EDGE_SUM
+                    or run1 < min_stroke
+                    or run2 < min_stroke
+                ):
+                    continue
+                top_end = max(0, pre_lo - margin)
+                bot_start = min(h, post_hi + margin)
+                if top_end < max(1, sheared_min_side // 2) or h - bot_start < max(1, sheared_min_side // 2):
+                    continue
+                if float((sub[:top_end] < 215).mean()) < SHEARED_MIN_INK or float((sub[bot_start:] < 215).mean()) < SHEARED_MIN_INK:
+                    continue
+                cands.append((mw + 0.5 * min(d1, d2), mid_y))
+            if not cands:
+                return []
+            cands.sort(key=lambda c: -c[0])
+            kept: list[int] = []
+            for _, pos in cands:
+                if all(abs(pos - k) >= sheared_min_side for k in kept):
+                    kept.append(pos)
+            if not kept:
+                return []
+            cuts = [0] + sorted(kept) + [h]
+            return list(zip(cuts[:-1], cuts[1:]))
+
+        def pieces(x1: int, y1: int, x2: int, y2: int, axis: int) -> list[tuple[int, int]]:
+            w = white_mask[y1:y2, x1:x2].mean(axis=axis)
+            b = black_mask[y1:y2, x1:x2].mean(axis=axis)
+            white_runs = _gutter_runs(w >= GUTTER_CLEAN, 1.0 - w, min_gutter)
+            black_runs = _gutter_runs(b >= GUTTER_CLEAN, 1.0 - b, min_gutter)
+            runs = sorted(white_runs + black_runs)
+            size = len(w)
+            edge_min = min_row_side if axis == 1 else min_side
+            cuts = [0] + [(s + e) // 2 for s, e in runs] + [size]
+            merged = [cuts[0]]
+            for c in cuts[1:-1]:
+                if c - merged[-1] >= edge_min and size - c >= edge_min:
+                    merged.append(c)
+            merged.append(size)
+            return list(zip(merged[:-1], merged[1:]))
+
+        def cut(x1: int, y1: int, x2: int, y2: int, depth: int) -> None:
+            if depth < 6:
+                rows = pieces(x1, y1, x2, y2, axis=1)
+                if len(rows) > 1:
+                    for a, b in rows:
+                        cut(x1, y1 + a, x2, y1 + b, depth + 1)
+                    return
+                cols = pieces(x1, y1, x2, y2, axis=0)
+                if len(cols) > 1:
+                    for a, b in reversed(cols):
+                        cut(x1 + a, y1, x1 + b, y2, depth + 1)
+                    return
+                rows = _sheared_pieces(x1, y1, x2, y2, axis=1)
+                if len(rows) > 1:
+                    for a, b in rows:
+                        cut(x1, y1 + a, x2, y1 + b, depth + 1)
+                    return
+                cols = _sheared_pieces(x1, y1, x2, y2, axis=0)
+                if len(cols) > 1:
+                    for a, b in reversed(cols):
+                        cut(x1 + a, y1, x1 + b, y2, depth + 1)
+                    return
+            leaves.append((x1, y1, x2, y2))
+
+        cut(0, 0, W, H, 0)
+        return leaves
+
+    leaves = _run_xy(gray > 215, gray < 45)
+    if min(H, W) >= 16 and any((x2 - x1) >= 0.80 * W and (y2 - y1) >= 0.85 * H for x1, y1, x2, y2 in leaves):
+        framed = _framed_panels(gray, min_side, min_row_side)
+        if len(framed) >= 2:
+            return framed
+    return leaves
+
+
+def _framed_panels(gray: np.ndarray, min_side: int, min_row_side: int) -> list[tuple[int, int, int, int]]:
+    """Fallback for framed pages (e.g. dark-brown watercolor borders on cream paper) whose internal panel
+    dividers are thin solid dark lines rather than wide white/black gutters."""
+    H, W = gray.shape
+    dark = gray < 105
+    row_share = dark.mean(axis=1)
+    col_share = dark.mean(axis=0)
+    top_hits = np.flatnonzero(row_share[:int(0.20 * H)] >= 0.55)
+    bot_hits = np.flatnonzero(row_share[int(0.80 * H):] >= 0.55)
+    left_hits = np.flatnonzero(col_share[:int(0.25 * W)] >= 0.55)
+    right_hits = np.flatnonzero(col_share[int(0.75 * W):] >= 0.55)
+    if not (len(top_hits) and len(bot_hits) and len(left_hits) and len(right_hits)):
+        return []
+    fy1 = int(top_hits[-1])
+    fy2 = int(0.80 * H) + int(bot_hits[0])
+    fx1 = int(left_hits[-1])
+    fx2 = int(0.75 * W) + int(right_hits[0])
+    if fx2 - fx1 < 0.55 * W or fy2 - fy1 < 0.60 * H:
+        return []
+    # Only activate for non-black framed styles (e.g. dark-brown watercolor borders); pure B&W ink borders
+    # are already handled by the primary white/black gutter XY-cut above.
+    outer_vals = np.concatenate([
+        gray[fy1, fx1:fx2], gray[fy2, fx1:fx2], gray[fy1:fy2, fx1], gray[fy1:fy2, fx2],
+    ])
+    outer_dark = outer_vals[outer_vals < 105]
+    if not len(outer_dark) or float(np.median(outer_dark)) < 40.0:
+        return []
+    inset = 6
+    ix1, iy1, ix2, iy2 = fx1 + inset, fy1 + inset, fx2 - inset, fy2 - inset
+    if ix2 - ix1 <= 2 * min_side or iy2 - iy1 <= 2 * min_row_side:
+        return []
+    merge_gap = max(16, int(0.015 * min(H, W)))
+    leaves: list[tuple[int, int, int, int]] = []
+
+    def dark_pieces(x1: int, y1: int, x2: int, y2: int, axis: int) -> list[tuple[int, int]]:
+        sub = dark[y1:y2, x1:x2]
+        share = sub.mean(axis=axis)
+        span = sub.shape[axis]
+        size = len(share)
+        raw_runs: list[list[int]] = []
+        for idx in np.flatnonzero(share >= 0.80):
+            i = int(idx)
+            if raw_runs and i - raw_runs[-1][1] <= merge_gap:
+                raw_runs[-1][1] = i + 1
+            else:
+                raw_runs.append([i, i + 1])
+        mids: list[int] = []
+        for s, e in raw_runs:
+            lines = sub[s:e, :] if axis == 1 else sub[:, s:e].T
+            best_stroke = max((_longest_run(lines[k], max_gap=4) for k in range(len(lines))), default=0)
+            if best_stroke >= 0.45 * span:
+                mids.append((s + e) // 2)
+        edge_min = min_row_side if axis == 1 else min_side
+        cuts = [0] + mids + [size]
         merged = [cuts[0]]
         for c in cuts[1:-1]:
-            if c - merged[-1] >= min_side and size - c >= min_side:
+            if c - merged[-1] >= edge_min and size - c >= edge_min:
                 merged.append(c)
         merged.append(size)
         return list(zip(merged[:-1], merged[1:]))
 
     def cut(x1: int, y1: int, x2: int, y2: int, depth: int) -> None:
         if depth < 6:
-            rows = pieces(x1, y1, x2, y2, axis=1)
+            rows = dark_pieces(x1, y1, x2, y2, axis=1)
             if len(rows) > 1:
                 for a, b in rows:
                     cut(x1, y1 + a, x2, y1 + b, depth + 1)
                 return
-            cols = pieces(x1, y1, x2, y2, axis=0)
+            cols = dark_pieces(x1, y1, x2, y2, axis=0)
             if len(cols) > 1:
                 for a, b in reversed(cols):
                     cut(x1 + a, y1, x1 + b, y2, depth + 1)
                 return
-            rows = _sheared_pieces(x1, y1, x2, y2, axis=1)
-            if len(rows) > 1:
-                for a, b in rows:
-                    cut(x1, y1 + a, x2, y1 + b, depth + 1)
-                return
-            cols = _sheared_pieces(x1, y1, x2, y2, axis=0)
-            if len(cols) > 1:
-                for a, b in reversed(cols):
-                    cut(x1 + a, y1, x1 + b, y2, depth + 1)
-                return
-        leaves.append((x1, y1, x2, y2))
+        leaves.append((
+            0 if x1 == ix1 else x1,
+            0 if y1 == iy1 else y1,
+            W if x2 == ix2 else x2,
+            H if y2 == iy2 else y2,
+        ))
 
-    cut(0, 0, W, H, 0)
+    cut(ix1, iy1, ix2, iy2, 0)
     return leaves
 
 
+def _rect_area(r: tuple) -> float:
+    return max(0.0, r[2] - r[0]) * max(0.0, r[3] - r[1])
+
+
+def _rect_overlap(a: tuple, b: tuple) -> float:
+    return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+
+
 def panel_index(panels: list, rect: tuple) -> int:
-    """Reading-order index of the panel holding >= 30% of rect (preferring a nested inset panel), else nearest."""
-    box_area = max(0.0, rect[2] - rect[0]) * max(0.0, rect[3] - rect[1])
+    """Reading-order index of the panel holding >= 30% of rect (preferring a nested inset panel, else max overlap)."""
+    box_area = _rect_area(rect)
     if box_area > 0:
-        hits = []
+        hits: list[tuple[int, float]] = []
         for i, p in enumerate(panels):
-            ow = max(0.0, min(p[2], rect[2]) - max(p[0], rect[0]))
-            oh = max(0.0, min(p[3], rect[3]) - max(p[1], rect[1]))
-            if ow * oh >= 0.30 * box_area:
-                hits.append(i)
+            ov = _rect_overlap(p, rect)
+            if ov >= 0.30 * box_area:
+                hits.append((i, ov))
         if len(hits) == 1:
-            return hits[0]
+            return hits[0][0]
         if len(hits) > 1:
-            areas = [max(1.0, (panels[i][2] - panels[i][0]) * (panels[i][3] - panels[i][1])) for i in hits]
-            if max(areas) > 1.8 * min(areas):
-                return hits[areas.index(min(areas))]
-            return hits[0]
+            small_i, _ = min(hits, key=lambda h: (_rect_area(panels[h[0]]), h[0]))
+            small_p = panels[small_i]
+            small_a = max(1.0, _rect_area(small_p))
+            if any(
+                j != small_i and _rect_area(panels[j]) > 1.8 * small_a and _rect_overlap(small_p, panels[j]) >= 0.80 * small_a
+                for j, _ in hits
+            ):
+                return small_i
+            return max(hits, key=lambda h: (h[1], -h[0]))[0]
     cx, cy = (rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0
 
     def distance(p: tuple) -> float:
@@ -263,48 +369,122 @@ def dedup_detected_panels(raw_boxes: list[tuple], conf_floor: float = 0.45) -> l
 
 
 def sort_detected_panels(panels: list[tuple[int, int, int, int]], height: int, width: int) -> list[tuple[int, int, int, int]]:
-    """Sort detected panel boxes in manga order (top to bottom, right to left) via recursive XY clustering."""
-    del width
+    """Sort detected panel boxes in manga order (top to bottom, right to left):
+    1) peel full-page backdrops and strictly nested insets,
+    2) recursive best-cut with symmetric tolerance,
+    3) eroded-box DAG + topological sort for staggered layouts."""
     if len(panels) <= 1:
         return list(panels)
 
-    def cluster_axis(items: list[tuple[int, int, int, int]], axis: int, tol_frac: float) -> list[list[tuple[int, int, int, int]]]:
+    page_area = max(1.0, float(width) * float(height))
+
+    def best_cut(items: list[tuple[int, int, int, int]], axis: int) -> tuple[list, list] | None:
         lo_i, hi_i = axis, axis + 2
         ordered = sorted(items, key=lambda b: (b[lo_i], b[hi_i]))
-        groups: list[list[tuple[int, int, int, int]]] = []
-        cur_group: list[tuple[int, int, int, int]] = []
-        cur_end = -10**9
-        for b in ordered:
-            span = b[hi_i] - b[lo_i]
-            tol = tol_frac * max(1, span)
-            if not cur_group or b[lo_i] < cur_end - tol:
-                cur_group.append(b)
-                cur_end = max(cur_end, b[hi_i])
-            else:
-                groups.append(cur_group)
-                cur_group = [b]
-                cur_end = b[hi_i]
-        if cur_group:
-            groups.append(cur_group)
-        return groups
+        n = len(ordered)
+        best: tuple[float, int] | None = None
+        for k in range(1, n):
+            left, right = ordered[:k], ordered[k:]
+            pre_hi = max(b[hi_i] for b in left)
+            suf_lo = min(b[lo_i] for b in right)
+            pre_span = min(max(1, b[hi_i] - b[lo_i]) for b in left if b[hi_i] >= pre_hi - 0.15 * max(1, b[hi_i] - b[lo_i]))
+            suf_span = min(max(1, b[hi_i] - b[lo_i]) for b in right if b[lo_i] <= suf_lo + 0.15 * max(1, b[hi_i] - b[lo_i]))
+            tol = 0.12 * min(pre_span, suf_span)
+            gap = suf_lo - pre_hi
+            if gap >= -tol and (best is None or gap > best[0]):
+                best = (float(gap), k)
+        if best is None:
+            return None
+        k = best[1]
+        return ordered[:k], ordered[k:]
+
+    def dag_sort(items: list[tuple[int, int, int, int]]) -> list[tuple[int, int, int, int]]:
+        n = len(items)
+        eroded = []
+        for x1, y1, x2, y2 in items:
+            ex = 0.05 * (x2 - x1)
+            ey = 0.05 * (y2 - y1)
+            eroded.append((x1 + ex, y1 + ey, x2 - ex, y2 - ey))
+        after: list[set[int]] = [set() for _ in range(n)]
+        indeg = [0] * n
+        for i in range(n):
+            a = eroded[i]
+            for j in range(n):
+                if i == j:
+                    continue
+                b = eroded[j]
+                ov_x = min(a[2], b[2]) > max(a[0], b[0])
+                ov_y = min(a[3], b[3]) > max(a[1], b[1])
+                if (a[3] <= b[1] and ov_x) or (a[0] >= b[2] and ov_y):
+                    after[i].add(j)
+                    indeg[j] += 1
+        remaining = set(range(n))
+        result: list[tuple[int, int, int, int]] = []
+        while remaining:
+            ready = [i for i in remaining if indeg[i] == 0]
+            pool = ready if ready else list(remaining)
+            pick = min(pool, key=lambda i: (indeg[i], items[i][1], -items[i][2]))
+            remaining.remove(pick)
+            result.append(items[pick])
+            for nxt in after[pick]:
+                if nxt in remaining:
+                    indeg[nxt] -= 1
+        return result
 
     def rec(items: list[tuple[int, int, int, int]], depth: int) -> list[tuple[int, int, int, int]]:
         if len(items) <= 1:
-            return items
-        if depth < 8:
-            rows = cluster_axis(items, axis=1, tol_frac=0.12)
-            if len(rows) > 1:
-                out: list[tuple[int, int, int, int]] = []
-                for g in rows:
-                    out.extend(rec(g, depth + 1))
-                return out
-            cols = cluster_axis(items, axis=0, tol_frac=0.12)
-            if len(cols) > 1:
-                out = []
-                for g in reversed(cols):
-                    out.extend(rec(g, depth + 1))
-                return out
-        row_band = max(40, int(0.08 * height))
-        return sorted(items, key=lambda b: (((b[1] + b[3]) // 2) // row_band, -((b[0] + b[2]) // 2)))
+            return list(items)
+        if depth < 12:
+            y_split = best_cut(items, axis=1)
+            if y_split is not None:
+                return rec(y_split[0], depth + 1) + rec(y_split[1], depth + 1)
+            x_split = best_cut(items, axis=0)
+            if x_split is not None:
+                return rec(x_split[1], depth + 1) + rec(x_split[0], depth + 1)
+        return dag_sort(items)
 
-    return rec(list(panels), 0)
+    # Stage 0: separate full-page backdrops and strictly nested insets
+    items = list(panels)
+    areas = [_rect_area(b) for b in items]
+    backdrops: list[int] = []
+    for i, b in enumerate(items):
+        if areas[i] >= 0.72 * page_area:
+            inside = sum(1 for j, o in enumerate(items) if j != i and areas[j] > 0 and _rect_overlap(b, o) >= 0.80 * areas[j])
+            if inside >= 2:
+                backdrops.append(i)
+    backdrop_set = set(backdrops)
+    host_of: dict[int, int] = {}
+    for i, s in enumerate(items):
+        if i in backdrop_set or areas[i] <= 0:
+            continue
+        hosts = [
+            j for j, h in enumerate(items)
+            if j != i and j not in backdrop_set and areas[i] <= 0.50 * areas[j] and _rect_overlap(s, h) >= 0.85 * areas[i]
+        ]
+        if hosts:
+            host_of[i] = min(hosts, key=lambda j: areas[j])
+
+    children: dict[int, list[int]] = {}
+    for child, host in host_of.items():
+        children.setdefault(host, []).append(child)
+
+    top_idx = [i for i in range(len(items)) if i not in backdrop_set and i not in host_of]
+
+    def expand(indices: list[int]) -> list[tuple[int, int, int, int]]:
+        if not indices:
+            return []
+        ordered_boxes = rec([items[i] for i in indices], 0)
+        pool = list(indices)
+        out: list[tuple[int, int, int, int]] = []
+        for box in ordered_boxes:
+            idx = next(i for i in pool if items[i] == box)
+            pool.remove(idx)
+            out.append(box)
+            if idx in children:
+                out.extend(expand(children[idx]))
+        return out
+
+    result = expand(top_idx)
+    if backdrops:
+        result.extend(sorted((items[i] for i in backdrops), key=lambda b: (b[1], -b[2])))
+    return result

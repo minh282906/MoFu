@@ -49,8 +49,21 @@ def merge_effects(found: list[tuple]) -> list[tuple]:
         while True:
             for other in kept:
                 shared = overlap_area(box, other)
-                share = shared / max(1.0, min(area(box), area(other)))
-                if share >= SAME_EFFECT or (share >= CLIPPED and box[4] < WEAK_CLIP * other[4]):
+                a_box, a_other = area(box), area(other)
+                small_a = max(1.0, min(a_box, a_other))
+                big_a = max(a_box, a_other)
+                share = shared / small_a
+                if (big_a >= 8.0 * small_a and min(box[4], other[4]) >= 0.45
+                        and box[4] >= WEAK_CLIP * other[4]):
+                    continue
+                partial_pair = (
+                    box[4] >= WEAK_CLIP * other[4]
+                    and big_a <= 4.0 * small_a
+                    and share >= 0.30
+                    and area((min(box[0], other[0]), min(box[1], other[1]), max(box[2], other[2]), max(box[3], other[3])))
+                    <= 2.0 * (a_box + a_other - shared)
+                )
+                if share >= SAME_EFFECT or partial_pair or (share >= CLIPPED and box[4] < WEAK_CLIP * other[4]):
                     break
             else:
                 kept.append(box)
@@ -120,32 +133,50 @@ def label_candidates(found: list[tuple], threshold: float, sfx_threshold: float 
 
 def reading_order(boxes: list[tuple], panels: list[tuple]) -> list[tuple]:
     """Manga order: panels as the page is cut (top to bottom, right to left), then inside a panel top to
-    bottom, except that a block standing wholly to the right of the one before it is read first."""
+    bottom, except that a block standing wholly to the right of one before it is read first."""
     if not boxes:
         return []
     if not panels:
         panels = [(0, 0, 10**9, 10**9)]
     sides = sorted(min(b[2] - b[0], b[3] - b[1]) for b in boxes)
     ch = max(8.0, sides[len(sides) // 2] / 3)          # rough character size
-    order = sorted(boxes, key=lambda b: (layout.panel_index(panels, b), b[1], -b[0]))
+    by_panel: dict[int, list[tuple]] = {}
+    for b in boxes:
+        by_panel.setdefault(layout.panel_index(panels, b), []).append(b)
 
-    def comes_first(a: tuple, b: tuple) -> bool:
-        index = layout.panel_index(panels, a)
-        if index != layout.panel_index(panels, b):
-            return False
-        panel = panels[index]
-        lower = b[1] - a[3]                            # how far b starts below the end of a
-        return b[0] >= a[2] - 0.2 * ch and lower < min(9.5 * ch, 0.45 * (panel[3] - panel[1]))
-
-    for _ in range(len(order)):
-        swapped = False
-        for k in range(len(order) - 1):
-            if comes_first(order[k], order[k + 1]):
-                order[k], order[k + 1] = order[k + 1], order[k]
-                swapped = True
-        if not swapped:
-            break
-    return order
+    result: list[tuple] = []
+    for p_idx in sorted(by_panel):
+        group = sorted(by_panel[p_idx], key=lambda b: (b[1], -b[0]))
+        n = len(group)
+        if n <= 1:
+            result.extend(group)
+            continue
+        panel = panels[p_idx]
+        max_lower = min(9.5 * ch, 0.45 * (panel[3] - panel[1]))
+        after: list[set[int]] = [set() for _ in range(n)]
+        indeg = [0] * n
+        for i in range(n):
+            a = group[i]
+            for j in range(i + 1, n):
+                b = group[j]
+                lower = b[1] - a[3]
+                if b[0] >= a[2] - 0.2 * ch and lower < max_lower:
+                    after[j].add(i)
+                    indeg[i] += 1
+                else:
+                    after[i].add(j)
+                    indeg[j] += 1
+        remaining = set(range(n))
+        while remaining:
+            ready = [i for i in remaining if indeg[i] == 0]
+            pool = ready if ready else list(remaining)
+            pick = min(pool, key=lambda i: (indeg[i], group[i][1], -group[i][0]))
+            remaining.remove(pick)
+            result.append(group[pick])
+            for nxt in after[pick]:
+                if nxt in remaining:
+                    indeg[nxt] -= 1
+    return result
 
 
 def contact_padded(box: tuple, others: list[tuple], width: int, height: int,

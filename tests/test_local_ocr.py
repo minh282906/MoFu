@@ -628,10 +628,12 @@ class TestPanelsReadingOrder(unittest.TestCase):
         page[200:700, 260:480] = 160
         self.assertEqual(layout.panels_in_reading_order(page), [(0, 0, 600, 900)])
 
-    def test_panel_index_prefers_earliest_panel_with_30_percent_overlap(self) -> None:
+    def test_panel_index_prefers_max_overlap_and_nested_inset(self) -> None:
         panels = [(900, 0, 1000, 500), (0, 0, 900, 500), (900, 500, 1000, 1000)]
-        self.assertEqual(layout.panel_index(panels, (920, 60, 980, 1020)), 0)     # 45.8% in panel 0 (<50% in panel 2)
+        self.assertEqual(layout.panel_index(panels, (920, 60, 980, 1020)), 2)     # 45.8% in panel 0, 52.1% in panel 2
         self.assertEqual(layout.panel_index(panels, (920, 440, 980, 940)), 2)     # only 12% in panel 0, 88% in panel 2
+        nested = [(0, 0, 1000, 1000), (100, 100, 400, 400)]
+        self.assertEqual(layout.panel_index(nested, (120, 120, 380, 380)), 1)
 
 
 class TestRegionVlmCheck(unittest.TestCase):
@@ -1213,6 +1215,306 @@ class TestV020Upgrades(unittest.TestCase):
         ])
         exported = api._chapter.export_text(True, sfx=True, notes=True)
         self.assertEqual(exported, "/1.png\nセリフ\n")
+
+
+class TestV025Fixes(unittest.TestCase):
+    def test_sort_detected_panels_staggered_and_inset(self) -> None:
+        from mofu.core import panels
+
+        # Tall right panel beside two stacked left panels (no global Y-cut; X-cut or DAG puts R -> L1 -> L2)
+        r = (520, 40, 960, 760)
+        l1 = (40, 40, 490, 380)
+        l2 = (40, 410, 490, 760)
+        self.assertEqual(panels.sort_detected_panels([l2, l1, r], 1000, 1000), [r, l1, l2])
+
+        # Thin page-number footer strip is ignored by XY-cut
+        page = np.full((1000, 700), 255, dtype=np.uint8)
+        page[40:920, 40:660] = 180
+        page[40:44, 40:660] = 10
+        page[916:920, 40:660] = 10
+        page[40:920, 40:44] = 10
+        page[40:920, 656:660] = 10
+        page[955:975, 330:370] = 10                                  # tiny footer page number
+        self.assertEqual(panels.panels_in_reading_order(page), [(0, 0, 700, 1000)])
+
+    def test_merge_effects_partial_pair_and_giant_protection(self) -> None:
+        from mofu.core.boxes import merge_effects
+
+        # Similar-size SFX overlapping ~35% merges into one box
+        merged = merge_effects([(100, 100, 200, 200, 0.8), (165, 100, 265, 200, 0.7)])
+        self.assertEqual(merged, [(100, 100, 265, 200)])
+
+        # Giant confident SFX does not swallow a much smaller distinct confident SFX
+        kept = merge_effects([(0, 0, 500, 200, 0.85), (420, 20, 490, 100, 0.75)])
+        self.assertEqual(len(kept), 2)
+
+    def test_region_choice_mean_prob_065(self) -> None:
+        # mean = 0.795 > 0.65 -> keep hayai's "大渋滞" instead of VLM "大派滞"
+        self.assertEqual(region_choice("大渋滞", [0.45, 0.96, 0.975], "大派滞"), "大渋滞")
+        # mean = 0.55 < 0.65 -> accept VLM
+        self.assertEqual(region_choice("大派滞", [0.40, 0.60, 0.65], "大渋滞"), "大渋滞")
+
+    def test_furi_model_ask_downscales_oversized_image(self) -> None:
+        import io
+        import json
+        from pathlib import Path
+        from unittest import mock
+
+        from mofu.core.furi_model import FuriganaModel
+
+        fm = FuriganaModel(Path("."))
+        fm._address = "http://127.0.0.1:1"
+        fm._key = "k"
+        captured: dict = {}
+
+        def fake_urlopen(req, timeout=0):
+            body = json.loads(req.data.decode("utf-8"))
+            url = body["messages"][0]["content"][0]["image_url"]["url"]
+            import base64
+            raw = base64.b64decode(url.split(",", 1)[1])
+            captured["size"] = Image.open(io.BytesIO(raw)).size
+            resp = io.BytesIO(json.dumps({"choices": [{"message": {"content": "ok"}}]}).encode())
+            cm = mock.MagicMock()
+            cm.__enter__.return_value = resp
+            return cm
+
+        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            big = Image.new("RGB", (3200, 2400), "white")
+            self.assertEqual(fm.ask(big, "OCR2:", 100), "ok")
+        w, h = captured["size"]
+        self.assertLessEqual(max(w, h), 1600)
+        self.assertLessEqual(w * h, 1_205_000)
+
+    def test_ruby_katakana_base_jukujikun_and_small_tsu_fix(self) -> None:
+        from mofu.core import ruby
+
+        # Jukujikun 何処 -> どこ
+        self.assertEqual(ruby.attach("何処に行く", ["どこ"], lambda: "何処に行く"), "｜何処《どこ》に行く")
+        # Katakana base タイムマシン -> そいつ with spots evidence
+        self.assertEqual(
+            ruby.attach("タイムマシンが", ["そいつ"], lambda: "タイムマシンが", places=lambda: [(0, 6)]),
+            "｜タイムマシン《そいつ》が",
+        )
+        # Invalid trailing small tsu しゅんさっ -> しゅんさつ when dictionary confirms 瞬殺
+        self.assertEqual(ruby.attach("瞬殺だ", ["しゅんさっ"], lambda: "｜瞬殺《しゅんさっ》だ"), "｜瞬殺《しゅんさつ》だ")
+        # Real small tsu inside compound is untouched
+        self.assertFalse(ruby._bad_small_tsu("はっぱい"))
+        self.assertFalse(ruby._bad_small_tsu("がっこう"))
+        self.assertTrue(ruby._bad_small_tsu("しゅんさっ"))
+
+    def test_api_reveal_page_respects_copied_flag(self) -> None:
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from mofu.app import Api
+        from mofu.core.library import Library
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        page = root / "1.png"
+        Image.new("RGB", (100, 100), "white").save(page)
+        api = Api(Library(root / "data"), mock.Mock(furigana=False, sfx=False, devices=lambda: None))
+        opened = api.open_paths([str(page)])
+        self.assertTrue(opened["can_reveal"])
+        api._chapter.copied = True
+        res = api.reveal_page(0)
+        self.assertIn("error", res)
+
+    def test_framed_panels_cuts_thin_dark_brown_borders(self) -> None:
+        from mofu.core import panels
+
+        page = np.full((1000, 700), 245, dtype=np.uint8)
+        # Cream interior with medium dark-brown outer frame (gray=70)
+        page[60:940, 80:620] = 205
+        page[60:68, 80:620] = 70
+        page[932:940, 80:620] = 70
+        page[60:940, 80:88] = 70
+        page[60:940, 612:620] = 70
+        # Thin horizontal divider and double-line vertical split in the top tier
+        page[320:325, 80:620] = 70
+        page[60:325, 344:349] = 70
+        page[60:325, 357:362] = 70
+        got = panels.panels_in_reading_order(page)
+        self.assertEqual(len(got), 3)
+        # Top-right, top-left, then bottom
+        self.assertGreater(got[0][0], got[1][0])
+        self.assertLess(got[0][1], got[2][1])
+        self.assertLess(got[1][1], got[2][1])
+
+    def test_furigana_expands_tight_right_edge_before_ocr2(self) -> None:
+        class StubFuri:
+            def __init__(self) -> None:
+                self.widths: list[int] = []
+
+            def readings(self, img: Image.Image) -> list[str]:
+                self.widths.append(img.width)
+                return ["そいつ"]
+
+        ocr = LocalOcr()
+        ocr._start_furigana = lambda: None
+        ocr._furigana_used = lambda: None
+        ocr._read_text = lambda _img: ""
+        ocr._furi = StubFuri()
+        page = Image.new("RGB", (400, 400), (255, 255, 255))
+        gray = np.full((400, 400), 255, dtype=np.uint8)
+        # Main vertical column inside box (100..150, 80..320)
+        for y in (95, 135, 175, 215, 255):
+            gray[y:y + 30, 108:142] = 20
+        # Small furigana strip sitting past box x2=150 (at 154..170, within 0.45*char of col x2=142)
+        for y in (100, 128, 156):
+            gray[y:y + 18, 154:170] = 20
+        ocr._furigana(page, gray, (100, 80, 150, 320), "タイムマシン")
+        # Expanded crop width must reach noticeably past raw x2 + 2*pad + 8 (76)
+        self.assertGreaterEqual(ocr._furi.widths[0], (170 + 20) - (100 - 6))
+
+    def test_ogkalu_covering_small_title_still_trims_instead_of_dropping(self) -> None:
+        ocr = LocalOcr()
+        page = Image.new("RGB", (600, 1000), (255, 255, 255))
+        # YOLO found only the small title at top; ogkalu found title + huge synopsis below
+        ocr._yolo = lambda _im, _fl, _u: [(500, 60, 560, 130, 0.90, 0)]
+        ocr._other = lambda _n, _im, _fl, _u: [(495, 55, 565, 880, 0.92, 0)]
+        ocr._rescue_dark_ogkalu = lambda *a, **k: []
+        ocr._rescue_light_ogkalu = lambda *a, **k: []
+        cands = ocr._candidates(page, 0.25, ocr.settings)
+        # Both title and trimmed synopsis below y=130 must be kept
+        self.assertEqual(len(cands), 2)
+        self.assertTrue(any(c[1] >= 125 and c[3] >= 850 for c in cands))
+
+    def test_incomplete_detected_panels_do_not_override_complete_xy_panels(self) -> None:
+        from mofu.core.detectors import DetectSettings
+
+        ocr = LocalOcr()
+        ocr.furigana = False
+        ocr.sfx = False
+        page = Image.new("RGB", (600, 900), (255, 255, 255))
+        # Draw 3 clear horizontal panels separated by clean white gutters bordered on both sides
+        arr = np.asarray(page).copy()
+        for y1, y2 in ((30, 270), (310, 570), (610, 870)):
+            arr[y1:y2, 30:570] = 220
+            arr[y1:y1 + 4, 30:570] = 20
+            arr[y2 - 4:y2, 30:570] = 20
+            arr[y1:y2, 30:34] = 20
+            arr[y1:y2, 566:570] = 20
+        page = Image.fromarray(arr)
+        # 2 boxes in row 1, 1 box in row 2 (right), 1 box in row 3 (left)
+        boxes = [
+            (420, 60, 520, 220, 0.9),
+            (60, 100, 160, 240, 0.9),
+            (420, 340, 520, 520, 0.9),
+            (60, 650, 160, 820, 0.9),
+        ]
+
+        def fake_detect(_im):
+            # Incomplete YOLO: only 2 panels (missed row 2, merged row 1+2)
+            ocr._detected_panels = [(30, 30, 570, 420), (30, 610, 570, 870)]
+            return boxes, [b[:4] for b in boxes], []
+
+        ocr._detect = fake_detect
+        ocr.settings = DetectSettings(tighten=False)
+        ocr._read_speech = lambda _c, _g, b, **k: f"{int(b[0])}_{int(b[1])}"
+        got = ocr._read_blocks(page)
+        # Complete 3-panel XY-cut keeps row 1 (420_60 -> 60_100) ahead of row 2 (420_340)
+        self.assertEqual([t for t, _, _ in got], ["420_60", "60_100", "420_340", "60_650"])
+
+    def test_narrow_vertical_box_above_wide_horizontal_line_does_not_clip_top_limit(self) -> None:
+        from mofu.core.detectors import DetectSettings
+
+        ocr = LocalOcr()
+        ocr.furigana = True
+        ocr.sfx = False
+        page = Image.new("RGB", (600, 800), (255, 255, 255))
+        boxes = [
+            (80, 400, 150, 620, 0.9),   # narrow vertical box above #2, gap = 58 px (> 0.35 * 100 = 35)
+            (15, 678, 560, 778, 0.9),   # wide horizontal line (bh = 100)
+        ]
+
+        def fake_detect(_im):
+            ocr._detected_panels = []
+            return boxes, [b[:4] for b in boxes], []
+
+        seen_limits: dict[tuple, int | None] = {}
+
+        def fake_furi(_im, _g, box, text, left_limit=None, right_limit=None, top_limit=None):
+            seen_limits[tuple(int(v) for v in box[:4])] = top_limit
+            return text
+
+        ocr._detect = fake_detect
+        ocr._read_speech = lambda _c, _g, b, **k: "萩原ダイスケ" if b[1] < 500 else "待望の単行本1巻"
+        ocr._furigana = fake_furi
+        ocr.settings = DetectSettings(tighten=False)
+        ocr._read_blocks(page)
+        self.assertIsNone(seen_limits[(15, 678, 560, 778)])
+
+    def test_ruby_gloss_does_not_hijack_known_spots_kanji(self) -> None:
+        from mofu.core import ruby
+
+        # Unknown katakana gloss (コミックス) must not steal 巻's dictionary-confirmed spots reading (かん)
+        self.assertEqual(
+            ruby.attach("待望の単行本1巻", ["たいぼう コミックス かん"], lambda: "｜待望《たしぼ》の単行本1巻", lambda: [], lambda: [(0, 2), (7, 8)]),
+            "｜待望《たいぼう》の単行本1｜巻《かん》",
+        )
+        # Genuine katakana gloss on its own spots-backed word still attaches cleanly
+        self.assertEqual(
+            ruby.attach("調節の習得", ["コントロール", "しゅうとく"], lambda: "調節の習得", lambda: ["コントロール", "しゅうとく"], lambda: [(0, 2), (3, 5)]),
+            "｜調節《コントロール》の｜習得《しゅうとく》",
+        )
+
+    def test_read_region_upgrades_partial_single_line_horizontal_detection(self) -> None:
+        import shutil
+        import tempfile
+        from pathlib import Path
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        page_path = root / "p.png"
+        Image.new("RGB", (1000, 600), (255, 255, 255)).save(page_path)
+        ocr = LocalOcr()
+        ocr.furigana = False
+        ocr.sfx = False
+        ocr._load_now = lambda: "CPU"
+        ocr._retake_card = lambda: None
+        ocr._read_blocks = lambda *_a, **_k: [("着せ替え", (0, 0, 300, 80), False)]
+        ocr._read_speech = lambda *_a, **_k: "着せ替え翔ちゃん...?"
+        ocr._look_again = lambda *_a: None
+        ocr._candidates = lambda *_a, **_k: []
+        ocr._row_quads = {}
+        res = ocr._read_region_now(page_path, (100, 200, 850, 290))
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0]["text"], "着せ替え翔ちゃん...?")
+
+    def test_ogkalu_vertical_expand_rejects_solid_black_border_keeps_text_ink(self) -> None:
+        from mofu.core.detectors import DetectSettings
+
+        # White page with a solid black wall directly above box y1=100, and sparse text strokes below y2=260
+        arr = np.full((320, 200, 3), 255, dtype=np.uint8)
+        arr[84:100, 60:140] = 0                      # solid black border (ink_frac = 1.0, outer_frac = 1.0)
+        arr[262:274:2, 70:130:4] = 0                  # sparse genuine clipped strokes (ink_frac ~ 0.125, outer < 0.7)
+        page = Image.fromarray(arr)
+
+        ocr = LocalOcr()
+        ocr.sfx = False
+        used = DetectSettings(detector="yolo+ogkalu", conf=0.45, conf2=0.45)
+        yolo_box = (60.0, 100.0, 140.0, 260.0, 0.90, 0)
+        og_box = (60.0, 88.0, 140.0, 275.0, 0.92, 0)
+        ocr._yolo = lambda _im, _f, _u: [yolo_box]
+        ocr._other = lambda _n, _im, _f, _u: [og_box]
+        ocr._rescue_dark_ogkalu = lambda *_a, **_k: []
+        ocr._rescue_light_ogkalu = lambda *_a, **_k: []
+
+        cands = ocr._candidates(page, 0.45, used)
+        # Top stays clamped at 100 (solid black wall rejected); bottom expands to 275 (real strokes kept)
+        self.assertEqual(cands[0][:4], (60.0, 100.0, 140.0, 275.0))
+
+    def test_reading_order_dag_unblocks_right_box_past_barrier(self) -> None:
+        from mofu.core.boxes import reading_order
+
+        panel = (0, 0, 1000, 1000)
+        a = (80, 100, 220, 240)    # left-top
+        b = (80, 280, 220, 420)    # left-middle barrier
+        c = (550, 140, 700, 290)   # wholly right of A and B, within max_lower
+        self.assertEqual(reading_order([a, b, c], [panel]), [c, a, b])
 
 
 if __name__ == "__main__":

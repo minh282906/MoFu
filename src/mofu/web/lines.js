@@ -43,7 +43,7 @@ const reading = () => !prefs[oneClickKey()];
 function paint(){
   const lines = editor.lines;
   const row = (line, i) => `<li data-i="${i}" class="${line.sfx ? 'sfx' : ''}"><span class="n" tabindex="0" data-tip="row">${label(i)}</span>
-    <div class="t" lang="ja" contenteditable="${quiet() || reading() ? 'false' : 'plaintext-only'}" spellcheck="false">${ruby(line.s)}</div><div class="note" contenteditable="${quiet() ? 'false' : 'plaintext-only'}" spellcheck="false" data-ph="${esc(t().notePh)}">${esc(line.note || '')}</div></li>`;
+    <div class="t" lang="ja" contenteditable="${quiet() || reading() ? 'false' : 'plaintext-only'}" spellcheck="false">${ruby(line.s)}</div><button type="button" class="sfxbtn" tabindex="-1" aria-pressed="${!!line.sfx}" data-tip="toggleSfx">SFX</button><div class="note" contenteditable="${quiet() ? 'false' : 'plaintext-only'}" spellcheck="false" data-ph="${esc(t().notePh)}">${esc(line.note || '')}</div></li>`;
   const first = lines.findIndex(l => l.sfx), talk = first < 0 ? lines.length : first;
   let html = lines.slice(0, talk).map(row).join('');
   if (first >= 0) html += `<li class="sfxhead"><button aria-expanded="${!!prefs.sfx_open}"><span class="i">${prefs.sfx_open ? '\uE70D' : '\uE76C'}</span>SFX <small>${lines.length - first}</small></button></li>`
@@ -138,6 +138,14 @@ function stepSelect(step, extend){
   if (extend) selectRange(next, true); else select(next, true);
   if (inList) rowOf(next)?.querySelector('.n')?.focus({preventScroll: true});
 }
+function toggleSfxLines(targets){
+  if (editingBox || quiet()) return;
+  const res = editor.toggleSfx(targets);
+  if (!res) return;
+  if (res === 'sfx' && !prefs.sfx_open){prefs.sfx_open = true; api.set_setting('sfx_open', true)}
+  changed(); paint();
+  if (editor.current >= 0) rowOf(editor.current)?.querySelector('.n')?.focus({preventScroll: true});
+}
 function addLine(){if (!chapter) return; cancelBoxEdit(); const at = editor.addLine(); changed(); paint(); if (at >= 0) edit(at, 0)}
 
 function commitEdit(field, i){
@@ -181,6 +189,15 @@ list.addEventListener('focusout', e => {
 // of a double click may land elsewhere: the line of the first click is the one meant.
 let clicked = {i: -1, at: 0};
 list.addEventListener('click', e => {
+  const sfxBtn = e.target.closest('.sfxbtn');
+  if (sfxBtn){
+    e.preventDefault(); e.stopPropagation();
+    const row = sfxBtn.closest('li[data-i]'); if (!row) return;
+    const i = +row.dataset.i;
+    const targets = editor.pickedRows.size > 1 && editor.pickedRows.has(i) ? editor.selectedIndices(i) : [i];
+    toggleSfxLines(targets);
+    return;
+  }
   const field = e.target.closest('.t');
   if (!reading() || !field || field.isContentEditable || e.shiftKey || e.ctrlKey || e.metaKey) return;
   const i = +field.closest('li').dataset.i;
@@ -255,7 +272,7 @@ list.addEventListener('contextmenu', async e => {
 });
 // instant drag-to-reorder via Pointer Events + Shift-click range selection
 list.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || quiet()) return;
+  if (e.button !== 0 || quiet() || e.target.closest('.sfxbtn')) return;
   const row = e.target.closest('li[data-i]');
   if (!row) return;
   if (e.shiftKey){

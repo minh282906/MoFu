@@ -83,7 +83,8 @@ function paintStatus(){
   const name = chapter ? (chapter.labels[index] || '') : '';
   const fn = $('#filename');
   fn.textContent = name;
-  fn.title = name;
+  fn.removeAttribute('title');
+  fn.classList.toggle('clickable', !!(chapter && chapter.can_reveal && name));
 }
 // what each part runs on, short in the corner; the card's name and why the processor is used on hover
 function deviceLine({detector, furigana}){

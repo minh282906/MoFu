@@ -39,6 +39,12 @@ VOICED = dict(zip("かきくけこさしすせそたちつてとはひふへほ"
 LATIN = re.compile(r"[A-Za-zＡ-Ｚａ-ｚ]+")
 BASE = re.compile(r"[0-9０-９]*(?:[一-鿿㐀-䶿々][0-9０-９]*)+|[A-Za-zＡ-Ｚａ-ｚ]+")   # what furigana usually stands over
 KATAKANA = re.compile(r"^[ァ-ヿー]+$")
+KATA_WORD = re.compile(r"[ァ-ヿー]{2,}")
+HAS_RUBY_BASE = re.compile(r"[一-鿿㐀-䶿々]|[ァ-ヿー]{2,}")
+_BAD_TSU_NEXT = frozenset(
+    "あいうえおなにぬねのまみむめもやゆよらりるれろわをんがぎぐげござじずぜぞだぢづでどばびぶべぼー"
+    "ァィゥェォアイウエオナニヌネノマミムメモヤユヨラリルレロワヲンガギグゲゴザジズゼゾダヂヅデドバビブベボ"
+)
 SLICE = 6           # most listed pieces that make up one reading
 WIDE = 8            # most characters one reading stands over
 ALIKE = 0.5         # how alike a listed reading must be to what was seen at a place
@@ -199,10 +205,11 @@ def place(text: str, columns: list[tuple], lengths: list[int], rect: tuple, numb
 
     start, end = index(rect[1]), index(rect[3])
     words = []                                                   # (first cell, cell after, span in text)
-    for match in KANJI.finditer(text):
-        held = [k for k, (a, _) in enumerate(cells) if match.start() <= a < match.end()]
-        if held:
-            words.append((held[0], held[-1] + 1, match.span()))
+    for pattern in (KANJI, KATA_WORD):
+        for match in pattern.finditer(text):
+            held = [k for k, (a, _) in enumerate(cells) if match.start() <= a < match.end()]
+            if held:
+                words.append((held[0], held[-1] + 1, match.span()))
     best = max(words, default=None,
                key=lambda w: (min(end, w[1]) - max(start, w[0]), -abs(start + end - w[0] - w[1])))
     if best and min(end, best[1]) - max(start, best[0]) > -0.8:
@@ -318,9 +325,33 @@ def _regroup(columns: list, small: list, text: str, read_column: Callable) -> tu
     return [c for c, _ in mains], [t for _, t in mains], placed
 
 
+def _bad_small_tsu(reading: str) -> bool:
+    """Phonotactically impossible small tsu: word-final っ/ッ (on 2+ kana readings) or before a vowel/sonorant/voiced kana."""
+    return len(reading) >= 2 and (
+        reading[-1] in "っッ"
+        or any(reading[i] in "っッ" and reading[i + 1] in _BAD_TSU_NEXT for i in range(len(reading) - 1))
+    )
+
+
+def _fix_small_tsu(base: str, reading: str) -> str:
+    """Canonicalize an impossible っ/ッ to つ/ツ only when the dictionary confirms the resulting reading for base."""
+    if not KANJI.fullmatch(base) or not _bad_small_tsu(reading):
+        return reading
+    chars = list(reading)
+    for i, ch in enumerate(chars):
+        if ch in "っッ" and (i == len(chars) - 1 or chars[i + 1] in _BAD_TSU_NEXT):
+            chars[i] = "つ" if ch == "っ" else "ツ"
+    fixed = "".join(chars)
+    return fixed if _can_read(base, _loose(fixed)) else reading
+
+
 def _doubtful(reading: str) -> bool:
-    """What the reader often gets wrong on tiny kana: ゜ for ゛ at the start, or a lone っ or katakana."""
-    return bool(reading) and (reading[0] in "ぱぴぷぺぽ" or len(reading) == 1 and (reading == "っ" or "゠" <= reading <= "ヿ"))
+    """What the reader often gets wrong on tiny kana: ゜ for ゛ at the start, bad っ, or a lone っ or katakana."""
+    return bool(reading) and (
+        reading[0] in "ぱぴぷぺぽ"
+        or _bad_small_tsu(reading)
+        or len(reading) == 1 and (reading == "っ" or "゠" <= reading <= "ヿ")
+    )
 
 
 def _second_looks(page: Image.Image, rect: tuple, flat: bool, first: str, read: Callable) -> str:
@@ -343,6 +374,9 @@ def _listed_words(listed: list[str], text: str, line_nums: bool = False) -> list
     out = []
     for ln, line in enumerate(listed):
         for w in line.split():
+            w = w.strip(".,。、・!?！？「」『』()（）")
+            if not w:
+                continue
             if LISTED.match(w) or (LISTED_KANJI.match(w) and len(w) <= 6 and w not in text and KANJI.search(w)):
                 out.append((w, ln) if line_nums else w)
     return out
@@ -359,13 +393,19 @@ def _marks_in(marked: str) -> list[tuple[tuple[int, int], str]]:
 
 
 def _atoms(text: str, marked: list) -> list[tuple[int, int, int]]:
-    """[(start, end, run)]: each kanji, each Latin word, and any other stretch the page has small print beside."""
+    """[(start, end, run)]: each kanji, each Latin word, katakana words, and any other stretch with small print."""
     atoms = []
-    for run, m in enumerate(BASE.finditer(text)):
+    run = 0
+    for m in BASE.finditer(text):
         if LATIN.fullmatch(m.group()):
             atoms.append((m.start(), m.end(), run))
         else:
             atoms.extend((i, i + 1, run) for i in range(m.start(), m.end()))
+        run += 1
+    for m in KATA_WORD.finditer(text):
+        if not any(x < m.end() and m.start() < y for x, y, _ in atoms):
+            atoms.append((m.start(), m.end(), run))
+            run += 1
     for n, ((a, b), _) in enumerate(marked):                    # furigana printed over kana
         if not any(x < b and a < y for x, y, _ in atoms):
             atoms.append((a, b, -1 - n))
@@ -402,6 +442,20 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
         n = len(sound)
         if LATIN.fullmatch(base):
             return 1 + 0.8 * n if KATAKANA.match(reading) else None
+        if KATA_WORD.fullmatch(base):
+            if reading in text or sound in _loose(text) or sound == _loose(base) or n < 2 or n > 4 * len(base) + 2:
+                return None
+            if KATAKANA.match(reading) and not any(
+                x < span[1] and span[0] < y and like(sound, seen) >= ALIKE for (x, y), seen in marked
+            ):
+                return None
+            best = 0.6 * n + 1 if span in spots else None
+            for (x, y), seen in marked:
+                if x < span[1] and span[0] < y:
+                    alike = like(sound, seen)
+                    if alike >= ALIKE:
+                        best = max(best or 0, alike * n + (1 if (x, y) == span else 0))
+            return best
         if atoms[a][2] < 0:
             seen = marked[-1 - atoms[a][2]][1]
             return like(sound, seen) * n if like(sound, seen) >= ALIKE else None
@@ -423,7 +477,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
         gloss = KATAKANA.match(reading) is not None
         known = _can_read(base, sound)
         if known and not gloss:
-            return 3 + n
+            return 3 + n + (1 if span in spots else 0)
         best = 1 + 0.3 * n if known else None
         for (x, y), seen in marked:
             if x < span[1] and span[0] < y:
@@ -434,7 +488,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                 elif (x, y) == span and len(words) >= len(marked):
                     best = max(best or 0, 0.3 * n + 0.4)          # the strip was misread
         if span in spots:
-            best = max(best or 0, (n + 2 if gloss else 0.6 * n + 1) + (1 if known else 0))
+            best = max(best or 0, (0.6 * n + 2 if gloss else 0.6 * n + 1) + (1 if known else 0))
         if not spots and j - i == 1 and len(words) == len(runs) and runs[i] == span and reading not in text and sound not in _loose(text):
             best = max(best or 0, 0.3 * n + 0.5)                  # as many readings as words, taken in turn
         return best
@@ -446,6 +500,13 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                     if run < 0 or LATIN.fullmatch(text[x:y]) or any(p < y and x < q for p, q in spots)
                     or any(p < y and x < q for (p, q), _ in marked)
                     or (len(words) == len(runs) and any(x == p for p, _ in runs))}
+        compound_starts = {
+            a_idx
+            for comp in KNOWN_COMPOUNDS
+            if comp in text
+            for a_idx, (ax, _, _) in enumerate(atoms)
+            if text.startswith(comp, ax)
+        }
         starts = [_loose(w)[:1] for w in words]
         # best[i][a]: the most that words[i:] over atoms[a:] can be worth, and the step taken
         best = [[(0.0, None)] * (len(atoms) + 1) for _ in range(len(words) + 1)]
@@ -458,7 +519,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                     value, step = best[i][a + 1][0], ("atom",)
                 # On an exact tie, do not skip a word on the current OCR2 line to steal a word from a later line.
                 cross_line_skip = (step == ("word",) and i + 1 < len(line_of) and line_of[i] != line_of[i + 1])
-                may_start = a < len(atoms) and (a in evidence or starts[i:i + 1] and
+                may_start = a < len(atoms) and (a in evidence or a in compound_starts or starts[i:i + 1] and
                                                 starts[i] in _first_kana(text[atoms[a][0]]))
                 for j in range(i + 1, min(len(words), i + SLICE) + 1) if may_start else ():
                     for b in range(a, min(len(atoms), a + WIDE)):
@@ -570,7 +631,9 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
             if digits and r in NUMBERED and not _can_read(text[x:y], _loose(r)):
                 found[n] = ((x - digits, y), k, r)
                 spread.add((x - digits, y))
-        return mark(text, _believable(text, found, evidence, again, spread, located))
+        believed = _believable(text, found, evidence, again, spread, located)
+        believed = [(span, k, _fix_small_tsu(text[span[0]:span[1]], r)) for span, k, r in believed]
+        return mark(text, believed)
 
     chosen, used = search()
     if (not words or used < len(words) or any(KATAKANA.match(r) for _, _, r in chosen)
@@ -678,6 +741,16 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                 if cur < m.end():
                     bare_in_gap.append((cur, m.end()))
             if len(bare_in_gap) != 1:
+                if not bare_in_gap and not KATAKANA.match(w):
+                    bare_kata = [
+                        m.span() for m in KATA_WORD.finditer(text, t_lo, t_hi)
+                        if not any(s < m.end() and m.start() < e for (s, e), _ in placed)
+                    ]
+                    if len(bare_kata) == 1:
+                        span = bare_kata[0]
+                        base = text[span[0]:span[1]]
+                        if sound != _loose(base) and len(sound) <= 4 * len(base) + 2:
+                            candidates.append((span, w))
                 continue
             span = bare_in_gap[0]
             base = text[span[0]:span[1]]
@@ -717,7 +790,52 @@ def _first_kana(kanji: str) -> frozenset[str]:
     return frozenset(r[0] for r in _dictionary().get(kanji, []) if r)
 
 
-KNOWN_COMPOUNDS = {"可愛": frozenset({"かわい"})}
+KNOWN_COMPOUNDS = {
+    "可愛": frozenset({"かわい"}),
+    "何処": frozenset({"どこ"}),
+    "今日": frozenset({"きょう"}),
+    "昨日": frozenset({"きのう"}),
+    "明日": frozenset({"あした", "あす"}),
+    "一昨日": frozenset({"おととい"}),
+    "明後日": frozenset({"あさって"}),
+    "今年": frozenset({"ことし"}),
+    "大人": frozenset({"おとな"}),
+    "友達": frozenset({"ともだち"}),
+    "田舎": frozenset({"いなか"}),
+    "時計": frozenset({"とけい"}),
+    "眼鏡": frozenset({"めがね"}),
+    "土産": frozenset({"みやげ"}),
+    "真面目": frozenset({"まじめ"}),
+    "部屋": frozenset({"へや"}),
+    "景色": frozenset({"けしき"}),
+    "流石": frozenset({"さすが"}),
+    "沢山": frozenset({"たくさん"}),
+    "煙草": frozenset({"たばこ"}),
+    "果物": frozenset({"くだもの"}),
+    "二十歳": frozenset({"はたち"}),
+    "梅雨": frozenset({"つゆ"}),
+    "紅葉": frozenset({"もみじ"}),
+    "吹雪": frozenset({"ふぶき"}),
+    "雪崩": frozenset({"なだれ"}),
+    "行方": frozenset({"ゆくえ"}),
+    "名残": frozenset({"なごり"}),
+    "雑魚": frozenset({"ざこ"}),
+    "薔薇": frozenset({"ばら"}),
+    "向日葵": frozenset({"ひまわり"}),
+    "紫陽花": frozenset({"あじさい"}),
+    "蒲公英": frozenset({"たんぽぽ"}),
+    "従兄弟": frozenset({"いとこ"}),
+    "従姉妹": frozenset({"いとこ"}),
+    "相撲": frozenset({"すもう"}),
+    "浴衣": frozenset({"ゆかた"}),
+    "足袋": frozenset({"たび"}),
+    "草履": frozenset({"ぞうり"}),
+    "欠伸": frozenset({"あくび"}),
+    "風邪": frozenset({"かぜ"}),
+    "笑顔": frozenset({"えがお"}),
+    "冗談": frozenset({"じょうだん"}),
+    "素敵": frozenset({"すてき"}),
+}
 
 
 @lru_cache(maxsize=65536)
@@ -949,7 +1067,7 @@ def spots(page: Image.Image, gray: np.ndarray, box: tuple, text: str,
         first = max(0, int((rect[1] - column[1]) / pitch + 0.4))
         last = min(len(cells), int((rect[3] - column[1]) / pitch + 0.6))
         for k in range(first, max(last, first + 1)):
-            if k < len(cells) and KANJI.match(part[cells[k][0]]):
+            if k < len(cells) and (KANJI.match(part[cells[k][0]]) or KATA_WORD.match(part, cells[k][0])):
                 at = in_text(sum(len(p) for p in parts[:number]) + cells[k][0])
                 if at is not None:
                     covered.add(at)
@@ -965,7 +1083,12 @@ def spots(page: Image.Image, gray: np.ndarray, box: tuple, text: str,
             for span in found:
                 if span[0] < run.end() and run.start() < span[1]:
                     span[0], span[1] = min(span[0], run.start()), max(span[1], run.end())
-    return [(a, b) for a, b in found]
+    for run in KATA_WORD.finditer(text):
+        hit = [span for span in found if span[0] < run.end() and run.start() < span[1]]
+        if hit:
+            found = [span for span in found if span not in hit]
+            found.append([run.start(), run.end()])
+    return sorted((a, b) for a, b in found)
 
 
 def annotate(page: Image.Image, gray: np.ndarray, box: tuple, text: str, read: Callable[[Any], str]) -> str:
@@ -1028,7 +1151,7 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
     reading nor a kanji to carry one; a horizontal line is only grown when text does carry readings.
     flat says the writing is horizontal; left out, it is judged from the shape."""
     marked = MARKED.search(text) is not None
-    if not marked and not KANJI.search(text):
+    if not marked and not HAS_RUBY_BASE.search(text):
         return box
     x1, y1, x2, y2 = (int(round(v)) for v in box[:4])
     height, width = gray.shape[:2]

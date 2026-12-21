@@ -6,7 +6,7 @@ Read the text and the **furigana** of Japanese manga on your own computer: no ac
 
 https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
-> **Status:** experimental release `0.2.4` (patch for `0.2.3`). Hand-drawn frames can now read text lying on its side and text on a ground of printed dots. `0.2.2` added reading tables and name lists row by row. Built on the `0.2.0` upgrades (`hayai-yolo26l-segmentation`, `PP-OCRv5_server_det`, `1959/2018` furigana accuracy, and rotatable/4-corner 3D manual selection boxes). See [Known limitations](#known-limitations) for what is still weak.
+> **Status:** experimental release `0.2.5`. Fixes 4K/high-resolution `HTTP 500` errors, improves panel reading order (`99.29%` pairwise across 26 pages / 11 series), expands furigana accuracy (katakana bases, jukujikun compounds, invalid small-`っ` fix, `227`-page benchmark `96.33%`), and adds `Shift+F5` (read all pages again), clicking the filename to reveal it in File Explorer, inline `SFX` chip + `S` shortcut for all users (restoring previous dialogue order when toggled off), and reduced-motion pulse animation. See [Known limitations](#known-limitations) and [Measurements](docs/MEASUREMENTS.md) for illustrated examples.
 >
 > **Help wanted:** a small local model that reads Japanese text together with its furigana. [Read why, and how to help](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -21,9 +21,9 @@ https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
 The app works without a graphics card, but reading with furigana is slow (about 20 seconds a page, against 3 seconds with a card).
 
-**Option 1, zip (no install):** extract [`MoFu-0.2.4-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.4/MoFu-0.2.4-win64.zip) into a folder (keep the `models` folder with it) and run `MoFu.exe`.
+**Option 1, zip (no install):** extract [`MoFu-0.2.5-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.5/MoFu-0.2.5-win64.zip) into a folder (keep the `models` folder with it) and run `MoFu.exe`.
 
-**Option 2, installer:** run [`MoFu-Setup-0.2.4.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.4/MoFu-Setup-0.2.4.exe). No administrator rights needed.
+**Option 2, installer:** run [`MoFu-Setup-0.2.5.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.5/MoFu-Setup-0.2.5.exe). No administrator rights needed.
 
 Both files are also on the [**Releases**](https://github.com/minh282906/MoFu/releases/latest) page (too big for git: about 1.6 GB each, because they include the models).
 

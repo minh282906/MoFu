@@ -242,7 +242,7 @@ const EDITOR = (() => {
       },
       dragToSfx(moving, from){
         if (!moving.length || moving.every(k => lines[k]?.sfx)) return false;
-        const items = moving.map(k => ({...lines[k], sfx: true}));
+        const items = moving.map(k => ({...lines[k], sfx: true, ...(!lines[k].sfx ? {_prevTalkIdx: k} : {})}));
         const currentRef = items[moving.indexOf(from)] || items[0];
         applyMove(moving, items, null, currentRef, items[0]);
         return true;
@@ -254,7 +254,9 @@ const EDITOR = (() => {
         const insertAt = rawInsert - moving.filter(k => k < rawInsert).length;
         if (insertAt === moving[0] && moving.length === moving[moving.length - 1] - moving[0] + 1 && moving.every(k => !!lines[k]?.sfx === sfx))
           return 'noop';
-        const items = moving.map(k => ({...lines[k], sfx}));
+        const items = moving.map(k => sfx
+          ? {...lines[k], sfx: true, ...(!lines[k].sfx ? {_prevTalkIdx: k} : {})}
+          : (({_prevTalkIdx, ...rest}) => ({...rest, sfx: false}))(lines[k]));
         const currentRef = items[moving.indexOf(from)] || items[0];
         applyMove(moving, items, insertAt, currentRef, items[0]);
         return 'moved';
@@ -274,6 +276,35 @@ const EDITOR = (() => {
         current = i;
         normalizeOrder(false);
         return true;
+      },
+      toggleSfx(indices = selectedIndices(current)){
+        const targets = [...new Set(indices)].filter(k => lines[k]).sort((a, b) => a - b);
+        if (!targets.length) return false;
+        const makeSfx = !targets.every(k => lines[k].sfx);
+        const curPos = targets.indexOf(current);
+        const ancPos = targets.indexOf(anchor);
+        if (makeSfx){
+          const items = targets.map(k => ({...lines[k], sfx: true, ...(!lines[k].sfx ? {_prevTalkIdx: k} : {})}));
+          applyMove(targets, items, null, items[curPos >= 0 ? curPos : 0], items[ancPos >= 0 ? ancPos : 0]);
+          return 'sfx';
+        }
+        const entries = targets.map(k => {
+          const {_prevTalkIdx, ...rest} = lines[k];
+          return {item: {...rest, sfx: false}, prev: Number.isInteger(_prevTalkIdx) ? _prevTalkIdx : null};
+        });
+        const curItem = entries[curPos >= 0 ? curPos : 0].item;
+        const ancItem = entries[ancPos >= 0 ? ancPos : 0].item;
+        remember();
+        for (let k = targets.length - 1; k >= 0; k--) lines.splice(targets[k], 1);
+        const withPrev = entries.filter(e => e.prev !== null).sort((a, b) => a.prev - b.prev);
+        const withoutPrev = entries.filter(e => e.prev === null);
+        for (const {item, prev} of withPrev) lines.splice(Math.min(prev, talkEnd()), 0, item);
+        for (const {item} of withoutPrev) lines.splice(talkEnd(), 0, item);
+        current = lines.indexOf(curItem);
+        anchor = lines.indexOf(ancItem);
+        pickedRows = new Set(entries.map(e => lines.indexOf(e.item)));
+        normalizeOrder(true);
+        return 'talk';
       },
       resetToOriginal(original){
         remember();

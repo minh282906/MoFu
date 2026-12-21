@@ -150,20 +150,13 @@ function syncBoxEditPill(){
   const show = !!(prefs.dev && chapter && !editingBox && !picks.length && !quiet() && !singleRun && editor.pickedRows.size === 1 && line?.box);
   bar.hidden = !show;
   if (show){
-    const ek = keyOf('editBox'), sk = keyOf('toggleSfx');
+    const ek = keyOf('editBox');
     bar.querySelector('.editbox').innerHTML = esc(t().editBox) + (ek ? ` <kbd>${esc(pretty(ek))}</kbd>` : '');
-    const sfxBtn = bar.querySelector('.togglesfx');
-    if (sfxBtn){sfxBtn.innerHTML = 'SFX' + (sk ? ` <kbd>${esc(pretty(sk))}</kbd>` : ''); sfxBtn.setAttribute('aria-pressed', !!line.sfx)}
   }
 }
 function toggleSelectedSfx(){
-  if (!prefs.dev || editingBox || quiet() || editor.current < 0) return;
-  const line = editor.lines[editor.current];
-  if (!line) return;
-  const next = !line.sfx;
-  editor.replaceLine(editor.current, {sfx: next});
-  if (next && !prefs.sfx_open) openEffects(true);
-  changed(); paint();
+  if (editingBox || quiet() || editor.current < 0) return;
+  toggleSfxLines(editor.selectedIndices(editor.current));
 }
 function keepPicks(){
   if (!picks.length || editingBox || quiet()) return;

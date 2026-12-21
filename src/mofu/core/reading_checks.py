@@ -31,7 +31,7 @@ def looped(text: str) -> bool:
 _MARKS = re.compile(r"[\s.…‥・]")
 _JAPANESE = re.compile(r"[぀-ヿ一-鿿]")
 REGION_VLM_MIN_PROB = 0.50
-REGION_VLM_MEAN_PROB = 0.85
+REGION_VLM_MEAN_PROB = 0.65
 
 
 def effect_choice(mine: str, theirs: str) -> str:

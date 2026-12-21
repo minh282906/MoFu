@@ -21,7 +21,9 @@
 | Phím tắt / Thao tác | Chức năng |
 | :--- | :--- |
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> (hoặc kéo thả) | Mở thư mục chương / Mở ảnh lẻ |
-| <kbd>F5</kbd> / <kbd>F6</kbd> | Đọc cả chương (≥ 2 trang) / Đọc hoặc đọc lại trang đang xem |
+| <kbd>F5</kbd> / <kbd>Shift</kbd>+<kbd>F5</kbd> / <kbd>F6</kbd> | Đọc các trang chưa đọc (≥ 2 trang) / Đọc lại toàn bộ trang / Đọc hoặc đọc lại trang đang xem |
+| <kbd>S</kbd> (hoặc nút **SFX** trên dòng) | Đổi nhanh dòng đang chọn giữa thoại và SFX (tắt sẽ trả về đúng vị trí cũ trong phiên) |
+| Bấm tên ảnh ở thanh dưới | Mở thư mục chứa ảnh trong File Explorer và bôi sẵn đúng file |
 | <kbd>Shift</kbd> + kéo chuột (hoặc <kbd>M</kbd>) | Khoanh vùng đọc chữ bị sót |
 | Kéo khung / 4 cạnh / 4 điểm góc / góc ngoài | Di chuyển, kéo cỡ, bẻ tứ giác 3D theo 4 góc, hoặc xoay khung khoanh tay (giữ <kbd>Shift</kbd> xoay từng nấc 15°) |
 | <kbd>Ctrl</kbd> + bấm nhiều khung rồi <kbd>Delete</kbd> | Chọn nhiều khung khoanh tay và xoá cùng lúc |

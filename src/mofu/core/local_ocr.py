@@ -92,6 +92,7 @@ RUBY_HEIGHT = 0.7      # a line this much lower than the one under it is its fur
 TABLE_SURE = 0.6       # mean confidence a cell's reading needs
 LOOK_AGAIN = 0.6       # a hand-drawn frame read with less mean confidence than this is looked at again
 LOOK_SURE = 0.7        # what the second look needs to be believed, and by how much it must be surer
+LOOK_SURE_DOTTED = 0.55
 LOOK_GAP = 0.3
 DOTTED = 0.65          # how well a picture must match itself one dot further on to be a ground of printed dots
 _LETTER = re.compile(r"[ぁ-ヺ一-鿿A-Za-z0-9]")
@@ -237,51 +238,70 @@ class LocalOcr:
         self._furigana_used()
 
     def _furigana(self, image: Image.Image, gray: np.ndarray, box: tuple, text: str,
-                  left_limit: int | None = None, right_limit: int | None = None) -> str:
+                  left_limit: int | None = None, right_limit: int | None = None,
+                  top_limit: int | None = None) -> str:
         """text with the furigana printed beside the block."""
         if not any("ぁ" <= c <= "ヿ" or "一" <= c <= "鿿" for c in text):
             return text                                            # no Japanese in it: dots, digits, Latin
         self._start_furigana()
         x1, y1, x2, y2 = (int(v) for v in box[:4])
-        pad = max(6, min(x2 - x1, y2 - y1) // 12)
+        bw, bh = max(1, x2 - x1), max(1, y2 - y1)
         dark = is_dark_ground(gray, box)
-        right_pad = 4 if (x2 - x1) > ruby.FLAT_LINE * (y2 - y1) else 2 * pad + 8
+        horiz = bw >= 1.5 * bh
+        eff_x2 = x2
+        if not horiz:
+            furi_box = ruby.box_with_furigana(gray, box, text)
+            furi_x2 = int(furi_box[2])
+            if right_limit is not None:
+                furi_x2 = min(furi_x2, right_limit)
+            eff_x2 = max(x2, furi_x2)
+        eff_box = (x1, y1, eff_x2, y2)
+        eff_bw = max(1, eff_x2 - x1)
+        pad = max(6, min(eff_bw, bh) // 12)
+        top_pad = int(0.6 * bh) if horiz else pad
+        if top_limit is not None:
+            top_pad = max(0, min(top_pad, y1 - top_limit))
+        right_pad = 4 if bw > ruby.FLAT_LINE * bh else 2 * pad + 8
         crop_x1 = max(0, min(x1, x1 - pad if left_limit is None else max(left_limit, x1 - pad)))
-        crop_x2 = min(image.width, max(x2, x2 + right_pad if right_limit is None else min(right_limit, x2 + right_pad)))
+        target_x2 = eff_x2 + right_pad
+        crop_x2 = min(image.width, max(eff_x2, target_x2 if right_limit is None else min(right_limit, target_x2)))
         if crop_x2 <= crop_x1:
-            crop_x1, crop_x2 = max(0, x1 - pad), min(image.width, x2 + right_pad)
+            crop_x1, crop_x2 = max(0, x1 - pad), min(image.width, target_x2)
 
         def shown(above: int, invert: bool = False) -> Image.Image:
             crop = image.crop((crop_x1, max(0, y1 - above), crop_x2, min(image.height, y2 + pad)))
             return ImageOps.invert(crop.convert("RGB")) if invert else crop
 
         def list_readings(invert: bool) -> list[str]:
-            found = self._furi.readings(shown(pad, invert))
-            if not found and ruby.KANJI.search(text):
+            found = self._furi.readings(shown(top_pad, invert))
+            if not found and ruby.HAS_RUBY_BASE.search(text):
                 # Small pieces are sometimes passed over: show it twice the size. Horizontal writing, one line or
                 # several, may have its kana just above the box, where the small margin cuts them off.
-                crop = shown(pad, invert)
+                crop = shown(top_pad, invert)
                 found = self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
-                if not found and x2 - x1 > y2 - y1:
-                    found = self._furi.readings(shown(int(0.6 * (y2 - y1)), invert))
+                if not found and bw > bh and not horiz:
+                    wide_above = int(0.6 * bh)
+                    if top_limit is not None:
+                        wide_above = max(0, min(wide_above, y1 - top_limit))
+                    found = self._furi.readings(shown(wide_above, invert))
             return found
 
         def attach_for(listed: list[str], invert: bool) -> str:
             def closer() -> list[str]:
-                crop = shown(pad, invert)
+                crop = shown(top_pad, invert)
                 scale = 3 if min(crop.width, crop.height) < 120 and max(crop.width, crop.height) < 350 else 2
                 return self._furi.readings(crop.resize((scale * crop.width, scale * crop.height), Image.Resampling.LANCZOS))
 
             reader = self._strip_reader()
-            return ruby.attach(text, listed, lambda: ruby.annotate(image, gray, box, text, reader), closer,
-                               lambda: ruby.spots(image, gray, box, text, reader))
+            return ruby.attach(text, listed, lambda: ruby.annotate(image, gray, eff_box, text, reader), closer,
+                               lambda: ruby.spots(image, gray, eff_box, text, reader))
 
         listed = list_readings(invert=False)
         self._furigana_used()
         attached = attach_for(listed, invert=False)
         # Note: if orig attaches furigana to only a subset of kanji on a dark-ground block and misses another,
         # the inverted fallback is skipped ("｜" in attached); avoided comparing counts to prevent hallucinated ruby.
-        if dark and ruby.KANJI.search(text) and "｜" not in attached:
+        if dark and ruby.HAS_RUBY_BASE.search(text) and "｜" not in attached:
             inv_listed = list_readings(invert=True)
             self._furigana_used()
             if inv_listed:
@@ -988,7 +1008,77 @@ class LocalOcr:
         og_all = self._other("ogkalu", image, min(used.conf2, DARK_OGKALU_FLOOR), used)
         second = [b for b in og_all if b[4] >= used.conf2]
         taken = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
+        gray_cache: np.ndarray | None = None
         for box in second:
+            if box[5] == TEXT_CLASS and box[4] >= 0.85:
+                covered = [t for t in taken if overlap_area(box, t) >= 0.70 * area(t)]
+                bw = max(1.0, box[2] - box[0])
+                sum_a = sum(area(t) for t in covered)
+                if (len(covered) >= 2 and 0.55 * area(box) <= sum_a and area(box) <= 1.8 * sum_a
+                        and all(
+                            min(t1[2], t2[2]) - max(t1[0], t2[0]) >= 0.35 * min(t1[2] - t1[0], t2[2] - t2[0])
+                            or abs(((t1[0] + t1[2]) - (t2[0] + t2[2])) / 2.0) <= 0.5 * bw
+                            for i, t1 in enumerate(covered) for t2 in covered[i + 1:]
+                        )):
+                    cov_rects = {t[:4] for t in covered}
+                    first = [b for b in first if not (b[5] == TEXT_CLASS and b[:4] in cov_rects)]
+                    taken = [t for t in taken if t[:4] not in cov_rects]
+                    self._skip_tighten = [s for s in self._skip_tighten if s not in cov_rects]
+                    merged = (*box[:4], max(box[4], used.conf + 0.001), box[5])
+                    first.append(merged)
+                    taken.append(merged)
+                    self._skip_tighten.append(box[:4])
+                    continue
+                if len(covered) == 1:
+                    t = covered[0]
+                    tw, th = max(1.0, t[2] - t[0]), max(1.0, t[3] - t[1])
+                    x_ov = min(box[2], t[2]) - max(box[0], t[0])
+                    expanded = False
+                    if x_ov >= 0.75 * min(tw, bw) and bw <= 1.35 * tw:
+                        max_ext = max(28.0, 0.25 * th)
+                        new_y1, new_y2 = t[1], t[3]
+                        ext_top = t[1] - box[1]
+                        ext_bot = box[3] - t[3]
+                        want_top = 4.0 < ext_top <= max_ext
+                        want_bot = 4.0 < ext_bot <= max_ext
+                        if want_top or want_bot:
+                            if gray_cache is None:
+                                gray_cache = np.asarray(image.convert("L"), dtype=np.uint8)
+                            dark_t = is_dark_ground(gray_cache, t[:4])
+                            tx1 = max(0, int(t[0]))
+                            tx2 = min(gray_cache.shape[1], int(t[2]))
+
+                            for sy1, sy2, is_top in (
+                                (int(box[1]), int(t[1]), True),
+                                (int(t[3]), int(box[3]), False),
+                            ):
+                                if not (want_top if is_top else want_bot):
+                                    continue
+                                strip = gray_cache[max(0, sy1):min(gray_cache.shape[0], sy2), tx1:tx2]
+                                if not strip.size:
+                                    continue
+                                ink = (strip >= 180) if dark_t else (strip < 140)
+                                ink_frac = float(ink.mean())
+                                outer_frac = float(ink[:2].mean()) if is_top else float(ink[-2:].mean())
+                                if 0.015 <= ink_frac <= 0.55 and outer_frac < 0.70:
+                                    if is_top:
+                                        new_y1 = box[1]
+                                    else:
+                                        new_y2 = box[3]
+                        if new_y1 != t[1] or new_y2 != t[3]:
+                            exp_rect = (t[0], new_y1, t[2], new_y2)
+                            blocked = any(
+                                o is not t and overlap_area(exp_rect, o) >= 0.20 * min(area(exp_rect), area(o))
+                                for o in taken
+                            )
+                            if not blocked:
+                                updated = (*exp_rect, t[4], t[5])
+                                first = [updated if (b[5] == TEXT_CLASS and b[:4] == t[:4]) else b for b in first]
+                                taken = [updated if o[:4] == t[:4] else o for o in taken]
+                                self._skip_tighten = [exp_rect if s == t[:4] else s for s in self._skip_tighten]
+                                expanded = True
+                    if expanded:
+                        continue
             if all(overlap_area(box, t) < 0.3 * min(area(box), area(t)) for t in taken):
                 # its own threshold has been applied; make sure the first detector's does not drop it again
                 first.append((*box[:4], max(box[4], used.conf + 0.001), box[5]))
@@ -1068,9 +1158,20 @@ class LocalOcr:
                     refined += parts
             boxes = refined
             blockers += boxes                      # so that a split column's crop stops short of the next
-        panels = layout.panels_in_reading_order(gray)
-        if len(panels) <= 1 and detected_panels:
+        xy_panels = layout.panels_in_reading_order(gray)
+        if len(detected_panels) >= 2:
+            covered_n = sum(
+                1 for b in boxes if any(overlap_area(b, p) >= 0.30 * area(b) for p in detected_panels)
+            )
+            use_detected = (
+                len(xy_panels) <= 1
+                or (len(detected_panels) >= len(xy_panels) and (not boxes or covered_n >= 0.85 * len(boxes)))
+            )
+            panels = layout.sort_detected_panels(detected_panels, *gray.shape[:2]) if use_detected else xy_panels
+        elif len(xy_panels) <= 1 and detected_panels:
             panels = layout.sort_detected_panels(detected_panels, *gray.shape[:2])
+        else:
+            panels = xy_panels
         ordered_boxes: list[tuple] = []
         for box in reading_order(boxes, panels):
             split = self._split_tall_strip(image, gray, box)
@@ -1154,9 +1255,21 @@ class LocalOcr:
                          if o != box and min(box[3], o[3]) > max(box[1], o[1]) and 0 < o[0] - box[2] <= 28),
                         default=None,
                     )
-                    if left_lim is not None or right_lim is not None:
+                    top_lim = max(
+                        (int(o[3]) + 1 for o in ordered_boxes
+                         if o != box
+                         and min(box[2], o[2]) > max(box[0], o[0])
+                         and 0 < box[1] - o[3] <= int(0.6 * (box[3] - box[1])) + 12
+                         and (
+                             box[1] - o[3] <= int(0.35 * (box[3] - box[1]))
+                             or min(box[2], o[2]) - max(box[0], o[0]) >= 0.40 * max(1, box[2] - box[0])
+                         )),
+                        default=None,
+                    )
+                    if left_lim is not None or right_lim is not None or top_lim is not None:
                         pending.append((len(found) - 1, pool.submit(
-                            self._furigana, shown, shown_gray, box, text, left_limit=left_lim, right_limit=right_lim,
+                            self._furigana, shown, shown_gray, box, text,
+                            left_limit=left_lim, right_limit=right_lim, top_limit=top_lim,
                         )))
                     else:
                         pending.append((len(found) - 1, pool.submit(self._furigana, shown, shown_gray, box, text)))
@@ -1336,14 +1449,15 @@ class LocalOcr:
         if not 0 <= first < LOOK_AGAIN:
             return None
         crop = crop.convert("RGB")
-        looks = [(crop.rotate(90 * turns, expand=True), turns) for turns in (1, 2, 3)]
+        looks = [(crop.rotate(90 * turns, expand=True), turns, LOOK_SURE) for turns in (1, 2, 3)]
         if spacing := self._dot_spacing(crop):
-            looks.append((Image.fromarray(cv2.GaussianBlur(np.asarray(crop), (0, 0), spacing / 2)), 0))
-        best, best_sure = None, max(LOOK_SURE, first + LOOK_GAP)
-        for image, turns in looks:
+            looks.append((Image.fromarray(cv2.GaussianBlur(np.asarray(crop), (0, 0), spacing / 2)), 0, LOOK_SURE_DOTTED))
+        best, best_sure = None, None
+        for image, turns, floor in looks:
             text, sure = sureness(image)
+            needed = max(floor, first + LOOK_GAP) if best_sure is None else best_sure
             # one letter alone proves nothing: a stroke of a drawing reads as a sure "ン" some way up
-            if sure >= best_sure and len(_LETTER.findall(text)) >= 2 and not looped(text) and not gibberish(text):
+            if sure >= needed and len(_LETTER.findall(text)) >= 2 and not looped(text) and not gibberish(text):
                 best, best_sure = (text, turns), sure
         return best
 
@@ -1449,6 +1563,16 @@ class LocalOcr:
                 if kept:
                     found.append((kept, box, sfx))
         manual_fallback = False
+        if (not warped_shape and len(found) == 1 and not self._row_quads
+                and crop.width >= ruby.FLAT_LINE * crop.height
+                and (found[0][1][2] - found[0][1][0]) < 0.60 * crop.width):
+            raw_whole = self._read_speech(crop, crop_gray, (0, 0, *crop.size), require_dark_patch=False, region_check=True)
+            whole_text = self._region_text_ok(crop, crop_gray, (0, 0, *crop.size), raw_whole, from_detector=False)
+            part_plain = ruby.MARKED.sub(r"\1", found[0][0])
+            w_cmp, p_cmp = _MARKS.sub("", whole_text), _MARKS.sub("", part_plain)
+            if whole_text and p_cmp and p_cmp in w_cmp and len(w_cmp) >= len(p_cmp) + 2:
+                found = [(whole_text, (0, 0, *crop.size), False)]
+                manual_fallback = True
         if not found:
             for row_text, corners in self._read_table(crop):
                 row_box, self._row_quads[row_box] = self._row(corners, 0, 0)
@@ -1469,6 +1593,16 @@ class LocalOcr:
                 manual_fallback = True
         if not found:
             return []
+        if getattr(self, "furigana", False) and manual_fallback and not self._row_quads and self._reader is not None:
+            fb_text, fb_box, fb_sfx = found[0]
+            if not warped_shape and turns == 0:
+                page_gray = np.asarray(page.convert("L"), dtype=np.uint8)
+                fb_text = self._furigana(page, page_gray, region, fb_text)
+            else:
+                rcrop = crop.rotate(90 * turns, expand=True) if turns else crop
+                rgray = np.asarray(rcrop.convert("L"), dtype=np.uint8)
+                fb_text = self._furigana(rcrop, rgray, (0, 0, *rcrop.size), fb_text)
+            found[0] = (fb_text, fb_box, fb_sfx)
         crop_confs: list[float | None] = [None] * len(found)
         floor = 0.01 if used.detector.startswith("yolo") else 0.05
         crop_cands = [c for c in self._candidates(crop, floor, region_settings) if c[4] > floor]

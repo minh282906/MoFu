@@ -1528,6 +1528,87 @@ assert.strictEqual(ed.anchor, -1);
 assert.strictEqual(ed.pickedRows.size, 0);
         """)
 
+    def test_toggle_sfx_single_multi_and_hovered_row(self) -> None:
+        self._run("""
+const ed = EDITOR.create();
+ed.loadPage([
+  {s: 't1', box: null},
+  {s: 't2', box: null},
+  {s: 's1', box: null, sfx: true},
+]);
+
+// Clicking SFX chip on hovered non-selected row [0] while row [1] is selected keeps current inside pickedRows
+ed.select(1);
+assert.strictEqual(ed.toggleSfx([0]), 'sfx');
+assert.deepStrictEqual(ed.lines.map(l => [l.s, !!l.sfx]), [['t2', false], ['s1', true], ['t1', true]]);
+assert.strictEqual(ed.pickedRows.size, 1);
+assert.ok(ed.pickedRows.has(ed.current));
+assert.strictEqual(ed.lines[ed.current].s, 't1');
+assert.strictEqual(ed.lines[ed.current].sfx, true);
+
+// Undo restores original order and flags
+assert.strictEqual(ed.undo(), true);
+assert.deepStrictEqual(ed.lines.map(l => [l.s, !!l.sfx]), [['t1', false], ['t2', false], ['s1', true]]);
+
+// Single selected talk -> SFX moves to end
+ed.select(1);
+assert.strictEqual(ed.toggleSfx(), 'sfx');
+assert.deepStrictEqual(ed.lines.map(l => [l.s, !!l.sfx]), [['t1', false], ['s1', true], ['t2', true]]);
+assert.strictEqual(ed.lines[ed.current].s, 't2');
+
+// Multi-select mixed (1 talk + 1 SFX) -> all become SFX; toggling again restores previous talk order and puts original SFX at talkEnd
+ed.select(0);
+ed.togglePick(2);
+assert.strictEqual(ed.toggleSfx(), 'sfx');
+assert.ok(ed.lines.every(l => l.sfx));
+assert.strictEqual(ed.pickedRows.size, 2);
+assert.strictEqual(ed.toggleSfx(), 'talk');
+assert.deepStrictEqual(ed.lines.map(l => [l.s, !!l.sfx]), [['t1', false], ['t2', false], ['s1', true]]);
+
+// Toggling a single dialogue row to SFX and back restores its original position (not talkEnd) and never leaks _prevTalkIdx
+ed.select(0);
+assert.strictEqual(ed.toggleSfx(), 'sfx');
+assert.deepStrictEqual(ed.lines.map(l => [l.s, !!l.sfx]), [['t2', false], ['s1', true], ['t1', true]]);
+assert.strictEqual(ed.toggleSfx(), 'talk');
+assert.deepStrictEqual(ed.lines.map(l => [l.s, !!l.sfx]), [['t1', false], ['t2', false], ['s1', true]]);
+assert.ok(ed.serialize().every(l => !('_prevTalkIdx' in l)));
+
+// Toggling two non-adjacent dialogue rows to SFX and back restores their exact original slots
+ed.loadPage([
+  {s: 't0', box: null},
+  {s: 't1', box: null},
+  {s: 't2', box: null},
+  {s: 's1', box: null, sfx: true},
+]);
+ed.select(0);
+ed.togglePick(2);
+assert.strictEqual(ed.toggleSfx(), 'sfx');
+assert.deepStrictEqual(ed.lines.map(l => [l.s, !!l.sfx]), [['t1', false], ['s1', true], ['t0', true], ['t2', true]]);
+assert.strictEqual(ed.toggleSfx(), 'talk');
+assert.deepStrictEqual(ed.lines.map(l => [l.s, !!l.sfx]), [['t0', false], ['t1', false], ['t2', false], ['s1', true]]);
+
+// Toggling an originally-SFX line (no _prevTalkIdx) to talk places it at talkEnd
+ed.select(3);
+assert.strictEqual(ed.toggleSfx(), 'talk');
+assert.deepStrictEqual(ed.lines.map(l => [l.s, !!l.sfx]), [['t0', false], ['t1', false], ['t2', false], ['s1', false]]);
+
+// dragToSfx saves _prevTalkIdx; removing dialogue lines shrinks talkEnd, and toggling back clamps safely
+ed.loadPage([
+  {s: 't0', box: null},
+  {s: 't1', box: null},
+  {s: 't2', box: null},
+  {s: 's1', box: null, sfx: true},
+]);
+assert.strictEqual(ed.dragToSfx([2], 2), true);   // t2 has _prevTalkIdx = 2
+ed.select(0);
+ed.removeLines();
+ed.select(0);
+ed.removeLines();                                  // only [s1, t2] remain; talkEnd() = 0
+ed.select(1);
+assert.strictEqual(ed.toggleSfx(), 'talk');
+assert.deepStrictEqual(ed.lines.map(l => [l.s, !!l.sfx]), [['t2', false], ['s1', true]]);
+        """)
+
     def test_edit_discard_undo_and_structural_operations(self) -> None:
         self._run("""
 const ed = EDITOR.create();

@@ -11,12 +11,12 @@ Every `.mofu` project file already stores everything needed for both **Detector*
 ### 1. Prepare & turn on Developer mode
 - Only share pages/chapters **you have the right to share**.
 - Open **MoFu** → **Settings → General → enable `Developer mode`** → click **OK** (click the `?` button beside the setting for a quick summary).
-  - Turning this on in `.exe`/`.zip` builds unlocks **Add without OCR**, **Adjust box**, and a quick **SFX** toggle button (while show-every-box `Ctrl+D`, detector hyperparameter tuning, and online `askAI` remain strictly behind `MOFU_DEV=1`).
+  - Turning this on in `.exe`/`.zip` builds unlocks **Add without OCR** and **Adjust box** (the quick **SFX** chip / <kbd>S</kbd> shortcut is available directly on every row for all users; show-every-box `Ctrl+D`, detector hyperparameter tuning, and online `askAI` remain strictly behind `MOFU_DEV=1`).
   - Re-reading (`F5`/`F6`) or resetting a page while Developer mode is on shows a warning dialog once (with a *Don't ask again* checkbox) so edited labels are not overwritten by accident.
 
 ### 2. Review and label pages
 1. Open the image folder and run OCR first (`F5`/`F6`) to save time (or draw everything by hand).
-2. Fix text & furigana in the right-hand list using `漢字《かんじ》` (and `｜compound《reading》` when one reading spans multiple kanji), mark SFX rows (drag into SFX or select a line and click the **SFX** button / press <kbd>S</kbd> next to *Adjust box*), and delete noisy boxes.
+2. Fix text & furigana in the right-hand list using `漢字《かんじ》` (and `｜compound《reading》` when one reading spans multiple kanji), mark SFX rows (drag into SFX, click the **SFX** chip on the row, or press <kbd>S</kbd>), and delete noisy boxes.
 3. Refine boxes and add missed text:
    - **Slightly clipped or slanted box:** click the box → click **Adjust box** (or press <kbd>E</kbd>) at the bottom → resize edges, rotate, or warp its 4 corner points in 3D → press `Enter` to save (keeps the existing text intact).
    - **Missed area:** hold `Shift` + drag → refine the frame if needed → click **Read marked areas** (`Space`), or click **Add without OCR** to save raw coordinates directly and type the text yourself (leave the line empty if you are labeling detection boxes only).

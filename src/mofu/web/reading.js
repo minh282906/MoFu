@@ -127,16 +127,36 @@ async function resetPage(){
   if (!original) return toast(t().noOriginal);
   editor.resetToOriginal(original); changed(); paint();
 }
-async function readChapter(){
+async function readChapter(forceRedo = false){
   if (!chapter || batch || singleRun || chapter.labels.length <= 1) return;
+  cancelBoxEdit();
   await flush();
   batch = newBatch(index);
-  let redo = false, total = await api.start_batch(false);
-  if (total === 0){
-    const go = prefs.dev && !prefs.dev_warn_skip
-      ? await confirmDevOverwrite()
-      : await ask(t().allReadTitle, t().allRead, [[t().cancel, false], [t().again, true]]);
-    if (go){redo = true; total = await api.start_batch(true)}
+  const totalPages = chapter.labels.length;
+  let redo = false, total = 0;
+  if (forceRedo){
+    const readCount = chapter.counts.filter(c => c != null).length;
+    if (readCount > 0){
+      const allRead = readCount === totalPages;
+      const go = prefs.dev && !prefs.dev_warn_skip
+        ? await confirmDevOverwrite()
+        : await ask(
+            t().rereadAllTitle,
+            allRead ? t().rereadAll(totalPages) : t().rereadSome(readCount, totalPages),
+            [[t().cancel, false], [t().again, true]],
+          );
+      if (!go){batch = null; return}
+    }
+    redo = true;
+    total = await api.start_batch(true);
+  } else {
+    total = await api.start_batch(false);
+    if (total === 0){
+      const go = prefs.dev && !prefs.dev_warn_skip
+        ? await confirmDevOverwrite()
+        : await ask(t().allReadTitle(totalPages), t().allRead(totalPages), [[t().cancel, false], [t().again, true]]);
+      if (go){redo = true; total = await api.start_batch(true)}
+    }
   }
   if (total <= 0){batch = null; return}
   batch.redo = redo;

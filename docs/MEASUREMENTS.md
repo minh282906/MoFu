@@ -38,6 +38,9 @@ Most of the time goes into **reading furigana**: that model is fairly heavy and 
 
 - Only furigana **actually printed** is read. The app does not guess readings for text that has none.
 - **Version `0.2.0` graded regression (160 pages = `100 CHECK + 60 TEST`, `2018` printed readings):** matched furigana rose from `1936/2018` (`v0.1.11`, `35` unmatched) to **`1959/2018`** (`38` unmatched, **`+23`** matched: `CHECK 1333/1380`, `TEST 626/638`).
+- **Version `0.2.5` extended benchmark (`253` pages = `227` furigana + `26` panel order):** `0` errors, `4.78` s/page average (median `3.86`, `p90 = 8.11`).
+  - **Furigana (`227` pages = `160` old + `67` new hard pages):** **`2127/2208` (`96.33%` sure labels)** — `160` old (`1922/1987`) and `67` new hard/edge-case pages (`205/221 = 92.76%`). Using the same full `2018`-label denominator on the `160` old pages as `v0.2.0`/`v0.2.4` (`1959/2018`, `38` unmatched): the full `253`-page run scored `1956/2018` (`41` unmatched); after tightening vertical box expansion to reject solid black frame borders, the affected page recovered to `25/26` (`+2` matched, `-2` unmatched), bringing the result to **`1958/2018` (`97.03%`, `39` unmatched)** — on par with `v0.2.4` within VLM variance.
+  - **Panel reading order (`26` pages / `21` pages with 2+ lines, `11` series):** **`17/21` exact pages**, **`99.29%` (`704/709` pairs)** — `16` brown-bordered watercolour pages (`10/11` exact, `316/317 = 99.68%`) and `10` diverse B&W pages (`7/10` exact, `388/392 = 98.98%`).
 
 ### Examples
 
@@ -54,12 +57,45 @@ From an earlier round (12 other series), cut exactly to the box the app drew, at
 
 ## Known limitations
 
+### 1. Automatic full-page limits — missed, misread, or clipped (recoverable manually)
+
+| On the page | Case | Workaround |
+|---|---|---|
+| ![3D slanted sign](media/mau/loai1_3d.png) | Text on a 3D slanted surface | Full-page scan still detects a 2D box but misreads or drops characters (diagonal background cuts in); draw manually and drag the 4 corner points to warp flat |
+| ![separated dark headline box](media/mau/loai1_hop_tach.png) | Detached dark headline box (`熱愛`, boxed in pink) | Full-page scan misses the separated box; manual selection reads it |
+| ![tilted table](media/mau/loai1_bang_nghieng.png) | Tilted table (and 90°/upside-down text) | A 2D manual box over a tilted table fails, so drag the 4 corners onto the table plane; rotated text is auto-rotated when boxed manually (from `v0.2.4`) |
+| ![brush text_free lettering](media/mau/loai1_textfree.png) | Large brush `text_free` lettering over speed lines | Select the lettering manually |
+| ![handwriting on skin](media/mau/loai1_viet_tay.png) | Handwriting drawn directly on skin or objects | Select around the handwritten note manually |
+| ![white text on halftone dots](media/mau/loai1_cham_bi.png) | White decorative text over halftone dots | Select each shape separately so the dot-blur pass can read it |
+
+- **Text tilted more than about 30 degrees or on a 3D slanted surface:** automatic detection still finds a 2D rectangle but often misreads or clips characters (see the [rotation experiment](#rotated-and-tilted-text)); manually rotating a selection or dragging its 4 corners onto a 3D plane straightens and reads it cleanly.
+- **Tilted tables and 90°/upside-down text:** tables without furigana need 4-corner selection around the table plane; **tables with furigana currently use the older path without row splitting**.
+- **Detached dark headline boxes:** e.g. `熱愛` set far from the rest of a newspaper headline is often missed automatically; manual selection recovers it.
+- **Large stylised `text_free` lettering outside speech balloons** on speed lines or patterned grounds (for example `大渋滞`, `着せ替え翔ちゃん…?`): full-page detection often drops it with very low confidence; manual region selection reads it.
+- **Casual handwriting drawn directly on skin or objects** (for example ink notes written on a palm): full-page detection usually misses it; manual region selection reads it.
+- **White decorative text over halftone dot shapes** (for example white `どき` inside dotted hearts): full-page detection usually skips it; manual region selection with the dotted-ground blur pass recovers it (**condition:** box each shape separately rather than grouping several shapes into one large rectangle).
+
+### 2. Hard limits (not currently solvable without hurting other cases)
+
+| On the page | Case | Why it is a hard limit |
+|---|---|---|
+| ![hollow thin-outlined kanji](media/mau/loai2_chu_rong.png) | Rare hollow thin-outlined kanji `餞` (boxed in pink) on pale sky | Only the rare kanji `餞` fails both single-character OCR and the VLM (`の` and `文` still read cleanly when boxed separately; boxing all three together produces garbage) |
+| ![occluded character](media/mau/loai2_bi_che.png) | Letter occluded by decorative art (`ラ` in `蒼星ミラ`, boxed in pink) | The box is accurate, but the star stroke covers the character so both OCR and the VLM misread it |
+| ![tiny ruby on patterned title](media/mau/loai2_furi_nho.png) | Ultra-tiny ruby (`こい`, `よ`, boxed in pink) on patterned display title | Too small and noisy to read reliably; use a sharper image if available |
+| ![wide SFX split by character](media/mau/loai2_cat_ngang.png) | Wide SFX/text split across artwork (`デデ … ン`, boxed in pink) | Detectors miss or fragment it; box each character separately or type by hand |
+| ![tiny handwritten label](media/mau/loai2_nhan_nho.png) | Tiny handwritten label with arrow outside balloons | Both detectors score it too low to isolate reliably |
+| ![Latin and faint colour text](media/mau/loai2_latin_mau.png) | Stylised Latin text or low-contrast pastel colour SFX | Optimised for Japanese only, so Latin/faint colour lettering is easily misread or missed |
+| ![offset thought order](media/mau/loai2_thu_tu_cheo.png) | Offset thought/narration boxes inside one panel (`11`/`12`/`13`) | Ordered strictly by physical coordinates, so two diagonal boxes can swap flow (`11 → 12 → 13` instead of `11 → 13 → 12`) |
+
 - **Very large titles, stylised lettering, shattered-glass lettering** (covers, chapter titles): often missed, broken into pieces or misread, sometimes with readings that are not in the book. The detector *does see* big lettering but scores it low, so it is dropped.
-- **Large lettering split across artwork or a character's face** (for example two white characters spaced far apart over a face): both text detectors largely miss it and the reader cannot reliably read it as one box; mark each character separately or type it by hand.
+- **Rare hollow thin-outlined kanji on pale backgrounds** (specifically `餞` inside `餞の文`): both single-character OCR and the VLM fail on `餞` (`の` and `文` read cleanly on their own); edit by hand.
+- **Characters occluded by decorative strokes** (e.g. `ラ` in `蒼星ミラ` covered by a white star point): even a tight box cannot recover the hidden strokes.
+- **Large lettering or SFX split across artwork, faces, or bodies** (for example two white characters or a wide SFX like `デデ … ン`): both text detectors largely miss or split it and the reader cannot reliably read it as one box; mark each character separately or type it by hand.
+- **Ultra-tiny ruby on patterned display titles** or **small images** (about 700 px wide): furigana reads poorly or is missed; use a sharper copy if there is one.
+- **Tiny handwritten labels with arrows outside balloons** (for example `スウェットC`): both detectors score them too low to isolate reliably.
+- **Boxes adjacent to chibi hands or emphasis lines** (e.g. `すぐ戻る!`): the text reads right, though the box may loosely include nearby art to avoid clipping `!!` or furigana elsewhere.
+- **Reading order inside large dividerless panels** or **thought/narration boxes offset from nearby bubbles**: boxes are ordered strictly by coordinates, so two diagonally placed lines can occasionally swap (kept natural rather than forcing rules that hurt narrow vertical bubbles).
 - **Large SFX** are sometimes split letter by letter; a few small SFX are confused with drawing (hearts, eyes, page numbers).
-- **Text tilted more than about 30 degrees** or on a 3D slanted surface: automatic OCR is weak (see the [rotation experiment](#rotated-and-tilted-text)), though manually drawing a selection and rotating it or dragging its 4 corner points to match a 3D plane recovers tilted and perspective text.
-- **Small images** (about 700 px wide): furigana reads poorly; use a sharper copy if there is one.
-- Thought/narration boxes placed beside or below speech bubbles inside a wide panel can be ordered strictly by box centres and occasionally interleave with adjacent speech bubbles (kept natural rather than forcing heuristic grouping).
 - Dense faint text on screens or forums and many overlapping comments may be merged or out of order.
 - Japanese only. English and Vietnamese are not optimised (garbage in some tests).
 - Not code-signed.

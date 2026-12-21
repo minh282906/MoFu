@@ -38,6 +38,9 @@ Nguyên nhân chậm chủ yếu là do **đọc furigana**: model đọc furiga
 
 - Chỉ đọc cách đọc **thực sự được in**. App không đoán cách đọc cho chữ không có furigana.
 - **Đo hồi quy bản `0.2.0` (160 trang chuẩn = `100 CHECK + 60 TEST`, `2018` cách đọc in sẵn):** số cách đọc khớp chuẩn tăng từ `1936/2018` (`v0.1.11`, `35` nhãn dư/lệch) lên **`1959/2018`** (`38` nhãn dư/lệch, tăng ròng **`+23`**: `CHECK 1333/1380`, `TEST 626/638`).
+- **Bộ đo mở rộng bản `0.2.5` (`253` trang = `227` trang furigana + `26` trang thứ tự khung):** `0` trang lỗi, tốc độ trung bình `4,78` giây/trang (trung vị `3,86`, `p90 = 8,11`).
+  - **Furigana (`227` trang = `160` cũ + `67` mới nhiều ca khó):** đạt **`2127/2208` (`96,33%` nhãn chắc chắn)** — gồm `160` trang cũ (`1922/1987`) và `67` trang mới chứa nhiều ca khó/giới hạn cứng (`205/221 = 92,76%`). Quy về cùng mẫu số đủ `2018` trên `160` trang cũ như `v0.2.0`/`v0.2.4` (`1959/2018`, dư `38`): lượt chạy `253` trang đạt `1956/2018` (dư `41`); sau khi siết điều kiện nới khung dọc không ăn vào viền đen đặc, trang bị ảnh hưởng trực tiếp phục hồi về `25/26` (`+2` đúng, `-2` dư), đưa tổng kết về **`1958/2018` (`97,03%`, dư `39`)** — ngang `v0.2.4` trong biên dao động của VLM.
+  - **Thứ tự đọc theo khung tranh (`26` trang / `21` trang có từ 2 câu trở lên, `11` bộ truyện):** **`17/21` trang đúng tuyệt đối**, **`99,29%` (`704/709` cặp)** — gồm `16` trang màu nước viền nâu (`10/11` trang đúng, `316/317 = 99,68%`) và `10` trang đen trắng đa bộ (`7/10` trang đúng, `388/392 = 98,98%`).
 
 ### Ví dụ
 
@@ -54,12 +57,45 @@ Lấy từ một đợt đo trước (12 bộ khác), cắt đúng theo khung ap
 
 ## Hạn chế đã biết
 
+### 1. Giới hạn quét tự động — bỏ sót hoặc đọc sai/thiếu (khoanh vùng thủ công cứu được)
+
+| Trên trang | Tình huống | Cách xử lý |
+|---|---|---|
+| ![chữ mặt phẳng 3D](media/mau/loai1_3d.png) | Chữ nằm trên mặt phẳng nghiêng 3D | Quét tự động vẫn bắt ra khung 2D nhưng đọc sai hoặc thiếu chữ (vướng nền chéo); khoanh tay kéo 4 điểm góc bám sát mặt phẳng chữ để duỗi thẳng và đọc đủ |
+| ![hộp tít tách xa nền tối](media/mau/loai1_hop_tach.png) | Hộp tít đen tách xa thân chữ trên nền tối (`熱愛`, khoanh hồng) | Quét toàn trang bỏ sót hộp tách rời; khoanh vùng thủ công đọc được |
+| ![bảng nghiêng](media/mau/loai1_bang_nghieng.png) | Bảng nghiêng (và chữ xoay 90°/lật ngược) | Khoanh tay khung 2D quanh bảng nghiêng dễ hỏng, cần kéo 4 góc ôm sát mặt bảng; với chữ xoay ngang/ngược, khoanh tay (từ `v0.2.4`) tự xoay đọc lại được |
+| ![chữ text_free nét bút](media/mau/loai1_textfree.png) | Chữ ngoài bóng thoại (`text_free`) nét bút lớn trên nền tốc độ | Khoanh vùng thủ công trực tiếp lên cụm chữ |
+| ![chữ viết tay trên da](media/mau/loai1_viet_tay.png) | Chữ viết tay vẽ trực tiếp lên da hoặc đồ vật | Khoanh vùng thủ công quanh dòng chữ viết tay |
+| ![chữ trắng nền chấm bi](media/mau/loai1_cham_bi.png) | Chữ trắng vẽ trang trí trên nền chấm bi (halftone) | Khoanh tách riêng từng chữ/hình tim để bước làm mờ chấm bi xử lý |
+
+- **Chữ nghiêng hơn ~30 độ hoặc nằm trên mặt phẳng 3D:** quét tự động vẫn có thể bắt ra khung chữ nhật 2D nhưng đọc sai hoặc thiếu chữ (xem [thử nghiệm xoay](#chữ-nghiêng-và-xoay)); khi khoanh vùng thủ công, xoay khung hoặc kéo 4 điểm góc bám sát mặt phẳng chữ sẽ duỗi thẳng và đọc đủ hơn.
+- **Bảng nghiêng và chữ xoay 90°/lật ngược:** bảng không có furigana cần kéo 4 góc ôm sát mặt bảng; **bảng có furigana hiện đọc kiểu cũ chưa tách từng hàng**.
+- **Hộp tít tách xa trên nền tối:** ví dụ hộp `熱愛` cách xa phần chữ chính trong tít báo thường bị bỏ sót khi quét tự động; khoanh vùng thủ công sẽ đọc được.
+- **Chữ ngoài bóng thoại (`text_free`) cỡ lớn hoặc cách điệu trên nền tốc độ/hoa văn** (ví dụ `大渋滞`, `着せ替え翔ちゃん…?`): quét toàn trang dễ bỏ sót do detector chấm độ tin cậy rất thấp; khoanh vùng thủ công sẽ đọc lại được.
+- **Chữ viết tay tự nhiên vẽ trực tiếp trên da hoặc đồ vật** (ví dụ ghi chú mực trên lòng bàn tay): quét toàn trang thường không nhận ra là khung chữ; khoanh vùng thủ công thì đọc được.
+- **Chữ trắng vẽ trang trí trên nền chấm bi (halftone)** (ví dụ `どき` trắng trong hình tim chấm bi): quét toàn trang thường bỏ qua; khoanh vùng thủ công có bước làm mờ nền chấm bi thì đọc lại được (**điều kiện:** khoanh tách riêng từng chữ/hình tim, không gộp nhiều khung chung một hình chữ nhật lớn).
+
+### 2. Giới hạn cứng (hiện chưa cứu được, thêm luật dễ làm hỏng các ca khác)
+
+| Trên trang | Tình huống | Vì sao chưa cứu được |
+|---|---|---|
+| ![chữ hiếm rỗng viền mảnh](media/mau/loai2_chu_rong.png) | Chữ Hán hiếm `餞` (khoanh hồng) rỗng viền mảnh trên nền sáng | Chỉ riêng chữ hiếm `餞` là cả bộ đọc từng ký tự lẫn VLM đều không nhận đúng (`の` và `文` khoanh riêng vẫn đọc được, nhưng khoanh gộp cả cụm thì ra rác) |
+| ![chữ bị hình trang trí đè](media/mau/loai2_bi_che.png) | Chữ bị hình trang trí đè ngang nét (`ラ` trong `蒼星ミラ`, khoanh hồng) | Khung dò đúng nhưng cánh ngôi sao che nét khiến cả bộ đọc chính lẫn VLM đều đọc thiếu/sai |
+| ![furigana siêu nhỏ nền hoa văn](media/mau/loai2_furi_nho.png) | Furigana siêu nhỏ (`こい`, `よ`, khoanh hồng) trên chữ tiêu đề nền hoa văn | Quá nhỏ và nhiễu nền nên bị bỏ sót; có bản nét hơn thì nên dùng |
+| ![chữ lớn bị cắt ngang](media/mau/loai2_cat_ngang.png) | SFX/chữ lớn bị nhân vật chen cắt ngang (`デデ … ン`, khoanh hồng) | Detector bỏ sót hoặc tách rời từng mảnh; cần khoanh riêng từng chữ hoặc gõ tay |
+| ![nhãn viết tay siêu nhỏ](media/mau/loai2_nhan_nho.png) | Nhãn chữ viết tay siêu nhỏ kèm mũi tên ngoài bóng thoại | Cả hai detector đều chấm độ tin cậy quá thấp nên không tách riêng được |
+| ![chữ Latin và ảnh màu nhạt](media/mau/loai2_latin_mau.png) | Chữ Latin cách điệu hoặc chữ hồng nhạt trên nền màu tương phản thấp | Model chỉ tối ưu tiếng Nhật nên dễ đọc sai, lẫn ký tự hoặc bỏ sót |
+| ![thứ tự hộp suy nghĩ chéo](media/mau/loai2_thu_tu_cheo.png) | Hộp suy nghĩ / dẫn chuyện đặt lệch tâm trong cùng khung (`11`/`12`/`13`) | App xếp trung thực theo tọa độ vật lý nên đôi khi đảo nhẹ mạch 2 câu chéo nhau (`11 → 12 → 13` thay vì `11 → 13 → 12`) |
+
 - **Chữ tiêu đề cỡ rất lớn, chữ cách điệu, chữ vỡ kính** (bìa, tựa chương): hay bị bỏ sót, vỡ thành mảnh hoặc đọc sai; đôi khi còn gắn cách đọc không hề có trong truyện. Detector *có thấy* chữ lớn nhưng chấm độ tin cậy thấp nên bị loại.
-- **Chữ lớn bị hình vẽ hoặc khuôn mặt nhân vật chen cắt ngang giữa từ** (ví dụ hai chữ trắng tách xa nhau qua mặt người): cả hai bộ dò khung gần như bỏ qua và bộ đọc cũng khó đọc gộp thành một khung; cần khoanh tách riêng từng chữ hoặc gõ tay.
+- **Chữ Hán hiếm nét rỗng viền mảnh nhạt màu trên nền sáng** (ví dụ riêng chữ `餞` trong `餞の文`): cả bộ đọc từng ký tự lẫn model VLM đều không nhận đúng chữ hiếm này (`の` và `文` khoanh riêng vẫn đọc được); cần tự sửa tay.
+- **Chữ bị hình trang trí đè ngang nét** (ví dụ `ラ` trong `蒼星ミラ` bị cánh ngôi sao che): khung vẫn đúng nhưng bộ đọc khó suy ra nét bị che.
+- **Chữ lớn hoặc SFX bị hình vẽ, khuôn mặt hay thân nhân vật chen cắt ngang giữa từ** (ví dụ hai chữ trắng hoặc SFX `デデ … ン`): cả hai bộ dò khung dễ bỏ sót hoặc tách rời và bộ đọc cũng khó đọc gộp thành một khung; cần khoanh tách riêng từng chữ hoặc gõ tay.
+- **Furigana siêu nhỏ trên chữ tiêu đề nền hoa văn** hoặc **ảnh độ phân giải thấp** (ngang khoảng 700 px): furigana đọc kém rõ hoặc bị bỏ sót; có bản nét hơn thì nên dùng.
+- **Nhãn chữ viết tay siêu nhỏ kèm mũi tên ngoài bóng thoại** (ví dụ `スウェットC`): cả hai detector đều chấm độ tin cậy quá thấp nên không tách riêng được.
+- **Khung chữ sát tay chibi hoặc vạch tia nhấn mạnh** (ví dụ `すぐ戻る!`): chữ đọc đúng nhưng khung có thể ôm nhẹ nét vẽ kế bên để không cắt mất dấu `!!` hay furigana ở trang khác.
+- **Thứ tự thoại trong khung lớn không có vạch kẻ chia cảnh** hoặc **hộp suy nghĩ / dẫn chuyện đặt chếch lệch tâm**: app sắp xếp trung thực theo tọa độ tâm khung nên đôi khi có thể đảo nhẹ thứ tự hai câu chéo nhau (giữ tự nhiên thay vì ép luật gây hỏng bóng thoại hẹp dọc).
 - **SFX cỡ lớn** đôi khi bị tách từng chữ; một số SFX nhỏ bị nhầm với nét vẽ (tim, mắt, số trang).
-- **Chữ nghiêng quá khoảng 30 độ** hoặc nằm trên mặt phẳng nghiêng 3D: nhận diện tự động còn yếu (xem [thử nghiệm xoay](#chữ-nghiêng-và-xoay)), nhưng bạn có thể khoanh vùng thủ công rồi xoay khung hoặc kéo 4 điểm góc bám sát chữ nghiêng 3D để duỗi phẳng trước khi đọc.
-- **Ảnh nhỏ** (ngang khoảng 700 px): furigana đọc kém rõ; có bản nét hơn thì nên dùng.
-- Hộp suy nghĩ / dẫn chuyện đặt chếch hoặc bên dưới bóng thoại trong cùng một khung tranh lớn đôi khi có thể xen thứ tự với bóng thoại kế cận theo tọa độ tâm khung (app giữ sắp xếp trung thực theo tọa độ thay vì gộp đoán mò).
 - Chữ mờ dày trên màn hình/diễn đàn, nhiều bình luận chồng nhau: có thể gộp hoặc sai thứ tự.
 - Chỉ tiếng Nhật. Tiếng Anh/Việt không được tối ưu (đọc ra rác ở vài thử nghiệm).
 - Chưa ký số.

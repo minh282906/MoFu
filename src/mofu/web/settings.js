@@ -29,7 +29,7 @@ const GUIDE = {
   vi: {
     start: () => `<h2>Bắt đầu nhanh</h2><p class="lead">Đọc một chương manga tiếng Nhật, kèm furigana, ngay trên máy bạn.</p>` +
       howStep(1, 'Mở chương', `Bấm ${kbd('open')} hoặc kéo thả thư mục (hay ảnh) vào cửa sổ.`) +
-      howStep(2, 'Đọc', `${kbd('ocr')} đọc cả chương, ${kbd('reread')} đọc lại trang đang xem.`, 'Lần đầu mở, app mất vài giây để nạp model.') +
+      howStep(2, 'Đọc', `${kbd('ocr')} đọc tất cả trang, ${kbd('reread')} đọc lại trang đang xem.`, 'Lần đầu mở, app mất vài giây để nạp model.') +
       howStep(3, 'Soát từng trang', `Mỗi khung chữ trên trang là một dòng, đúng thứ tự đọc. Bấm vào khung để chọn, bấm đúp (hoặc nhấn ${kbd('editLine')}) để sửa; ${caps('Enter')} lưu và quay lại chế độ chọn, ${caps('Esc')} huỷ thay đổi đang gõ.`, 'Cách đọc furigana viết là <code>漢字《かんじ》</code>.') +
       howStep(4, 'Lưu', `${kbd('save')} ghi file <code>tên-thư-mục.txt</code> vào thư mục chương (chữ thuần hoặc kèm furigana).`),
     edit: () => `<h2>Chỉnh sửa</h2><p class="lead">Mỗi dòng ứng với một khung chữ; sửa trực tiếp trong danh sách bên phải.</p>` +
@@ -46,7 +46,7 @@ const GUIDE = {
   en: {
     start: () => `<h2>Quick start</h2><p class="lead">Read a chapter of Japanese manga, furigana included, on your own computer.</p>` +
       howStep(1, 'Open a chapter', `Press ${kbd('open')} or drag a folder (or images) into the window.`) +
-      howStep(2, 'Read', `${kbd('ocr')} reads the whole chapter, ${kbd('reread')} reads the page you are viewing again.`, 'On first launch the app needs a few seconds to load its models.') +
+      howStep(2, 'Read', `${kbd('ocr')} reads all pages, ${kbd('reread')} reads the page you are viewing again.`, 'On first launch the app needs a few seconds to load its models.') +
       howStep(3, 'Check each page', `Each text box on the page is one row, in reading order. Click a box to select it, double-click (or press ${kbd('editLine')}) to edit; ${caps('Enter')} saves and returns to selection, ${caps('Esc')} discards unsaved typing.`, 'Furigana is written <code>漢字《かんじ》</code>.') +
       howStep(4, 'Save', `${kbd('save')} writes <code>folder-name.txt</code> into the chapter folder (plain text or with furigana).`),
     edit: () => `<h2>Editing</h2><p class="lead">One row per text box; edit directly in the list on the right.</p>` +
@@ -126,7 +126,7 @@ function paintKeys(){
   for (const [g, name] of ACTIONS){
     if (name === 'seeBoxes' && !prefs.dev_env) continue;
     if (name === 'askAI' && !prefs.dev_env) continue;
-    if ((name === 'editBox' || name === 'toggleSfx') && !(prefs.dev_env || draft.dev_mode)) continue;
+    if (name === 'editBox' && !(prefs.dev_env || draft.dev_mode)) continue;
     const key = keyOf(name, draft.keys);
     if (wanted && !(w[name] + ' ' + pretty(key)).toLowerCase().includes(wanted)) continue;
     if (g !== group){group = g; html += `<h4>${w[g]}</h4>`}

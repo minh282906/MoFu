@@ -278,7 +278,47 @@ class Api:
             chapter.save()                                   # also notes what the pages are, to find them if moved
         self._library.remember(chapter)
         return {"name": chapter.name, "labels": chapter.labels(), "page": min(chapter.page, len(chapter.files) - 1),
+                "can_reveal": not chapter.copied,
                 "counts": [len(chapter.pages[i]) if i in chapter.pages else None for i in range(len(chapter.files))]}
+
+    def reveal_page(self, index: int) -> dict:
+        """Open the folder containing page `index` and select that image file in the system file manager."""
+        chapter = self._chapter
+        if chapter is None or chapter.copied or not (0 <= index < len(chapter.files)):
+            return {"error": self._say(ValueError("No file location available."))}
+        path = chapter.files[index].resolve()
+        if not path.is_file():
+            return {"error": self._say(FileNotFoundError(str(path)))}
+        if sys.platform == "win32":
+            pidl = None
+            com_inited = False
+            ole32 = ctypes.windll.ole32
+            ole32.CoInitialize.argtypes = [ctypes.c_void_p]
+            ole32.CoInitialize.restype = ctypes.c_long
+            shell32 = ctypes.windll.shell32
+            shell32.ILCreateFromPathW.argtypes = [ctypes.c_wchar_p]
+            shell32.ILCreateFromPathW.restype = ctypes.c_void_p
+            shell32.SHOpenFolderAndSelectItems.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint32]
+            shell32.SHOpenFolderAndSelectItems.restype = ctypes.c_long
+            shell32.ILFree.argtypes = [ctypes.c_void_p]
+            try:
+                com_inited = ole32.CoInitialize(None) in (0, 1)
+                pidl = shell32.ILCreateFromPathW(str(path))
+                if pidl and shell32.SHOpenFolderAndSelectItems(pidl, 0, None, 0) == 0:
+                    return {"ok": True}
+            except OSError:
+                pass
+            finally:
+                if pidl:
+                    shell32.ILFree(pidl)
+                if com_inited:
+                    ole32.CoUninitialize()
+            try:
+                subprocess.Popen(["explorer", "/select,", str(path)])
+                return {"ok": True}
+            except OSError as exc:
+                return {"error": self._say(exc)}
+        return {"ok": False}
 
     # ---------------------------------------------------------------- pages
     def thumb(self, index: int) -> str:

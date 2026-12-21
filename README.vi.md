@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
-> **Trạng thái:** bản thử nghiệm `0.2.4` (bản vá cho `0.2.3`). Khung kẻ tay giờ đọc được chữ nằm nghiêng và chữ trên nền chấm bi. Bản `0.2.2` đã thêm đọc bảng và danh sách tên theo từng hàng. Trên nền các nâng cấp `0.2.0` (`hayai-yolo26l-segmentation`, `PP-OCRv5_server_det`, `1959/2018` furigana, và khung khoanh tay xoay/4 góc nghiêng 3D). Phần [Hạn chế](#hạn-chế-đã-biết) nói rõ chỗ còn yếu.
+> **Trạng thái:** bản thử nghiệm `0.2.5`. Sửa lỗi `HTTP 500` trên ảnh 4K/độ phân giải cao, cải thiện thứ tự khung tranh (`99,29%` theo cặp trên 26 trang / 11 bộ), mở rộng furigana (trên katakana, từ ghép jukujikun, vá `っ` cuối sai, bộ đo `227` trang đạt `96,33%`), thêm `Shift+F5` (đọc lại toàn bộ trang), bấm tên ảnh mở File Explorer, nút chip `SFX` + phím `S` cho mọi người dùng (tắt sẽ trả về đúng vị trí cũ trong phiên), và hiệu ứng nhấp nháy nhẹ khi tắt hiệu ứng động Windows. Xem [Hạn chế](#hạn-chế-đã-biết) và [Đo đạc](docs/MEASUREMENTS.vi.md) để xem ví dụ minh hoạ.
 >
 > **Cần góp sức:** một model local nhỏ đọc chữ Nhật kèm luôn furigana. [Xem lý do và cách tham gia](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -21,9 +21,9 @@ https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
 Không có card đồ hoạ thì app vẫn chạy, nhưng đọc kèm furigana sẽ chậm (khoảng 20 giây mỗi trang, so với 3 giây khi có card).
 
-**Cách 1 - file nén (không cần cài):** giải nén [`MoFu-0.2.4-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.4/MoFu-0.2.4-win64.zip) vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
+**Cách 1 - file nén (không cần cài):** giải nén [`MoFu-0.2.5-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.5/MoFu-0.2.5-win64.zip) vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
 
-**Cách 2 - trình cài đặt:** chạy [`MoFu-Setup-0.2.4.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.4/MoFu-Setup-0.2.4.exe). Không cần quyền quản trị.
+**Cách 2 - trình cài đặt:** chạy [`MoFu-Setup-0.2.5.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.5/MoFu-Setup-0.2.5.exe). Không cần quyền quản trị.
 
 Cả hai file cũng nằm ở trang [**Releases**](https://github.com/minh282906/MoFu/releases/latest) (quá nặng để để trong git: khoảng 1,6 GB mỗi file, vì kèm model).
 
