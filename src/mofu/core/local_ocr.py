@@ -281,7 +281,7 @@ class LocalOcr:
         eff_box = (x1, y1, eff_x2, y2)
         eff_bw = max(1, eff_x2 - x1)
         pad = max(6, min(eff_bw, bh) // 12)
-        top_pad = int(0.6 * bh) if horiz else pad
+        top_pad = int(0.6 * bh) if bw >= ruby.FLAT_LINE * bh else pad
         if top_limit is not None:
             top_pad = max(0, min(top_pad, y1 - top_limit))
         right_pad = 4 if bw > ruby.FLAT_LINE * bh else 2 * pad + 8
@@ -298,11 +298,12 @@ class LocalOcr:
         def list_readings(invert: bool) -> list[str]:
             found = self._furi.readings(shown(top_pad, invert))
             if not found and ruby.HAS_RUBY_BASE.search(text):
-                # Small pieces are sometimes passed over: show it twice the size. Horizontal writing, one line or
-                # several, may have its kana just above the box, where the small margin cuts them off.
+                # Small pieces are sometimes passed over: show it twice the size (skip huge crops to avoid OOM/500).
+                # Horizontal writing, one line or several, may have its kana just above the box.
                 crop = shown(top_pad, invert)
-                found = self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
-                if not found and bw > bh and not horiz:
+                if max(crop.width, crop.height) < 500:
+                    found = self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
+                if not found and bw > bh and top_pad == pad:
                     wide_above = int(0.6 * bh)
                     if top_limit is not None:
                         wide_above = max(0, min(wide_above, y1 - top_limit))
@@ -312,8 +313,15 @@ class LocalOcr:
         def attach_for(listed: list[str], invert: bool) -> str:
             def closer() -> list[str]:
                 crop = shown(top_pad, invert)
-                scale = 3 if min(crop.width, crop.height) < 120 and max(crop.width, crop.height) < 350 else 2
-                return self._furi.readings(crop.resize((scale * crop.width, scale * crop.height), Image.Resampling.LANCZOS))
+                long_side = max(1, crop.width, crop.height)
+                wanted = 3.0 if min(crop.width, crop.height) < 120 and long_side < 350 else 2.0
+                scale = min(wanted, 720.0 / long_side)
+                if scale <= 1.05:
+                    return self._furi.readings(crop)
+                return self._furi.readings(
+                    crop.resize((max(1, round(crop.width * scale)), max(1, round(crop.height * scale))),
+                                Image.Resampling.LANCZOS)
+                )
 
             reader = self._strip_reader()
             return ruby.attach(text, listed, lambda: ruby.annotate(image, gray, eff_box, text, reader), closer,
@@ -942,8 +950,19 @@ class LocalOcr:
             patch = image.crop((rx1, ry1, rx2, ry2))
             if dark:
                 patch = ImageOps.invert(patch)
-            hits = self._other("ogkalu", patch, confirm_floor, used)
-            cand = (box[0] - rx1, box[1] - ry1, box[2] - rx1, box[3] - ry1)
+            pw, ph = patch.size
+            elongated = max(pw, ph) >= 2.5 * max(1, min(pw, ph))
+            if elongated:
+                side = max(pw, ph)
+                ox, oy = (side - pw) // 2, (side - ph) // 2
+                sq = Image.new("RGB", (side, side), (255, 255, 255))
+                sq.paste(patch.convert("RGB"), (ox, oy))
+                detect_patch = sq
+            else:
+                ox = oy = 0
+                detect_patch = patch
+            hits = self._other("ogkalu", detect_patch, confirm_floor, used)
+            cand = (box[0] - rx1 + ox, box[1] - ry1 + oy, box[2] - rx1 + ox, box[3] - ry1 + oy)
             best = max(
                 (b for b in hits if b[5] == TEXT_CLASS and overlap_area(b, cand) >= 0.4 * max(area(b), area(cand))),
                 key=lambda b: b[4],
@@ -951,7 +970,7 @@ class LocalOcr:
             )
             if best is None:
                 continue
-            mapped = (best[0] + rx1, best[1] + ry1, best[2] + rx1, best[3] + ry1)
+            mapped = box[:4] if elongated else (best[0] - ox + rx1, best[1] - oy + ry1, best[2] - ox + rx1, best[3] - oy + ry1)
             if any(overlap_area(mapped, t) >= 0.3 * min(area(mapped), area(t)) for t in seen):
                 continue
             if self._reader is not None:
@@ -1318,9 +1337,9 @@ class LocalOcr:
             picture = shown.crop(crop)
             # the VLM is asked at once, on the furigana thread, while the reader reads this very crop
             opinion = pool.submit(self._vlm_text, picture) if pool else None
-            text = self._read_checked(picture)
-            if opinion:
-                text = effect_choice(text, opinion.result())
+            raw_text = self._read_checked(picture)
+            vlm_text = opinion.result() if opinion else ""
+            text = effect_choice(raw_text, vlm_text) if opinion else raw_text
             if wide and re.search(r"(.)\1", text):
                 text = agreed(text, [self._read_text(picture.resize((max(1, picture.width // 2), picture.height))),
                                      self._read_text(picture.convert("L").point(lambda v: 0 if v < 100 else 255))])
@@ -1328,7 +1347,12 @@ class LocalOcr:
             if stripped and len(stripped) <= 3 and set(stripped) <= BLUSH_CHARS and is_blush_hatching(gray, box):
                 continue
             # a drawn cross or sparkle reads as a bare symbol, a doubted drawing as one stray letter
-            if any(c.isalpha() for c in text) and not weak_effect(text, sure[box]):
+            keep_weak = False
+            if weak_effect(text, sure[box]) and sure[box] >= 0.35 and len(stripped) == 1 and _JP_CHAR.match(stripped):
+                if _MARKS.sub("", raw_text) == stripped and _MARKS.sub("", vlm_text) == stripped:
+                    _, probs = self._read_scored(picture)
+                    keep_weak = bool(probs) and min(probs) >= 0.85
+            if any(c.isalpha() for c in text) and (not weak_effect(text, sure[box]) or keep_weak):
                 found.append((text, box, True))
         if self.sfx and not region_check and not self._ppocr_missing:
             self._color_sfx_supplement(image, gray, ordered_boxes, effects, pool, found)

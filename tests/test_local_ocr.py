@@ -1516,6 +1516,159 @@ class TestV025Fixes(unittest.TestCase):
         c = (550, 140, 700, 290)   # wholly right of A and B, within max_lower
         self.assertEqual(reading_order([a, b, c], [panel]), [c, a, b])
 
+    def test_furi_model_restarts_and_retries_once_on_http_500(self) -> None:
+        import io
+        import urllib.error
+        from pathlib import Path
+
+        from mofu.core.furi_model import FuriganaModel
+
+        fm = FuriganaModel(Path("."))
+        fm._last_card = "cuda"
+        events: list[str] = []
+        sent_sizes: list[tuple[int, int]] = []
+
+        def fake_send(img: Image.Image, _prompt: str, _max_tokens: int) -> str:
+            sent_sizes.append(img.size)
+            if len(sent_sizes) == 1:
+                events.append("send1")
+                raise urllib.error.HTTPError("http://127.0.0.1/v1/chat/completions", 500, "err", {}, io.BytesIO(b"mtmd"))
+            events.append("send2")
+            return "ok"
+
+        fm._send_once = fake_send
+        fm.close = lambda: events.append("close")
+        fm.start = lambda card="": events.append(f"start:{card}")
+        # Large image (> 400_000 px) gets downscaled to <= 720 px on retry
+        out = fm.ask(Image.new("RGB", (800, 600), (255, 255, 255)), "OCR2:", 64)
+        self.assertEqual(out, "ok")
+        self.assertEqual(events, ["send1", "close", "start:cuda", "send2"])
+        self.assertEqual(sent_sizes[0], (800, 600))
+        self.assertLessEqual(max(sent_sizes[1]), 720)
+
+    def test_furigana_skips_2x_for_large_crop_and_caps_closer_at_720(self) -> None:
+        ocr = LocalOcr()
+        ocr._start_furigana = lambda: None
+        ocr._furigana_used = lambda: None
+        ocr._read_text = lambda _img: ""
+        ocr.settings = DetectSettings(tighten=False, pad_cap=0.0)
+        seen_sizes: list[tuple[int, int]] = []
+
+        class StubFuri:
+            def readings(self, img: Image.Image) -> list[str]:
+                seen_sizes.append(img.size)
+                return []
+
+        ocr._furi = StubFuri()
+        page = Image.new("RGB", (1000, 800), (255, 255, 255))
+        gray = np.asarray(page.convert("L"), dtype=np.uint8)
+        # Wide block (>= 500 px) where initial readings() returns [] -> must NOT be 2x upscaled (would be >= 1200 px)
+        ocr._furigana(page, gray, (50, 100, 650, 600), "恋と呼ぶ")
+        self.assertTrue(seen_sizes)
+        self.assertTrue(all(max(w, h) < 1000 for w, h in seen_sizes))
+
+        # closer() on a 545x197 block must cap the long side at 720 px
+        closer_sizes: list[tuple[int, int]] = []
+
+        class CloserFuri:
+            def readings(self, img: Image.Image) -> list[str]:
+                closer_sizes.append(img.size)
+                return ["たいぼう コミックス かん"] if len(closer_sizes) == 1 else ["たいぼう コミックス かん"]
+
+        ocr._furi = CloserFuri()
+        ocr._furigana(page, gray, (50, 100, 585, 285), "待望の単行本1巻")
+        self.assertTrue(all(max(w, h) <= 720 for w, h in closer_sizes))
+
+    def test_rescue_light_ogkalu_pads_elongated_patch_to_square(self) -> None:
+        ocr = LocalOcr()
+        ocr._reader = None
+        seen_patches: list[tuple[int, int]] = []
+
+        def fake_other(_name: str, patch: Image.Image, _floor: float, _used: DetectSettings):
+            seen_patches.append(patch.size)
+            # Return a matching box centered in the square patch
+            pw, ph = patch.size
+            cy = ph // 2
+            return [(40, cy - 30, pw - 40, cy + 30, 0.70, 0)]
+
+        ocr._other = fake_other
+        page = Image.new("RGB", (1000, 600), (255, 255, 255))
+        cand = (100.0, 200.0, 900.0, 260.0, 0.40, 0)  # elongated horizontal box (~800x60)
+        out = ocr._rescue_ogkalu(page, [cand], [], DetectSettings(conf2=0.50), dark=False, floor=0.35)
+        self.assertTrue(seen_patches)
+        self.assertEqual(seen_patches[0][0], seen_patches[0][1])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0][:4], cand[:4])
+
+    def test_single_char_sfx_rescue_requires_agreement_and_confidence(self) -> None:
+        from mofu.core.local_ocr import _JP_CHAR, _MARKS, weak_effect
+
+        def should_keep(text: str, conf: float, raw: str, vlm: str, probs: list[float]) -> bool:
+            stripped = _MARKS.sub("", text)
+            if not weak_effect(text, conf):
+                return any(c.isalpha() for c in text)
+            if conf >= 0.35 and len(stripped) == 1 and _JP_CHAR.match(stripped):
+                if _MARKS.sub("", raw) == stripped and _MARKS.sub("", vlm) == stripped:
+                    return bool(probs) and min(probs) >= 0.85
+            return False
+
+        self.assertTrue(should_keep("す", 0.39, "す", "す", [0.89]))
+        self.assertFalse(should_keep("す", 0.39, "す", "ず", [0.95]))      # hayai & VLM disagree
+        self.assertFalse(should_keep("す", 0.39, "す", "す", [0.80]))      # token prob too low
+        self.assertFalse(should_keep("す", 0.30, "す", "す", [0.95]))      # detector conf < 0.35
+        self.assertFalse(should_keep("a", 0.39, "a", "a", [0.95]))         # non-Japanese single char
+
+    def test_bare_kata_does_not_steal_kanji_reading_and_requires_spots(self) -> None:
+        from mofu.core import ruby
+
+        # 33.png regression: うえ belongs to 上, must NEVER be attached to クエスト
+        text33 = "級が上がれば依頼料の高いクエストを受注できる上、ドロップアイテムも入手可能"
+        listed33 = ["きゅう あ いらいきょう たか", "じゅちゅう うえ", "にゅうしゅ かのう"]
+        out33 = ruby.attach(
+            text33, listed33, lambda: text33, lambda: listed33,
+            lambda: [(0, 1), (2, 3), (6, 9), (10, 11), (17, 19), (22, 23), (32, 34), (34, 36)],
+        )
+        self.assertNotIn("クエスト《うえ》", out33)
+
+        # Even for a non-kanji reading, bare_kata requires spots overlapping the katakana word
+        out_no_spot = ruby.attach(
+            "タイムマシンを奪う", ["そいつ", "うば"], lambda: "タイムマシンを奪う",
+            lambda: ["そいつ", "うば"], lambda: [(7, 8)],
+        )
+        self.assertNotIn("タイムマシン《そいつ》", out_no_spot)
+
+        # 9.jpg regression: when spots overlap タイムマシン, タイムマシン《そいつ》 still attaches
+        out9 = ruby.attach(
+            "タイムマシンを奪う", ["そいつ", "うば"], lambda: "タイムマシンを奪う",
+            lambda: ["そいつ", "うば"], lambda: [(0, 6), (7, 8)],
+        )
+        self.assertIn("タイムマシン《そいつ》", out9)
+
+    def test_furigana_top_pad_uses_flat_line_ratio(self) -> None:
+        ocr = LocalOcr()
+        ocr._start_furigana = lambda: None
+        ocr._furigana_used = lambda: None
+        ocr._read_text = lambda _img: ""
+        ocr.settings = DetectSettings(tighten=False, pad_cap=0.0)
+        seen_heights: list[int] = []
+
+        class StubFuri:
+            def readings(self, img: Image.Image) -> list[str]:
+                seen_heights.append(img.height)
+                return ["かん"]
+
+        ocr._furi = StubFuri()
+        page = Image.new("RGB", (1000, 600), (255, 255, 255))
+        gray = np.asarray(page.convert("L"), dtype=np.uint8)
+
+        # Multi-line horizontal block (ratio 187/89 = 2.10 < FLAT_LINE 2.5): top_pad = pad (~7), NOT 0.6*89 (~53)
+        ocr._furigana(page, gray, (100, 200, 287, 289), "漢")
+        self.assertLess(seen_heights[-1], 89 + 30)
+
+        # Single-line horizontal heading (ratio 400/80 = 5.0 >= FLAT_LINE 2.5): top_pad = int(0.6*80) = 48
+        ocr._furigana(page, gray, (100, 200, 500, 280), "漢")
+        self.assertGreaterEqual(seen_heights[-1], 80 + 48)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -742,12 +742,25 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                     bare_in_gap.append((cur, m.end()))
             if len(bare_in_gap) != 1:
                 if not bare_in_gap and not KATAKANA.match(w):
+                    bare_kanji = [text[a:b] for a, b in bare_runs]
+                    if any(
+                        _can_read(bk[i:j], sound)
+                        for bk in bare_kanji
+                        for i in range(len(bk))
+                        for j in range(i + 1, len(bk) + 1)
+                    ):
+                        continue
                     bare_kata = [
                         m.span() for m in KATA_WORD.finditer(text, t_lo, t_hi)
                         if not any(s < m.end() and m.start() < e for (s, e), _ in placed)
                     ]
                     if len(bare_kata) == 1:
                         span = bare_kata[0]
+                        if places is not None:
+                            if not spots:
+                                spots = set(places())
+                            if not any(a < span[1] and span[0] < b for a, b in spots):
+                                continue
                         base = text[span[0]:span[1]]
                         if sound != _loose(base) and len(sound) <= 4 * len(base) + 2:
                             candidates.append((span, w))

@@ -220,7 +220,7 @@ $('#about').oncancel = later;                                                  /
 $('#autoCheck').onchange = e => {prefs.update_check = e.target.checked; api.set_setting('update_check', prefs.update_check)};
 
 // ------------------------------------------------------------ on-demand model packs
-const packState = {downloading: false, pickFuri: true};
+const packState = {downloading: false};
 const fmtMb = bytes => (bytes / (1024 * 1024)).toFixed(bytes >= 100 * 1024 * 1024 ? 0 : 1);
 function ensureModelsReady(){
   if (model.state !== 'missing' && modelPacks.base !== false) return true;
@@ -230,15 +230,8 @@ function ensureModelsReady(){
 function packSizes(){
   return modelPacks.sizes || {base: {download_mb: 547}, furi: {download_mb: 804}};
 }
-function selectedPackIds(){
-  const ids = [];
-  if (!modelPacks.base) ids.push('base');
-  if (!modelPacks.furi && packState.pickFuri) ids.push('furi');
-  return ids;
-}
-function openModelsDialog(opts = {}){
+function openModelsDialog(){
   const d = $('#models'); if (!d) return;
-  packState.pickFuri = opts.forFuri ? true : (!modelPacks.base ? !!prefs.furigana_read : true);
   if (!packState.downloading){
     d.querySelector('.mprog').hidden = true;
     d.querySelector('.mbar i').style.width = '0';
@@ -249,30 +242,41 @@ function openModelsDialog(opts = {}){
 }
 function paintModelsDialog(){
   const w = t(), d = $('#models'), sizes = packSizes();
+  const baseMb = sizes.base?.download_mb || 547, furiMb = sizes.furi?.download_mb || 804;
+  const bothMissing = !modelPacks.base && !modelPacks.furi;
   d.querySelector('h3').textContent = w.modelsTitle;
   d.querySelector('.lead').textContent = w.modelsLead;
   $('#openModelsDir').textContent = w.openModelsDir;
   $('#recheckModels').textContent = w.recheckModels;
   $('#openModelsDir').disabled = packState.downloading;
   $('#recheckModels').disabled = packState.downloading;
-  const rows = [
-    ['base', w.packBaseTitle, w.packBaseNote, !!modelPacks.base, true, sizes.base?.download_mb || 547],
-    ['furi', w.packFuriTitle, w.packFuriNote, !!modelPacks.furi, packState.pickFuri, sizes.furi?.download_mb || 804],
-  ];
-  d.querySelector('.mpacks').innerHTML = rows.map(([id, title, note, installed, checked, mb]) => {
-    const dis = installed || id === 'base' || packState.downloading;
-    const badge = installed
-      ? `<span class="mbadge ok">${esc(w.packInstalled)}</span>`
-      : id === 'base'
-        ? `<span class="mbadge req">${esc(w.packRequired)} · ${esc(w.packDownloadSize(mb))}</span>`
-        : `<span class="mbadge">${esc(w.packDownloadSize(mb))}</span>`;
-    return `<label class="mpack${installed ? ' done' : ''}">` +
-      `<input type="checkbox" data-pack="${id}" ${checked || installed ? 'checked' : ''} ${dis ? 'disabled' : ''}>` +
-      `<span class="mtitle">${esc(title)}</span>${badge}` +
-      `<span class="mnote">${esc(note)}</span></label>`;
-  }).join('');
-  const wanted = selectedPackIds();
-  const totalMb = wanted.reduce((s, id) => s + (sizes[id]?.download_mb || 0), 0);
+  const lowLink = $('#downloadBaseOnly');
+  if (bothMissing){
+    d.querySelector('.mpacks').innerHTML =
+      `<div class="mpack featured">` +
+      `<span class="mtitle">${esc(w.packFullTitle)}</span>` +
+      `<span class="mbadge req">${esc(w.packRequired)} · ${esc(w.packDownloadSize(baseMb + furiMb))}</span>` +
+      `<span class="mnote">${esc(w.packFullNote)}</span>` +
+      `<span class="mwhy">${esc(w.packFullWhy)}</span></div>`;
+    lowLink.hidden = packState.downloading;
+    lowLink.disabled = packState.downloading;
+    lowLink.textContent = w.packBaseOnlyLink(baseMb);
+  } else {
+    lowLink.hidden = true;
+    const rows = [
+      ['base', w.packBaseTitle, w.packBaseNote, !!modelPacks.base, baseMb],
+      ['furi', w.packFuriTitle, w.packFuriNote, !!modelPacks.furi, furiMb],
+    ];
+    d.querySelector('.mpacks').innerHTML = rows.map(([id, title, note, installed, mb]) => {
+      const badge = installed
+        ? `<span class="mbadge ok">${esc(w.packInstalled)}</span>`
+        : `<span class="mbadge req">${esc(w.packDownloadSize(mb))}</span>`;
+      const extra = id === 'furi' && !installed ? `<span class="mwhy">${esc(w.packFullWhy)}</span>` : '';
+      return `<div class="mpack${installed ? ' done' : ' featured'}">` +
+        `<span class="mtitle">${esc(title)}</span>${badge}` +
+        `<span class="mnote">${esc(note)}</span>${extra}</div>`;
+    }).join('');
+  }
   const actions = d.querySelector('.actions');
   const btn = (label, main, act, dis = false) => {
     const b = document.createElement('button');
@@ -284,10 +288,20 @@ function paintModelsDialog(){
   };
   if (packState.downloading){
     actions.replaceChildren(btn(w.cancelDownload, false, () => api.cancel_model_download()));
-  } else if (wanted.length){
+  } else if (bothMissing){
     actions.replaceChildren(
       btn(w.cancel, false, () => d.close()),
-      btn(w.downloadModels(totalMb), true, startModelsDownload),
+      btn(w.downloadModels(baseMb + furiMb), true, () => startModelsDownload(['base', 'furi'])),
+    );
+  } else if (!modelPacks.furi){
+    actions.replaceChildren(
+      btn(w.cancel, false, () => d.close()),
+      btn(w.downloadFuri(furiMb), true, () => startModelsDownload(['furi'])),
+    );
+  } else if (!modelPacks.base){
+    actions.replaceChildren(
+      btn(w.cancel, false, () => d.close()),
+      btn(w.downloadBase(baseMb), true, () => startModelsDownload(['base'])),
     );
   } else {
     actions.replaceChildren(btn(w.ok, true, () => d.close()));
@@ -310,10 +324,9 @@ function onModelDownloadEvent(data){
   d.querySelector('.mprog-meta').textContent = meta;
   d.querySelector('.mbar i').style.width = `${pct}%`;
 }
-async function startModelsDownload(){
-  const selected = selectedPackIds();
-  if (!selected.length || packState.downloading) return;
-  const onlyBase = !modelPacks.base && selected.length === 1 && selected[0] === 'base';
+async function startModelsDownload(selected){
+  if (!selected?.length || packState.downloading) return;
+  const onlyBase = !modelPacks.base && !modelPacks.furi && selected.length === 1 && selected[0] === 'base';
   if (onlyBase && prefs.furigana_read){
     prefs.furigana_read = false;
     api.set_setting('furigana_read', false);
@@ -360,12 +373,7 @@ async function startModelsDownload(){
   toast(t().downloadDone);
   await api.load_models();
 }
-$('#models').addEventListener('change', e => {
-  if (e.target.dataset.pack === 'furi'){
-    packState.pickFuri = e.target.checked;
-    paintModelsDialog();
-  }
-});
+$('#downloadBaseOnly').onclick = () => startModelsDownload(['base']);
 $('#models').addEventListener('cancel', e => {
   if (packState.downloading){
     e.preventDefault();

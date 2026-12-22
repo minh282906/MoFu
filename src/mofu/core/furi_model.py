@@ -34,8 +34,8 @@ SERVER = Path("llama") / ("llama-server.exe" if sys.platform == "win32" else "ll
 COMMIT_NEEDED_GB = 3.3          # measured: the server takes about 3.1 GB
 START_SECONDS = 120
 ASK_SECONDS = 120
-MAX_IMAGE_PIXELS = 1_200_000    # keeps visual tokens safely below -c 4096 on high-res pages
-MAX_IMAGE_SIDE = 1600
+MAX_IMAGE_PIXELS = 900_000      # keeps visual tokens safely below -c 4096 on high-res pages
+MAX_IMAGE_SIDE = 1200
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -104,6 +104,7 @@ class FuriganaModel:
         self._key = ""
         self.device = ""
         self.why_cpu = ""
+        self._last_card = ""
         atexit.register(self.close)
 
     @property
@@ -131,6 +132,7 @@ class FuriganaModel:
         """Start the server and wait until it has the model in. card is the graphics card to use, "" for none."""
         if self.running:
             return
+        self._last_card = card
         server = self.models / SERVER
         device = ""
         if card:
@@ -173,6 +175,18 @@ class FuriganaModel:
         self.close()
         raise Bilingual("Không khởi động được model furigana.", "The furigana model could not be started.")
 
+    def _send_once(self, img: Image.Image, prompt: str, max_tokens: int) -> str:
+        png = io.BytesIO()
+        img.save(png, "PNG")
+        url = "data:image/png;base64," + base64.b64encode(png.getvalue()).decode()
+        body = {"temperature": 0, "max_tokens": max_tokens, "messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": prompt}]}]}
+        request = urllib.request.Request(
+            self._address + "/v1/chat/completions", json.dumps(body).encode(),
+            {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"})
+        with urllib.request.urlopen(request, timeout=ASK_SECONDS) as answer:
+            return json.load(answer)["choices"][0]["message"]["content"]
+
     def ask(self, crop: Image.Image, prompt: str, max_tokens: int) -> str:
         """The model's answer to a prompt about a picture: "OCR:" reads the main text, "OCR2:" the small print."""
         img = crop.convert("RGB")
@@ -187,17 +201,8 @@ class FuriganaModel:
                 (max(1, round(img.width * scale)), max(1, round(img.height * scale))),
                 Image.Resampling.LANCZOS,
             )
-        png = io.BytesIO()
-        img.save(png, "PNG")
-        url = "data:image/png;base64," + base64.b64encode(png.getvalue()).decode()
-        body = {"temperature": 0, "max_tokens": max_tokens, "messages": [{"role": "user", "content": [
-            {"type": "image_url", "image_url": {"url": url}}, {"type": "text", "text": prompt}]}]}
-        request = urllib.request.Request(
-            self._address + "/v1/chat/completions", json.dumps(body).encode(),
-            {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"})
         try:
-            with urllib.request.urlopen(request, timeout=ASK_SECONDS) as answer:
-                return json.load(answer)["choices"][0]["message"]["content"]
+            return self._send_once(img, prompt, max_tokens)
         except urllib.error.HTTPError as exc:
             detail = ""
             try:
@@ -205,7 +210,29 @@ class FuriganaModel:
             except OSError:
                 pass
             _log_furi(f"HTTP {exc.code} for prompt={prompt!r} orig={orig_size} sent={img.size}: {detail!r}")
-            raise
+            if exc.code != 500:
+                raise
+            retry_img = img
+            if img.width * img.height > 400_000:
+                rscale = min(1.0, 720.0 / max(1, img.width, img.height))
+                if rscale < 1.0:
+                    retry_img = img.resize(
+                        (max(1, round(img.width * rscale)), max(1, round(img.height * rscale))),
+                        Image.Resampling.LANCZOS,
+                    )
+            card = self._last_card
+            self.close()
+            self.start(card)
+            try:
+                return self._send_once(retry_img, prompt, max_tokens)
+            except urllib.error.HTTPError as exc2:
+                detail2 = ""
+                try:
+                    detail2 = exc2.read(400).decode("utf-8", errors="replace").strip()
+                except OSError:
+                    pass
+                _log_furi(f"HTTP {exc2.code} (retry) for prompt={prompt!r} orig={orig_size} sent={retry_img.size}: {detail2!r}")
+                raise
 
     def readings(self, crop: Image.Image) -> list[str]:
         """The lines of small lettering the model sees in a crop holding one block of text."""

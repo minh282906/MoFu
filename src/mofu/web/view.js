@@ -287,6 +287,7 @@ addEventListener('pointermove', e => {
                     Math.max(shiftDraw.from[0], to[0]), Math.max(shiftDraw.from[1], to[1])];
   placedBox(shiftDraw.mark, shiftDraw.area);
 });
+const clampShift = (lo, hi, d) => (hi - lo >= 1 ? 0 : Math.min(1 - hi, Math.max(-lo, d)));
 function editPick(e, idx, mode, el){
   e.preventDefault();
   panned = true;
@@ -316,8 +317,8 @@ function editPick(e, idx, mode, el){
     if (isQuad){
       if (mode === 'move'){
         const xs = orig.pts.map(q => q[0]), ys = orig.pts.map(q => q[1]);
-        const dxS = Math.min(1 - Math.max(...xs), Math.max(-Math.min(...xs), dx / W));
-        const dyS = Math.min(1 - Math.max(...ys), Math.max(-Math.min(...ys), dy / H));
+        const dxS = clampShift(Math.min(...xs), Math.max(...xs), dx / W);
+        const dyS = clampShift(Math.min(...ys), Math.max(...ys), dy / H);
         p.pts = orig.pts.map(([x, y]) => [x + dxS, y + dyS]);
       } else if (mode.startsWith('rot-')){
         const curAngle = Math.atan2(ev.clientY - (frame.top + cy0), ev.clientX - (frame.left + cx0)) * 180 / Math.PI;
@@ -354,10 +355,11 @@ function editPick(e, idx, mode, el){
       return;
     }
     if (mode === 'move'){
-      const wShare = orig.x2 - orig.x1, hShare = orig.y2 - orig.y1;
-      const nx1 = Math.min(Math.max(0, 1 - wShare), Math.max(0, orig.x1 + dx / W));
-      const ny1 = Math.min(Math.max(0, 1 - hShare), Math.max(0, orig.y1 + dy / H));
-      p.x1 = nx1; p.y1 = ny1; p.x2 = nx1 + wShare; p.y2 = ny1 + hShare;
+      const pts = rectToPts(orig, W, H);
+      const xs = pts.map(q => q[0]), ys = pts.map(q => q[1]);
+      const dxS = clampShift(Math.min(...xs), Math.max(...xs), dx / W);
+      const dyS = clampShift(Math.min(...ys), Math.max(...ys), dy / H);
+      p.x1 = orig.x1 + dxS; p.x2 = orig.x2 + dxS; p.y1 = orig.y1 + dyS; p.y2 = orig.y2 + dyS;
     } else if (mode.startsWith('rot-')){
       const curAngle = Math.atan2(ev.clientY - (frame.top + cy0), ev.clientX - (frame.left + cx0)) * 180 / Math.PI;
       let a = (orig.angle || 0) + (curAngle - startPtrAngle);
@@ -370,10 +372,11 @@ function editPick(e, idx, mode, el){
     } else {
       const du = dx * ux + dy * uy, dv = dx * vx + dy * vy;
       let nBw = bw0, nBh = bh0, sU = 0, sV = 0;
-      if (mode === 'e'){nBw = Math.min(W, Math.max(10, bw0 + du)); sU = (nBw - bw0) / 2}
-      else if (mode === 'w'){nBw = Math.min(W, Math.max(10, bw0 - du)); sU = -(nBw - bw0) / 2}
-      else if (mode === 's'){nBh = Math.min(H, Math.max(10, bh0 + dv)); sV = (nBh - bh0) / 2}
-      else if (mode === 'n'){nBh = Math.min(H, Math.max(10, bh0 - dv)); sV = -(nBh - bh0) / 2}
+      const maxDim = (orig.angle || 0) ? Math.hypot(W, H) : null;
+      if (mode === 'e'){nBw = Math.min(maxDim || W, Math.max(10, bw0 + du)); sU = (nBw - bw0) / 2}
+      else if (mode === 'w'){nBw = Math.min(maxDim || W, Math.max(10, bw0 - du)); sU = -(nBw - bw0) / 2}
+      else if (mode === 's'){nBh = Math.min(maxDim || H, Math.max(10, bh0 + dv)); sV = (nBh - bh0) / 2}
+      else if (mode === 'n'){nBh = Math.min(maxDim || H, Math.max(10, bh0 - dv)); sV = -(nBh - bh0) / 2}
       const ncx = cx0 + sU * ux + sV * vx, ncy = cy0 + sU * uy + sV * vy;
       let nx1 = (ncx - nBw / 2) / W, nx2 = (ncx + nBw / 2) / W;
       let ny1 = (ncy - nBh / 2) / H, ny2 = (ncy + nBh / 2) / H;

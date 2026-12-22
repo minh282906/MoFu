@@ -1708,6 +1708,34 @@ assert.strictEqual(stripRuby('そのままの文。'), 'そのままの文。');
         done = subprocess.run(["node"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
 
+    def test_rotated_pick_clamp_shift_uses_real_corners(self) -> None:
+        web = Path(__file__).resolve().parents[1] / "src" / "mofu" / "web"
+        view_src = (web / "view.js").read_text(encoding="utf-8")
+        script = f"""
+const assert = require('assert');
+const vm = require('vm');
+const sandbox = {{
+  Math, Number, Object, Array, Set, String, JSON,
+  document: {{ querySelector: () => null, querySelectorAll: () => [], addEventListener: () => {{}}, body: {{ classList: {{ toggle: () => {{}}, contains: () => false }} }} }},
+  window: {{}}, ResizeObserver: class {{ observe() {{}} }}, addEventListener: () => {{}}, removeEventListener: () => {{}},
+  view: {{ addEventListener: () => {{}}, clientWidth: 1000, clientHeight: 1000, scrollLeft: 0, scrollTop: 0 }},
+  sheet: {{ style: {{}}, getBoundingClientRect: () => ({{ left: 0, top: 0, width: 1000, height: 1000 }}), querySelector: () => null, append: () => {{}} }},
+  size: [1000, 1000], zoom: 1, chapter: true, $: () => ({{ textContent: '', setAttribute: () => {{}}, querySelector: () => null }}), $$: () => [],
+}};
+const ctx = vm.createContext(sandbox);
+vm.runInContext({view_src!r}, ctx);
+vm.runInContext(`
+  const orig = {{ x1: 0.45, x2: 0.55, y1: 0.2, y2: 0.6, angle: -103 }};
+  const pts = rectToPts(orig, 1000, 1000);
+  const dyS = clampShift(Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[1])), -1.0);
+  const moved = rectToPts({{ ...orig, y1: orig.y1 + dyS, y2: orig.y2 + dyS }}, 1000, 1000);
+  if (Math.abs(Math.min(...moved.map(p => p[1]))) > 1e-9) throw new Error('expected top edge to reach 0');
+  if (clampShift(-0.1, 1.1, 0.2) !== 0) throw new Error('expected oversized delta to stay 0');
+`, ctx);
+"""
+        done = subprocess.run(["node"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
 
 class TestAuditFixes(_Case):
     @staticmethod
