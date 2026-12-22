@@ -227,14 +227,14 @@ class TestModelsDirAndUpdateIgnore(unittest.TestCase):
                     with mock.patch("mofu.core.local_ocr._can_write_dir", return_value=False):
                         self.assertEqual(models_dir(), fake_data / "models")
                     with mock.patch("mofu.core.local_ocr._can_write_dir", return_value=True):
-                        self.assertEqual(models_dir(), exe_dir / "models")
+                        self.assertEqual(models_dir().resolve(), (exe_dir / "models").resolve())
                     # Complete base pack beside exe works even when read-only
                     for rel in model_packs.PACKS["base"]["required"]:
                         p = exe_dir / "models" / rel
                         p.parent.mkdir(parents=True, exist_ok=True)
                         p.write_bytes(b"ok")
                     with mock.patch("mofu.core.local_ocr._can_write_dir", return_value=False):
-                        self.assertEqual(models_dir(), exe_dir / "models")
+                        self.assertEqual(models_dir().resolve(), (exe_dir / "models").resolve())
 
     def test_update_newest_ignores_models_v1_tag(self) -> None:
         releases = [
