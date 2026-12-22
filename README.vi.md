@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
-> **Trạng thái:** bản thử nghiệm `0.2.6`. Chuyển sang **bộ cài/file nén nhẹ (khoảng 110–120 MB)**, lần đầu mở sẽ tải gói **Cơ bản** (547 MB) và tuỳ chọn gói **Furigana** (804 MB) một lần duy nhất (hỗ trợ tải tiếp và kiểm tra SHA-256). Giữ nguyên toàn bộ cải tiến của `0.2.5` (sửa `HTTP 500` ảnh 4K, thứ tự khung `99,29%`, furigana `96,33%` trên `227` trang, `Shift+F5`, bấm tên ảnh mở Explorer, chip `SFX` + phím `S`, nhấp nháy `reduced-motion`). Xem [Hạn chế](#hạn-chế-đã-biết) và [Đo đạc](docs/MEASUREMENTS.vi.md) để xem ví dụ minh hoạ.
+> **Trạng thái:** bản thử nghiệm `0.2.6`. Chuyển sang **bộ cài/file nén nhẹ (khoảng 110–120 MB)**, lần đầu mở sẽ tải một lần gói **Cơ bản** (547 MB) và **Furigana** (804 MB) — **mặc định tải cả hai** (có thể bỏ tick Furigana nếu máy ít RAM/ổ đĩa), hỗ trợ tải tiếp và kiểm tra SHA-256. Giữ nguyên toàn bộ cải tiến của `0.2.5` (sửa `HTTP 500` ảnh 4K, thứ tự khung `99,29%`, furigana `96,33%` trên `227` trang, `Shift+F5`, bấm tên ảnh mở Explorer, chip `SFX` + phím `S`, nhấp nháy `reduced-motion`). Xem [Hạn chế](#hạn-chế-đã-biết) và [Đo đạc](docs/MEASUREMENTS.vi.md) để xem ví dụ minh hoạ.
 >
 > **Cần góp sức:** một model local nhỏ đọc chữ Nhật kèm luôn furigana. [Xem lý do và cách tham gia](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -25,7 +25,7 @@ Không có card đồ hoạ thì app vẫn chạy, nhưng đọc kèm furigana s
 
 **Cách 2 - trình cài đặt:** chạy [`MoFu-Setup-0.2.6.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.6/MoFu-Setup-0.2.6.exe) (khoảng 110 MB). Không cần quyền quản trị.
 
-Lần đầu mở, MoFu sẽ hỏi tải model một lần vào `%LOCALAPPDATA%\MoFu\models` (hỗ trợ tải tiếp nếu huỷ giữa chừng và kiểm tra SHA-256): gói **Cơ bản** (547 MB, bắt buộc) và gói **Furigana** (804 MB, tuỳ chọn). Nếu muốn cài offline hoàn toàn, tải 2 gói zip từ release [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1) rồi giải nén vào thư mục `models\` cạnh `MoFu.exe` (hoặc `%LOCALAPPDATA%\MoFu\models`). Các bản `0.1.x`/`0.2.x` cũ đã có `models\` cạnh `MoFu.exe` vẫn chạy bình thường, không cần tải lại.
+Lần đầu mở, MoFu sẽ tải model một lần vào `%LOCALAPPDATA%\MoFu\models` (hỗ trợ tải tiếp nếu huỷ giữa chừng và kiểm tra SHA-256): gói **Cơ bản** (547 MB) và gói **Furigana** (804 MB) — **mặc định chọn sẵn cả hai** (bạn có thể bỏ tick Furigana nếu máy ít RAM/ổ đĩa và chỉ cần đọc chữ thuần). Nếu muốn cài offline hoàn toàn, tải 2 gói zip từ release [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1) rồi giải nén vào thư mục `models\` cạnh `MoFu.exe` (hoặc `%LOCALAPPDATA%\MoFu\models`). Các bản `0.1.x`/`0.2.x` cũ đã có `models\` cạnh `MoFu.exe` vẫn chạy bình thường, không cần tải lại.
 
 Mọi file tải đều nằm ở trang [**Releases**](https://github.com/minh282906/MoFu/releases/latest).
 

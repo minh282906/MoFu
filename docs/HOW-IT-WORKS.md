@@ -60,7 +60,7 @@ page image
 | Kanji readings | KANJIDIC2 (reduced to `readings.js`, 126 KB) |
 | Packaging | PyInstaller (folder), Inno Setup (installer) |
 
-The models the app needs total about **1.63 GB** on disk (`hayai-yolo26l-seg` 113 MB, `PP-OCRv5` 88 MB, `ogkalu` 168 MB, `hayai` int8 267 MB, furigana model 286 MB + projector 570 MB, llama.cpp about 100 MB). Since `0.2.6`, the installer and zip do not bundle them; on first launch MoFu downloads the required **Base** pack (547 MB) and optional **Furigana** pack (804 MB) once into `%LOCALAPPDATA%\MoFu\models` with resume and SHA-256 verification. Existing folders that already have `models/` beside `MoFu.exe` keep using them directly.
+The models the app needs total about **1.63 GB** on disk (`hayai-yolo26l-seg` 113 MB, `PP-OCRv5` 88 MB, `ogkalu` 168 MB, `hayai` int8 267 MB, furigana model 286 MB + projector 570 MB, llama.cpp about 100 MB). Since `0.2.6`, the installer and zip do not bundle them; on first launch MoFu downloads the **Base** (547 MB) and **Furigana** (804 MB) packs once into `%LOCALAPPDATA%\MoFu\models` (both selected by default; Furigana can be unchecked to save RAM/disk) with resume and SHA-256 verification. Existing folders that already have `models/` beside `MoFu.exe` keep using them directly.
 
 ### Why Python + WebView2 (and not Rust / a native GUI)
 
