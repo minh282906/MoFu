@@ -62,6 +62,17 @@ Mục tiêu theo thứ tự ưu tiên:
 
 Tổng model cần cho app khoảng **1,63 GB**: `hayai-yolo26l-seg` 113 MB, `PP-OCRv5` 88 MB, `ogkalu` 168 MB, `hayai` int8 267 MB, model furigana 286 MB + projector 570 MB, llama.cpp khoảng 100 MB.
 
+### Vì sao chọn Python + WebView2 (không chuyển sang Rust / GUI thuần)
+
+Câu hỏi này hay được đặt ra, nên ghi rõ lý do kỹ thuật ở đây:
+
+- **Phần nặng vốn đã chạy bằng mã gốc (native).** `onnxruntime-directml` (C++), `llama-server.exe` / `llama.cpp` (C++), `OpenCV` / `numpy` / `Pillow` (C/C++) và `tokenizers` (Rust) mới là chỗ xử lý chính. Python chỉ là lớp keo điều phối (khoảng 5.800 dòng). Trong trung bình 4,78 giây mỗi trang, gần như toàn bộ thời gian nằm trong model; viết lại lớp keo bằng Rust chỉ bớt được vài chục mili-giây.
+- **Dung lượng tải nằm ở model, không phải Python.** Riêng thư mục `models` đã chiếm khoảng 1,63 GB. Chuyển sang Rust không làm bộ cài nhẹ đi đáng kể vì model và các DLL gốc vẫn giữ nguyên.
+- **Tốc độ thử nghiệm quan trọng hơn lúc này.** MoFu vẫn đang thử model mới và tinh chỉnh luật hình học / ghép furigana (`ruby.py`, `local_ocr.py`, `panels.py`). Python cùng hệ sinh thái CV/ML giúp sửa và đo lại nhanh hơn rất nhiều so với vật lộn với bản build DirectML/OpenCV trong Rust trên Windows.
+- **Tauri vẫn dùng chính WebView2.** Chuyển từ `pywebview` sang Tauri không hề bỏ được WebView — chỉ là đổi lớp vỏ mỏng bọc ngoài WebView2 của Windows. Khác với Electron, `pywebview` cũng không đóng gói kèm cả trăm MB Chromium mà dùng sẵn WebView2 trên máy.
+- **Vì sao không bỏ hẳn WebView để dùng Rust GUI thuần (`egui`, `iced`, `slint`, `gpui`…)?** Kể cả chọn lại từ ngày đầu, trọng tâm giao diện của MoFu vẫn là hiển thị chữ Nhật kèm **`<ruby>` furigana**, fallback font CJK, bộ gõ IME tiếng Việt/Nhật mượt, bôi đen/copy chữ liền mạch và công cụ vẽ khung đa giác 2D/3D trên ảnh. Trình duyệt vốn là công cụ mạnh nhất cho những việc đó; tự dựng lại từ đầu bằng thư viện GUI Rust vừa tốn rất nhiều công vừa khó đạt chất lượng tương đương.
+- **Khi nào mới đáng dùng Rust:** chỉ khi đo đạc (profile) thấy một đoạn thuần Python thực sự gây nghẽn (lúc đó viết riêng module đó bằng Rust qua PyO3), hoặc khi `pywebview` gặp giới hạn không gỡ được về cửa sổ/đóng gói (lúc đó đổi riêng phần vỏ sang Tauri).
+
 ## Model có sẵn, giới hạn và lời mời
 
 **Dự án này không có một model nào do mình train.** Mình không có máy, dữ liệu gán nhãn và ngân sách để train; vì vậy toàn bộ phần "thông minh" là các model công khai trên GitHub và Hugging Face của người khác, còn phần của MoFu là **keo dán**: hình học, luật, và các thuật toán nối kết quả của nhiều model lại với nhau.

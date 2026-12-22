@@ -67,7 +67,7 @@ None of the models in MoFu was trained by me; MoFu is the glue between them. Wha
 |---|---|
 | [User guide](docs/GUIDE.md) | every action and shortcut, browser mode |
 | [Measurements and experiments](docs/MEASUREMENTS.md) | speed, accuracy, limitations, what was tried and dropped |
-| [How it works and the models](docs/HOW-IT-WORKS.md) | pipeline, technology, limits of the models |
+| [How it works and the models](docs/HOW-IT-WORKS.md) | pipeline, technology, why Python + WebView2, limits of the models |
 | [For developers](docs/DEVELOPMENT.md) | running from source, building, folder layout |
 
 ## License and credits

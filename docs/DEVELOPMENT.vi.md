@@ -37,23 +37,26 @@ Model **không** nằm trong git. Đặt vào thư mục `models/`:
 
 | File | Nguồn |
 |---|---|
-| `detector/manga-text.onnx` | `lordtrilink/manga-text-detector-v0` (YOLO), đã xuất sang ONNX bằng `tools/export_detector.py` |
+| `detector/hayai-yolo26l-seg.onnx` | `JustANormalTinkerer/hayai-yolo26l-segmentation` (ONNX 4 lớp ở 1280 px, AGPL-3.0) |
+| `ppocrv5/det.onnx` | `PaddlePaddle/PP-OCRv5_server_det` (Apache-2.0; dùng cho cột siêu dài, dự phòng khi lặp/rác và SFX màu) |
 | `ogkalu/detector.onnx` (+ `config.json`, `preprocessor_config.json`) | `ogkalu/comic-text-and-bubble-detector` |
 | `hayai-onnx/` (`hayai_*_int8.onnx`, `tokenizer.json`, ...) | `JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx` |
 | `paddleocr-vl-manga/*-Q4_K_M.gguf` và `*-mmproj-Q8.gguf` | chép từ thư mục `models` của bản MoFu đã phát hành. MoFu tự chuyển sang GGUF và nén từ bản gốc `sorryhyun/paddleocr-vl-1.8-manga-ft` (bản `v1-preview`) |
 | `llama/` (`llama-server.exe` và các `.dll`) | llama.cpp, bản Windows Vulkan |
+
+> *Lịch sử:* các bản `0.1.x` dùng `detector/manga-text.onnx` (`lordtrilink/manga-text-detector-v0`, xuất bằng `tools/export_detector.py`). Từ `0.2.0`, model này được thay bằng `hayai-yolo26l-seg.onnx` + `ppocrv5/det.onnx`; `installer/MoFu.iss` tự xoá file cũ qua `[InstallDelete]`.
 
 Đóng gói:
 
 ```powershell
 uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
 uv run python installer/bundle_models.py
-uv run python installer/make_zip.py 0.1.11
-# gói cập nhật không kèm model: ISCC /DUpdateOnly /DMyAppVersion=0.1.11 installer\MoFu.iss
+uv run python installer/make_zip.py 0.2.5
+# gói cập nhật không kèm các model gốc: ISCC /DUpdateOnly /DMyAppVersion=0.2.5 installer\MoFu.iss
 # (đưa cả MoFu-Update-<bản>.exe và mã của nó trong SHA256SUMS.txt lên Release)
 ```
 
-`bundle_models.py` chép đúng các model cần và thay bộ thư viện C++ cũ đi kèm Python 3.11 bằng bản mới của Windows (bản cũ làm `onnxruntime` sập). Trình cài đặt dùng [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.11 installer\MoFu.iss`.
+`bundle_models.py` chép đúng các model cần và thay bộ thư viện C++ cũ đi kèm Python 3.11 bằng bản mới của Windows (bản cũ làm `onnxruntime` sập). Trình cài đặt dùng [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.2.5 installer\MoFu.iss`.
 
 Kiểm thử: `uv run python -m unittest discover -s tests`.
 

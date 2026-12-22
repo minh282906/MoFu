@@ -62,6 +62,17 @@ page image
 
 The models the app needs total about **1.63 GB**: `hayai-yolo26l-seg` 113 MB, `PP-OCRv5` 88 MB, `ogkalu` 168 MB, `hayai` int8 267 MB, furigana model 286 MB + projector 570 MB, llama.cpp about 100 MB.
 
+### Why Python + WebView2 (and not Rust / a native GUI)
+
+This comes up often, so here is the practical reasoning behind the stack:
+
+- **The heavy work already runs in native code.** `onnxruntime-directml` (C++), `llama-server.exe` / `llama.cpp` (C++), `OpenCV` / `numpy` / `Pillow` (C/C++), and `tokenizers` (Rust) do the actual inference and image processing. Python is only the orchestration layer (about 5,800 lines). On an average 4.78 s/page run, nearly all the time is spent inside the models; rewriting the glue in Rust would save milliseconds, not seconds.
+- **Download size is dominated by models, not Python.** The `models` folder alone is about 1.63 GB. Rewriting the host in Rust would not meaningfully shrink the installer, since the models and native runtime DLLs stay the same.
+- **Fast iteration matters more right now.** MoFu is actively testing detectors and tuning geometry/furigana heuristics (`ruby.py`, `local_ocr.py`, `panels.py`). Python and its CV/ML ecosystem let those experiments happen in minutes instead of fighting Windows DirectML/OpenCV builds in Rust.
+- **Tauri still uses WebView2.** Swapping `pywebview` for Tauri does not remove WebView — it replaces one thin wrapper around Windows' WebView2 with another. And unlike Electron, `pywebview` does not bundle Chromium; it reuses the WebView2 already shipped with Windows.
+- **Why not drop WebView for a pure native Rust GUI (`egui`, `iced`, `slint`, `gpui`…)?** Even starting from day one, MoFu's UI is built around Japanese **`<ruby>` furigana layout**, CJK font fallback, smooth Vietnamese/Japanese IME input, selecting/copying annotated text, and interactive polygon/3D box overlays. Browser engines are already the best at those jobs; rebuilding them from scratch in an immediate-mode or native Rust toolkit would be a huge distraction and harder to match in quality.
+- **When Rust would make sense:** only if a profiler finds a genuinely slow pure-Python hot loop (rewrite just that module via PyO3), or if `pywebview` hits a hard windowing/packaging limit (swap just the shell to Tauri).
+
 ## Existing models, their limits, and an invitation
 
 **No model in this project was trained by me.** I have neither the machines, the labelled data nor the budget, so all the "intelligence" is other people's public models from GitHub and Hugging Face, and MoFu's part is the **glue**: geometry, rules, and the algorithms that join the results of several models.

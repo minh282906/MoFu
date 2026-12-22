@@ -37,23 +37,26 @@ The models are **not** in git. Put them in `models/`:
 
 | File | Source |
 |---|---|
-| `detector/manga-text.onnx` | `lordtrilink/manga-text-detector-v0` (YOLO), exported to ONNX with `tools/export_detector.py` |
+| `detector/hayai-yolo26l-seg.onnx` | `JustANormalTinkerer/hayai-yolo26l-segmentation` (4-class ONNX at 1280 px, AGPL-3.0) |
+| `ppocrv5/det.onnx` | `PaddlePaddle/PP-OCRv5_server_det` (Apache-2.0; used for ultra-tall strips, loop/junk fallback, and color SFX) |
 | `ogkalu/detector.onnx` (+ `config.json`, `preprocessor_config.json`) | `ogkalu/comic-text-and-bubble-detector` |
 | `hayai-onnx/` (`hayai_*_int8.onnx`, `tokenizer.json`, ...) | `JustANormalTinkerer/hayai-ocr-v2.7-supernova-onnx` |
 | `paddleocr-vl-manga/*-Q4_K_M.gguf` and `*-mmproj-Q8.gguf` | copy from the `models` folder of a released MoFu. MoFu converted and quantised them itself from the original `sorryhyun/paddleocr-vl-1.8-manga-ft` (its `v1-preview`) |
 | `llama/` (`llama-server.exe` and its `.dll`s) | llama.cpp, Windows Vulkan build |
+
+> *History:* releases `0.1.x` used `detector/manga-text.onnx` (`lordtrilink/manga-text-detector-v0`, exported with `tools/export_detector.py`). Since `0.2.0` it has been replaced by `hayai-yolo26l-seg.onnx` + `ppocrv5/det.onnx`; `installer/MoFu.iss` removes the old file automatically via `[InstallDelete]`.
 
 Building:
 
 ```powershell
 uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
 uv run python installer/bundle_models.py
-uv run python installer/make_zip.py 0.1.11
-# update package without models: ISCC /DUpdateOnly /DMyAppVersion=0.1.11 installer\MoFu.iss
+uv run python installer/make_zip.py 0.2.5
+# update package without base models: ISCC /DUpdateOnly /DMyAppVersion=0.2.5 installer\MoFu.iss
 # (upload MoFu-Update-<version>.exe and its line in SHA256SUMS.txt to the Release too)
 ```
 
-`bundle_models.py` copies exactly the models needed and replaces the old C++ libraries shipped with Python 3.11 with Windows' newer ones (the old ones crash `onnxruntime`). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.1.11 installer\MoFu.iss`.
+`bundle_models.py` copies exactly the models needed and replaces the old C++ libraries shipped with Python 3.11 with Windows' newer ones (the old ones crash `onnxruntime`). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.2.5 installer\MoFu.iss`.
 
 Tests: `uv run python -m unittest discover -s tests`.
 

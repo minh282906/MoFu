@@ -67,7 +67,7 @@ Không model nào trong MoFu do mình train; MoFu là phần keo dán chúng l�
 |---|---|
 | [Hướng dẫn dùng](docs/GUIDE.vi.md) | mọi thao tác và phím tắt, chế độ trình duyệt |
 | [Đo đạc và thử nghiệm](docs/MEASUREMENTS.vi.md) | tốc độ, độ chính xác, hạn chế, những gì đã thử và loại |
-| [Cách hoạt động và model](docs/HOW-IT-WORKS.vi.md) | đường ống, công nghệ, giới hạn của model |
+| [Cách hoạt động và model](docs/HOW-IT-WORKS.vi.md) | đường ống, công nghệ, vì sao dùng Python + WebView2, giới hạn của model |
 | [Cho người lập trình](docs/DEVELOPMENT.vi.md) | chạy từ mã nguồn, đóng gói, cấu trúc thư mục |
 
 ## Giấy phép và ghi công
