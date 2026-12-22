@@ -107,6 +107,8 @@ function paintSettings(){
     option(w.sfxExport, check('sfx_export', draft.sfx_export)) +
     option(w.noteExport, check('note_export', draft.note_export)) +
     option(w.sound, check('sound', draft.sound), w.soundNote) +
+    option(w.modelsLabel, `<button type="button" data-act="manageModels">${esc(w.manageModels)}</button>`,
+      modelPacks.base ? (modelPacks.furi ? w.modelsStateBoth : w.modelsStateBase) : w.modelsStateNone) +
     option(`${w.devMode} <button type="button" class="help-dot" data-act="devInfo" aria-label="?">?</button>`, check('dev_mode', draft.dev_mode), w.devNote);
   else if (category === 'detect') pane.innerHTML =
     option(w.detector, `<select data-det="detector">${[['yolo+ogkalu', 'YOLO + ogkalu'], ['yolo', 'YOLO'], ['ogkalu', 'ogkalu']].map(([v, l]) => `<option value="${v}" ${d.detector === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`) +
@@ -142,6 +144,7 @@ $('#settings').addEventListener('click', async e => {
   else if (b.dataset.act === 'resetkeys'){draft.keys = {}; paintKeys()}
   else if (b.dataset.act === 'recommended'){draft.detect = await api.detect_settings(draft.detect.detector); draft.touched = true; paintSettings()}
   else if (b.dataset.act === 'devInfo') tell(t().devInfoTitle, t().devInfoBody);
+  else if (b.dataset.act === 'manageModels'){$('#settings').close(); openModelsDialog()}
   else if (b.dataset.act === 'cancel') $('#settings').close();
   else if (b.dataset.act === 'ok') applySettings();
 });
@@ -170,7 +173,12 @@ $('#settings').addEventListener('cancel', e => {if (catching) e.preventDefault()
 function applySettings(){
   $('#settings').close(); catching = null;
   keymap = draft.keys; api.set_setting('keys', keymap);
-  prefs.furigana_read = draft.furigana_read; api.set_setting('furigana_read', draft.furigana_read);
+  const wantFuri = !!draft.furigana_read;
+  const needFuriPack = wantFuri && !modelPacks.furi;
+  if (!needFuriPack){
+    prefs.furigana_read = wantFuri;
+    api.set_setting('furigana_read', wantFuri);
+  }
   prefs.sound = draft.sound; api.set_setting('sound', draft.sound);
   const clickKey = oneClickKey();
   if (prefs[clickKey] !== draft.one_click_edit){prefs[clickKey] = draft.one_click_edit; api.set_setting(clickKey, draft.one_click_edit); if (chapter) paint()}
@@ -191,5 +199,6 @@ function applySettings(){
   $('[data-tip="seeBoxes"]').setAttribute('aria-pressed', !!prefs.seeAll);
   if (chapter){paintBoxes(); paintPicks(); if (prefs.seeAll) lookAtAll()}
   fade(() => {setTheme(draft.theme); setLang(draft.lang)});
+  if (needFuriPack) openModelsDialog({forFuri: true});
 }
 

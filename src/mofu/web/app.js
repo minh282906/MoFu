@@ -33,7 +33,10 @@ press('#pause', togglePause);
 press('#stop', () => api.stop_batch());
 press('#keys', () => openSettings());
 press('#guide', openGuide);
-press('#model', () => {if (model.state === 'error') tell(t().error, model.detail).then(() => api.load_models())});
+press('#model', () => {
+  if (model.state === 'missing') openModelsDialog();
+  else if (model.state === 'error') tell(t().error, model.detail).then(() => api.load_models());
+});
 $('#recent').addEventListener('click', async e => {const b = e.target.closest('button[data-key]');
   if (b) openChapter(await api.open_recent(b.dataset.key))});
 $('#pages').addEventListener('click', e => {const f = e.target.closest('figure'); if (f){f.focus({preventScroll: true}); showPage(+f.dataset.i)}});
@@ -91,6 +94,7 @@ async function start(){
   api = window.pywebview.api;
   const boot = await api.boot(), s = boot.settings;
   lang = s.lang === 'en' ? 'en' : 'vi'; furiExport = s.furigana_export; recent = boot.recent; model = boot.model;
+  if (boot.packs) modelPacks = boot.packs;
   document.documentElement.dataset.theme = s.theme === 'light' ? 'light' : 'dark';
   body.style.setProperty('--navw', s.navw + 'px'); body.style.setProperty('--right', s.right + 'px');
   body.classList.toggle('nonav', s.nonav);
@@ -100,7 +104,15 @@ async function start(){
   $('[data-tip="seeBoxes"]').hidden = !prefs.dev_env;
   $('[data-tip="askAI"]').hidden = !prefs.dev_env;
   words();
-  if (model.state !== 'ready') api.load_models();
+  if (model.state !== 'ready'){
+    api.load_models().then(res => {
+      if (res?.packs) modelPacks = res.packs;
+      if (!$('dialog[open]')){
+        if (res?.state === 'missing') openModelsDialog();
+        else if (res?.state === 'ready' && prefs.furigana_read && res.packs && !res.packs.furi) openModelsDialog({forFuri: true});
+      }
+    });
+  }
   api.app_info().then(info => {appVersion = info.version; paintVersion(); if (prefs.update_check) lookForUpdate(false)});
 }
 window.addEventListener('pywebviewready', start);

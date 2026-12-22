@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.5"
+  #define MyAppVersion "0.2.6"
 #endif
 
 [Setup]
@@ -44,11 +44,7 @@ Type: filesandordirs; Name: "{app}\_internal"
 Type: files; Name: "{app}\models\detector\manga-text.onnx"
 
 [Files]
-#ifdef UpdateOnly
-Source: "..\dist\MoFu\*"; DestDir: "{app}"; Excludes: "\models\hayai-onnx,\models\ogkalu,\models\paddleocr-vl-manga,\models\llama"; Flags: ignoreversion recursesubdirs createallsubdirs
-#else
-Source: "..\dist\MoFu\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-#endif
+Source: "..\dist\MoFu\*"; DestDir: "{app}"; Excludes: "\models"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; files an update added are not in the installer's own list of what to remove
 [UninstallDelete]
@@ -82,11 +78,11 @@ begin
 end;
 
 #ifdef UpdateOnly
-// only over a MoFu that is already there with its models
+// only over a MoFu that is already there (models may live in %LOCALAPPDATA%\MoFu\models)
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
-  if not FileExists(ExpandConstant('{app}\MoFu.exe')) or not DirExists(ExpandConstant('{app}\models')) then
+  if not FileExists(ExpandConstant('{app}\MoFu.exe')) then
     Result := 'This update is for an existing MoFu folder, and there is none here. Download the full installer instead.';
 end;
 #endif

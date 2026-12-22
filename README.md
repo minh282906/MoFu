@@ -6,7 +6,7 @@ Read the text and the **furigana** of Japanese manga on your own computer: no ac
 
 https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
-> **Status:** experimental release `0.2.5`. Fixes 4K/high-resolution `HTTP 500` errors, improves panel reading order (`99.29%` pairwise across 26 pages / 11 series), expands furigana accuracy (katakana bases, jukujikun compounds, invalid small-`っ` fix, `227`-page benchmark `96.33%`), and adds `Shift+F5` (read all pages again), clicking the filename to reveal it in File Explorer, inline `SFX` chip + `S` shortcut for all users (restoring previous dialogue order when toggled off), and reduced-motion pulse animation. See [Known limitations](#known-limitations) and [Measurements](docs/MEASUREMENTS.md) for illustrated examples.
+> **Status:** experimental release `0.2.6`. Switches to a **lightweight installer/zip (~110–120 MB)** that downloads the required **Base** model pack (547 MB) and optional **Furigana** pack (804 MB) once on first launch with resume and SHA-256 verification. Keeps all `0.2.5` improvements (4K `HTTP 500` fix, 3-step panel order `99.29%`, furigana `96.33%` on `227` pages, `Shift+F5`, click filename for Explorer, inline `SFX` chip + `S`, reduced-motion pulse). See [Known limitations](#known-limitations) and [Measurements](docs/MEASUREMENTS.md) for illustrated examples.
 >
 > **Help wanted:** a small local model that reads Japanese text together with its furigana. [Read why, and how to help](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -21,17 +21,19 @@ https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
 The app works without a graphics card, but reading with furigana is slow (about 20 seconds a page, against 3 seconds with a card).
 
-**Option 1, zip (no install):** extract [`MoFu-0.2.5-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.5/MoFu-0.2.5-win64.zip) into a folder (keep the `models` folder with it) and run `MoFu.exe`.
+**Option 1, zip (no install):** extract [`MoFu-0.2.6-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.6/MoFu-0.2.6-win64.zip) (about 120 MB) into a folder and run `MoFu.exe`.
 
-**Option 2, installer:** run [`MoFu-Setup-0.2.5.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.5/MoFu-Setup-0.2.5.exe). No administrator rights needed.
+**Option 2, installer:** run [`MoFu-Setup-0.2.6.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.6/MoFu-Setup-0.2.6.exe) (about 110 MB). No administrator rights needed.
 
-Both files are also on the [**Releases**](https://github.com/minh282906/MoFu/releases/latest) page (too big for git: about 1.6 GB each, because they include the models).
+On first launch, MoFu offers to download the models once into `%LOCALAPPDATA%\MoFu\models` (with resume if cancelled and SHA-256 verification): **Base** (547 MB, required) and **Furigana** (804 MB, optional). For offline setups, download both zips from the [`models-v1` release](https://github.com/minh282906/MoFu/releases/tag/models-v1) and extract them into `models\` beside `MoFu.exe` (or into `%LOCALAPPDATA%\MoFu\models`). Existing `0.1.x`/`0.2.x` folders with `models\` beside `MoFu.exe` continue to work without downloading again.
+
+All files are on the [**Releases**](https://github.com/minh282906/MoFu/releases/latest) page.
 
 On first launch Windows may say *"Windows protected your PC"* because the program is not code-signed: click **More info**, then **Run anyway**. Give it a few seconds to load the models. The first furigana read takes about 4 extra seconds to load the furigana model, which unloads itself after 3 idle minutes to give the memory back.
 
 | If you see | What to do |
 |---|---|
-| *Missing model file* | The `models` folder must sit **next to** `MoFu.exe`. Extract the whole folder again. |
+| *Missing model file* | Click the model status at the bottom right (or **Settings → General → OCR models → Manage…**) to download the missing pack, or extract the `models-v1` zips into `%LOCALAPPDATA%\MoFu\models`. |
 | *Only ... GB of virtual memory left* | Close other programs (browsers with many tabs use the most), increase Windows virtual memory, or turn furigana off in Settings. |
 | A DLL error dialog | Use the downloaded build as a whole (do not copy single files) and retry; if it persists, open an issue with a screenshot. |
 | A blank window | Rare: WebView2 is missing. Install the "Evergreen Runtime" from <https://developer.microsoft.com/microsoft-edge/webview2/>. |

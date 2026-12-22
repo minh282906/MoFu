@@ -4,7 +4,8 @@
 const app = {busy: () => !!(batch || singleRun), on(event, data){
   if (event === 'dropping') return progress(t().dropping(data.done, data.total));
   if (event === 'drop-failed') return tell(t().error, data);
-  if (event === 'model'){model = data; paintStatus()}
+  if (event === 'model'){model = data; if (data.packs) modelPacks = data.packs; paintStatus()}
+  else if (event === 'model-download') onModelDownloadEvent(data);
   else if (event === 'update') progress(t().downloading(data.percent));
   else if (event === 'opened') openChapter(data);
   else if (event === 'progress'){
@@ -154,7 +155,7 @@ addEventListener('keydown', e => {
     cancelShiftDraw();
   }
   if (e.key === 'F5' || (e.ctrlKey && e.key.toLowerCase() === 'r') || e.key === 'F7' || e.key === 'F11') e.preventDefault();  // never reload
-  if ($('#ask').open || $('#settings').open || $('#grid').open || $('#about').open || e.isComposing) return;
+  if ($('#ask').open || $('#settings').open || $('#grid').open || $('#about').open || $('#models').open || e.isComposing) return;
   const combo = comboOf(e); if (!combo) return;
   if (combo === 'Escape'){
     if (!$('#savemenu').hidden){e.preventDefault(); return closeSaveMenu()}

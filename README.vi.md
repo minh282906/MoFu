@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
-> **Trạng thái:** bản thử nghiệm `0.2.5`. Sửa lỗi `HTTP 500` trên ảnh 4K/độ phân giải cao, cải thiện thứ tự khung tranh (`99,29%` theo cặp trên 26 trang / 11 bộ), mở rộng furigana (trên katakana, từ ghép jukujikun, vá `っ` cuối sai, bộ đo `227` trang đạt `96,33%`), thêm `Shift+F5` (đọc lại toàn bộ trang), bấm tên ảnh mở File Explorer, nút chip `SFX` + phím `S` cho mọi người dùng (tắt sẽ trả về đúng vị trí cũ trong phiên), và hiệu ứng nhấp nháy nhẹ khi tắt hiệu ứng động Windows. Xem [Hạn chế](#hạn-chế-đã-biết) và [Đo đạc](docs/MEASUREMENTS.vi.md) để xem ví dụ minh hoạ.
+> **Trạng thái:** bản thử nghiệm `0.2.6`. Chuyển sang **bộ cài/file nén nhẹ (khoảng 110–120 MB)**, lần đầu mở sẽ tải gói **Cơ bản** (547 MB) và tuỳ chọn gói **Furigana** (804 MB) một lần duy nhất (hỗ trợ tải tiếp và kiểm tra SHA-256). Giữ nguyên toàn bộ cải tiến của `0.2.5` (sửa `HTTP 500` ảnh 4K, thứ tự khung `99,29%`, furigana `96,33%` trên `227` trang, `Shift+F5`, bấm tên ảnh mở Explorer, chip `SFX` + phím `S`, nhấp nháy `reduced-motion`). Xem [Hạn chế](#hạn-chế-đã-biết) và [Đo đạc](docs/MEASUREMENTS.vi.md) để xem ví dụ minh hoạ.
 >
 > **Cần góp sức:** một model local nhỏ đọc chữ Nhật kèm luôn furigana. [Xem lý do và cách tham gia](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -21,17 +21,19 @@ https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
 Không có card đồ hoạ thì app vẫn chạy, nhưng đọc kèm furigana sẽ chậm (khoảng 20 giây mỗi trang, so với 3 giây khi có card).
 
-**Cách 1 - file nén (không cần cài):** giải nén [`MoFu-0.2.5-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.5/MoFu-0.2.5-win64.zip) vào một thư mục (đừng tách riêng thư mục `models`), chạy `MoFu.exe`.
+**Cách 1 - file nén (không cần cài):** giải nén [`MoFu-0.2.6-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.6/MoFu-0.2.6-win64.zip) (khoảng 120 MB) vào một thư mục rồi chạy `MoFu.exe`.
 
-**Cách 2 - trình cài đặt:** chạy [`MoFu-Setup-0.2.5.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.5/MoFu-Setup-0.2.5.exe). Không cần quyền quản trị.
+**Cách 2 - trình cài đặt:** chạy [`MoFu-Setup-0.2.6.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.6/MoFu-Setup-0.2.6.exe) (khoảng 110 MB). Không cần quyền quản trị.
 
-Cả hai file cũng nằm ở trang [**Releases**](https://github.com/minh282906/MoFu/releases/latest) (quá nặng để để trong git: khoảng 1,6 GB mỗi file, vì kèm model).
+Lần đầu mở, MoFu sẽ hỏi tải model một lần vào `%LOCALAPPDATA%\MoFu\models` (hỗ trợ tải tiếp nếu huỷ giữa chừng và kiểm tra SHA-256): gói **Cơ bản** (547 MB, bắt buộc) và gói **Furigana** (804 MB, tuỳ chọn). Nếu muốn cài offline hoàn toàn, tải 2 gói zip từ release [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1) rồi giải nén vào thư mục `models\` cạnh `MoFu.exe` (hoặc `%LOCALAPPDATA%\MoFu\models`). Các bản `0.1.x`/`0.2.x` cũ đã có `models\` cạnh `MoFu.exe` vẫn chạy bình thường, không cần tải lại.
+
+Mọi file tải đều nằm ở trang [**Releases**](https://github.com/minh282906/MoFu/releases/latest).
 
 Lần đầu mở, Windows có thể báo *"Windows protected your PC"* vì chương trình chưa được ký số: bấm **More info** rồi **Run anyway**. Mở xong đợi vài giây để nạp model; lần đọc furigana đầu tiên mất thêm khoảng 4 giây để nạp model furigana, model tự tắt sau 3 phút không dùng để trả lại bộ nhớ.
 
 | Gặp | Cách xử lý |
 |---|---|
-| *Thiếu file model* | Thư mục `models` phải nằm **cạnh** `MoFu.exe`. Giải nén lại nguyên cả thư mục. |
+| *Thiếu file model* | Bấm dòng trạng thái model ở góc dưới phải (hoặc **Cài đặt → Chung → Model OCR → Quản lý…**) để tải gói còn thiếu, hoặc giải nén 2 file zip `models-v1` vào `%LOCALAPPDATA%\MoFu\models`. |
 | *Máy chỉ còn ... GB bộ nhớ ảo* | Đóng bớt chương trình (trình duyệt nhiều tab ngốn nhiều nhất), tăng bộ nhớ ảo của Windows, hoặc tắt đọc furigana trong Cài đặt. |
 | Hiện hộp thoại báo lỗi DLL | Dùng đúng bản tải về (không chép lẻ file) rồi thử lại; nếu vẫn lỗi, mở một issue kèm ảnh chụp. |
 | Cửa sổ trắng | Hiếm: máy thiếu WebView2. Cài "Evergreen Runtime" tại <https://developer.microsoft.com/microsoft-edge/webview2/>. |

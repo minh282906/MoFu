@@ -25,8 +25,8 @@ import cv2
 import numpy as np
 from PIL import Image, ImageOps
 
+from mofu.core import model_packs, ruby
 from mofu.core import panels as layout
-from mofu.core import ruby
 from mofu.core.boxes import (
     NESTED_SHARE,
     SAME_EFFECT,
@@ -60,6 +60,7 @@ from mofu.core.furi_model import COMMIT_NEEDED_GB as FURIGANA_NEEDS_GB
 from mofu.core.furi_model import FuriganaModel
 from mofu.core.hardware import ModelThread, free_commit_gb, main_graphics_card
 from mofu.core.images import load_rgb_image
+from mofu.core.library import data_dir
 from mofu.core.messages import Bilingual
 from mofu.core.reading_checks import (
     _MARKS,
@@ -127,13 +128,30 @@ def check_memory() -> None:
             f"Only {have:.1f} GB of memory is free, about {need:.1f} GB is needed. Close some programs.")
 
 
+def _can_write_dir(folder: Path) -> bool:
+    probe = folder / ".write_probe.tmp"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        probe.write_bytes(b"")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
 def models_dir() -> Path:
-    """Next to the .exe when packaged, the project's models folder otherwise (OBYG_MODELS overrides)."""
+    """OBYG_MODELS overrides; source checkout uses repo/models; packaged app uses models/ beside MoFu.exe when it
+    already holds the base pack (or has older models and is writable), otherwise %LOCALAPPDATA%/MoFu/models."""
     override = os.environ.get("OBYG_MODELS")
     if override:
         return Path(override)
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent / "models"
+        beside = Path(sys.executable).resolve().parent / "models"
+        if model_packs.pack_installed(beside, "base"):
+            return beside
+        if model_packs.has_any_model(beside) and _can_write_dir(beside):
+            return beside
+        return data_dir() / "models"
     return Path(__file__).resolve().parents[3] / "models"
 
 
@@ -172,11 +190,16 @@ class LocalOcr:
     def ready(self) -> bool:
         return self._reader is not None
 
-    def load(self) -> str:
+    def packs_status(self) -> dict:
+        return model_packs.status(self.folder)
+
+    def load(self, allow_missing_furi: bool = False) -> str:
         """Load the models if needed and return the name of the device they run on."""
         def everything() -> str:
             name = self._load_now()
             if self.furigana:
+                if allow_missing_furi and self._furi.missing():
+                    return name
                 self._start_furigana()
             return name
 

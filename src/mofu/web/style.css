@@ -376,3 +376,30 @@ body.reading:not(.reading-picks) #scan{display:block}
 .box.seen.sfx{border-color:#2f86d6}.box.seen.sfx b{background:#2f86d6}
 .box.seen.sfx.below{border-style:dashed}
 .box.seen.manual{border-color:#8b5cf6;border-style:dashed}.box.seen.manual b{background:#7c3aed}
+
+/* ---- on-demand model packs ---- */
+#model.missing{color:var(--accent);cursor:pointer}
+#model.missing:hover{text-decoration:underline;text-underline-offset:2px}
+#models{min-width:420px;max-width:520px}
+#models .lead{color:var(--dim);margin-bottom:12px;line-height:1.45}
+.mpacks{display:flex;flex-direction:column;gap:8px}
+.mpack{display:grid;grid-template-columns:18px 1fr auto;gap:4px 10px;align-items:start;padding:10px 12px;
+  border:1px solid var(--soft);border-radius:4px;background:var(--panel);cursor:pointer}
+.mpack.done{cursor:default;opacity:.85}
+.mpack input[type=checkbox]{width:15px;height:15px;margin-top:2px;accent-color:var(--accent);cursor:pointer}
+.mpack input[type=checkbox]:disabled{cursor:default}
+.mpack .mtitle{font-weight:600;color:var(--ink)}
+.mpack .mnote{grid-column:2/-1;color:var(--dim);line-height:1.35}
+.mpack .mbadge{font-size:11px;padding:1px 7px;border-radius:3px;background:var(--field);border:1px solid var(--soft);color:var(--dim);white-space:nowrap}
+.mpack .mbadge.ok{color:#3fb950;border-color:#3fb95055;background:#3fb95018}
+.mpack .mbadge.req{color:var(--accent);border-color:#ff7d9c55;background:#ff7d9c14}
+.mprog{margin-top:12px}
+.mprog-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:5px;font-variant-numeric:tabular-nums}
+.mprog-phase{color:var(--ink);font-weight:500}
+.mprog-meta{color:var(--dim);font-size:11px}
+.mbar{height:6px;border-radius:3px;background:var(--panel);border:1px solid var(--soft);overflow:hidden}
+.mbar i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s linear}
+.mfoot{display:flex;justify-content:space-between;gap:12px;margin-top:12px}
+#models .link{border:0;background:none;height:auto;padding:0;color:var(--accent);cursor:pointer;font-size:12px}
+#models .link:hover{background:none;text-decoration:underline;text-underline-offset:2px}
+#models .link:disabled{opacity:.4;cursor:default;text-decoration:none}

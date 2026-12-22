@@ -335,6 +335,7 @@ def main() -> None:
     try:
         window.mainloop()
     finally:
+        api.cancel_model_download()
         api.stop_batch()
         api._leave(why[0])
         time.sleep(0.4)                                  # let the goodbye reach the tab before the program ends

@@ -9,7 +9,7 @@ const stripRuby = s => s.replace(/[｜|]([^《｜|]+)《[^》]*》/g, '$1')
   .replace(/([一-鿿㐀-䶿々〆ヵヶ]+)《[^》]*》/g, '$1');
 
 let api, lang = 'vi', recent = [], chapter = null, index = 0, size = [1, 1], pageIds = [], nextPageId = 0;
-let zoom = 0, seen = null, keymap = {}, prefs = {}, model = {state:'idle', detail:''}, batch = null, singleRun = null, furiExport = true;
+let zoom = 0, seen = null, keymap = {}, prefs = {}, model = {state:'idle', detail:''}, modelPacks = {base:true, furi:true, missing:[]}, batch = null, singleRun = null, furiExport = true;
 const editor = EDITOR.create();
 const t = () => TEXT[lang];
 // one cross-fade for the whole window; a hidden window cannot animate, it just changes
@@ -74,9 +74,10 @@ function paintStatus(){
   paintFuri();
   const w = t(), m = $('#model');
   const used = model.state === 'ready' ? model.devices : null;
-  m.textContent = model.state === 'loading' ? w.loading : model.state === 'error' ? w.failed : used ? deviceLine(used) : '';
+  m.textContent = model.state === 'loading' ? w.loading : model.state === 'missing' ? w.modelsMissing : model.state === 'error' ? w.failed : used ? deviceLine(used) : '';
   if (used) m.dataset.tipText = deviceDetail(used); else delete m.dataset.tipText;
   m.classList.toggle('error', model.state === 'error');
+  m.classList.toggle('missing', model.state === 'missing');
   const effects = editor.lines.filter(l => l.sfx).length;
   $('#count').textContent = chapter ? w.count(editor.lines.length - effects) + (effects ? ` · ${effects} SFX` : '') : '';
   $('#dims').textContent = chapter ? `${size[0]} × ${size[1]}` : '';

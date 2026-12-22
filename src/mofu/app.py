@@ -16,12 +16,14 @@ import webview
 from webview.dom import DOMEventHandler
 
 from mofu import __version__, single, update
+from mofu.core import model_packs
 from mofu.core.detectors import DetectSettings
 from mofu.core.hardware import disable_power_throttling
 from mofu.core.images import EXTENSIONS, MAX_PAGES, data_url, find_pages, load_rgb_image
 from mofu.core.library import PROJECT_SUFFIX, Chapter, Library, carry_notes, page_hash, project_pages, write_atomic
 from mofu.core.local_ocr import LocalOcr
-from mofu.core.messages import in_language
+from mofu.core.messages import Bilingual, in_language
+from mofu.core.model_packs import DownloadCancelled
 
 WEB = Path(__file__).resolve().parent / "web"
 ICON = WEB / "mofu.ico"
@@ -76,6 +78,8 @@ class Api:
         self._covers: dict[str, str] = {}
         self._release: dict | None = None                # the newer version found by the last check
         self._updating = threading.Lock()
+        self._downloading_models = threading.Lock()
+        self._model_cancel = threading.Event()
         self._written: set[Path] = set()                 # export files this run may overwrite without asking
         self._lock = threading.Lock()
         self._model = {"state": "idle", "detail": ""}
@@ -91,8 +95,9 @@ class Api:
 
     def _apply(self, settings: dict) -> None:
         """Hand the reading choices to the models."""
-        self._engine.furigana = settings["furigana_read"]
-        if not settings["furigana_read"] and hasattr(self._engine, "release_furigana"):
+        want_furi = bool(settings["furigana_read"]) and self._packs_status().get("furi", True)
+        self._engine.furigana = want_furi
+        if not want_furi and hasattr(self._engine, "release_furigana"):
             self._engine.release_furigana()
         self._engine.sfx = settings["sfx_read"]
         self._engine.settings = DetectSettings.from_dict(settings["detect"])
@@ -101,13 +106,19 @@ class Api:
         if self._window is not None:
             self._window.evaluate_js(f"app.on({json.dumps(event)}, {json.dumps(payload)})")
 
+    def _packs_status(self) -> dict:
+        ask = getattr(self._engine, "packs_status", None)
+        if ask is None:
+            return {"folder": "", "base": True, "furi": True, "missing": []}
+        return ask()
+
     # ---------------------------------------------------------------- start, settings, models
     def boot(self) -> dict:
         # detection tuning is for whoever works on the app, not for its users
         settings = self._library.settings()
         dev_env = bool(os.environ.get("MOFU_DEV"))
         return {"settings": settings, "recent": self.recent(), "model": self._model,
-                "dev": bool(dev_env or settings.get("dev_mode")), "dev_env": dev_env}
+                "packs": self._packs_status(), "dev": bool(dev_env or settings.get("dev_mode")), "dev_env": dev_env}
 
     def set_setting(self, name: str, value) -> None:
         self._library.set(name, value)
@@ -181,17 +192,73 @@ class Api:
 
     def load_models(self) -> dict:
         """Load the models, telling the page how it goes."""
-        self._model = {"state": "loading", "detail": ""}
+        packs = self._packs_status()
+        if not packs.get("base", True):
+            self._model = {"state": "missing", "detail": "", "packs": packs}
+            self._model_error = None
+            self._send("model", self._model)
+            return self._model
+        self._apply(self._library.settings())
+        self._model = {"state": "loading", "detail": "", "packs": packs}
         self._model_error = None
         self._send("model", self._model)
         try:
-            detail = self._engine.load()
-            self._model = {"state": "ready", "detail": detail, "devices": self._devices()}
+            if not packs.get("furi", True) and hasattr(self._engine, "packs_status"):
+                detail = self._engine.load(allow_missing_furi=True)
+            else:
+                detail = self._engine.load()
+            self._model = {"state": "ready", "detail": detail, "devices": self._devices(), "packs": packs}
         except Exception as exc:
             self._model_error = exc
-            self._model = {"state": "error", "detail": self._say(exc)}
+            self._model = {"state": "error", "detail": self._say(exc), "packs": packs}
         self._send("model", self._model)
         return self._model
+
+    def model_packs(self) -> dict:
+        return {**self._packs_status(), "downloading": self._downloading_models.locked()}
+
+    def download_models(self, pack_ids: list[str]) -> dict:
+        """Download selected missing model packs with resume + SHA-256 verification."""
+        wanted = [p for p in pack_ids if p in model_packs.PACKS]
+        if not wanted:
+            return {"ok": True, "packs": self._packs_status()}
+        if not self._downloading_models.acquire(blocking=False):
+            return {"error": self._say(Bilingual("Đang tải model rồi.", "Already downloading models.")),
+                    "packs": self._packs_status()}
+        folder = Path(self._engine.folder)
+        self._model_cancel.clear()
+        try:
+            to_fetch = [p for p in wanted if not model_packs.pack_installed(folder, p)]
+            if not to_fetch:
+                return {"ok": True, "packs": self._packs_status()}
+            sums = model_packs.fetch_sums(model_packs.source_url())
+            for idx, pid in enumerate(to_fetch):
+                def on_progress(info: dict, _idx: int = idx, _count: int = len(to_fetch)) -> None:
+                    self._send("model-download", {**info, "index": _idx, "count": _count})
+
+                model_packs.download_pack(pid, folder, progress=on_progress, cancel=self._model_cancel, sums=sums)
+        except DownloadCancelled:
+            return {"cancelled": True, "packs": self._packs_status()}
+        except Exception as exc:
+            return {"error": self._say(exc), "packs": self._packs_status()}
+        finally:
+            self._downloading_models.release()
+        return {"ok": True, "packs": self._packs_status()}
+
+    def cancel_model_download(self) -> None:
+        self._model_cancel.set()
+
+    def open_models_folder(self) -> dict:
+        folder = Path(self._engine.folder)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            if sys.platform == "win32":
+                os.startfile(str(folder))
+            else:
+                webbrowser.open(folder.as_uri())
+        except OSError as exc:
+            return {"error": self._say(exc)}
+        return {"ok": True, "folder": str(folder)}
 
     # ---------------------------------------------------------------- opening
     def recent(self) -> list[dict]:
@@ -625,7 +692,7 @@ def create(api: Api, **options):
                                    min_size=(900, 560), maximized=True, background_color="#1e1c22", **options)
     api._window = window
     window.events.loaded += lambda: _accept_drops(window, api)
-    window.events.closing += api.stop_batch
+    window.events.closing += lambda: (api.cancel_model_download(), api.stop_batch())
     window.events.before_show += lambda: _set_icon(window)
     return window
 

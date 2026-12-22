@@ -60,7 +60,7 @@ Mục tiêu theo thứ tự ưu tiên:
 | Bảng cách đọc chữ Hán | KANJIDIC2 (đã rút gọn thành `readings.js`, 126 KB) |
 | Đóng gói | PyInstaller (thư mục), Inno Setup (trình cài đặt) |
 
-Tổng model cần cho app khoảng **1,63 GB**: `hayai-yolo26l-seg` 113 MB, `PP-OCRv5` 88 MB, `ogkalu` 168 MB, `hayai` int8 267 MB, model furigana 286 MB + projector 570 MB, llama.cpp khoảng 100 MB.
+Tổng model cần cho app khoảng **1,63 GB** trên ổ đĩa (`hayai-yolo26l-seg` 113 MB, `PP-OCRv5` 88 MB, `ogkalu` 168 MB, `hayai` int8 267 MB, model furigana 286 MB + projector 570 MB, llama.cpp khoảng 100 MB). Từ bản `0.2.6`, trình cài đặt và file zip không đóng gói sẵn model; lần đầu mở app sẽ tải gói **Cơ bản** bắt buộc (547 MB) và gói **Furigana** tuỳ chọn (804 MB) một lần vào `%LOCALAPPDATA%\MoFu\models` (hỗ trợ tải tiếp và kiểm tra SHA-256). Các thư mục đã có sẵn `models\` cạnh `MoFu.exe` vẫn dùng trực tiếp như cũ.
 
 ### Vì sao chọn Python + WebView2 (không chuyển sang Rust / GUI thuần)
 

@@ -50,13 +50,15 @@ Building:
 
 ```powershell
 uv run --with pyinstaller python -m PyInstaller MoFu.spec --noconfirm
-uv run python installer/bundle_models.py
-uv run python installer/make_zip.py 0.2.5
-# update package without base models: ISCC /DUpdateOnly /DMyAppVersion=0.2.5 installer\MoFu.iss
-# (upload MoFu-Update-<version>.exe and its line in SHA256SUMS.txt to the Release too)
+uv run python installer/bundle_models.py          # local test copy in dist/MoFu/models
+uv run python installer/pack_models.py            # dist/model_packs/ (base + furi zips + SHA256SUMS.txt)
+uv run python installer/make_zip.py 0.2.6         # lightweight zip without models/
+# installer & update package without models:
+# ISCC /DMyAppVersion=0.2.6 installer\MoFu.iss
+# ISCC /DUpdateOnly /DMyAppVersion=0.2.6 installer\MoFu.iss
 ```
 
-`bundle_models.py` copies exactly the models needed and replaces the old C++ libraries shipped with Python 3.11 with Windows' newer ones (the old ones crash `onnxruntime`). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php): `ISCC /DMyAppVersion=0.2.5 installer\MoFu.iss`.
+Packaged builds look for models beside `MoFu.exe` first (for existing `0.1.x`/`0.2.x` installs and manual offline folders), and otherwise store downloaded packs in `%LOCALAPPDATA%\MoFu\models`. Override the download base URL with `MOFU_MODELS_URL` (for testing against a local server). `bundle_models.py` copies exactly the models needed and replaces the old C++ libraries shipped with Python 3.11 with Windows' newer ones (the old ones crash `onnxruntime`). The installer uses [Inno Setup](https://jrsoftware.org/isinfo.php).
 
 Tests: `uv run python -m unittest discover -s tests`.
 
