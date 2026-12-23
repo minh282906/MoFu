@@ -1,6 +1,7 @@
 """Pure geometry of the on-device pipeline (no models needed)."""
 
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
@@ -46,12 +47,80 @@ class TestNestedBoxes(unittest.TestCase):
 
         self.assertEqual(laid("たんいん", "｜全員《ぜんいん》を"), "｜全員《ぜんいん》を")
         self.assertEqual(laid("たんいん", "｜全員《せんい》を"), "｜全員《たんいん》を")     # the strip is no better
+        self.assertEqual(laid("かなえ", "｜叶《かな》の", "叶の"), "｜叶《かなえ》の")          # the strip lost a kana
         self.assertEqual(laid("チーム", "｜全員《ぜんいん》を"), "｜全員《チーム》を")        # the author's own
         self.assertEqual(laid("きょう", "｜今日《きよう》を", "今日を"), "｜今日《きょう》を")
 
     def test_an_own_reading_covers_the_one_kanji_left_bare_beside_it(self) -> None:
         self.assertEqual(ruby._whole_name("真姫亜は", [((1, 3), 0, "マキア")]), [((0, 3), 0, "マキア")])
         self.assertEqual(ruby._whole_name("大学生は", [((1, 3), 0, "がくせい")]), [((1, 3), 0, "がくせい")])
+
+    def test_two_readers_settle_the_voicing_marks_of_a_third(self) -> None:
+        def same(reading: str) -> Callable[[str], str]:
+            return lambda text: f"｜{text[:-1]}《{reading}》{text[-1]}"
+
+        settle = ruby.settle_voicing
+        self.assertEqual(settle("｜引退《いんだい》だ", same("いんたい"), same("いんたい")), "｜引退《いんたい》だ")
+        self.assertEqual(settle("｜引退《いんだい》だ", same("いんたい"), same("いんだい")), "｜引退《いんだい》だ")
+        self.assertEqual(settle("｜引退《いんだい》だ", same("えんたい"), same("えんたい")), "｜引退《いんだい》だ")
+        self.assertEqual(settle("｜今度《こんど》は", same("こんと"), same("こんと")), "｜今度《こんど》は")
+
+    def test_the_word_list_settles_marks_only_and_not_what_another_reader_sees_too(self) -> None:
+        def sees(marked: str) -> Callable[[str], str]:
+            return lambda text: marked or text
+
+        def settled(marked: str, second: str = "", third: str = "") -> str:
+            return ruby.settle(marked, sees(second), sees(third))
+
+        self.assertEqual(settled("｜完璧《かんべき》じゃない"), "｜完璧《かんぺき》じゃない")
+        self.assertEqual(settled("｜役作《やくつく》り"), "｜役作《やくづく》り")
+        for kept in ("｜神道無念流《しんどうむねんりゅう》か", "メンバー｜不足《ぶそく》で", "｜水田《ミズダ》は", "｜全員《チーム》を",
+                     "｜一匹狼《いっぴきおおかみ》"):
+            self.assertEqual(settled(kept, kept), kept)
+        self.assertEqual(settled("｜水田《ミズダ》は"), "｜水田《ミズダ》は")
+        self.assertEqual(settled("甘い｜物好《ものす》き?", "甘い｜物《もの》｜好《す》き?"), "甘い｜物好《ものす》き?")
+        self.assertEqual(settled("魔族を｜一掃《いつぞう》する", "魔族を｜一掃《っそう》する"), "魔族を｜一掃《いっそう》する")
+        self.assertEqual(settled("｜叶《かなえ》の", "｜叶《かな》の", "｜叶《かな》の"), "｜叶《かなえ》の")
+        self.assertEqual(settled("メンバー｜不足《ぶそく》で"), "メンバー｜不足《ぶそく》で")
+
+    def test_a_small_tsu_is_taken_only_when_a_larger_look_sees_it(self) -> None:
+        self.assertEqual(ruby.small_tsu("100｜回達成《かいたつせい》!!", lambda: ["かい たっ せい"]), "100｜回達成《かいたっせい》!!")
+        self.assertEqual(ruby.small_tsu("最前｜列席《れつせき》に", lambda: ["れつ せき"]), "最前｜列席《れつせき》に")
+        self.assertEqual(ruby.small_tsu("｜達成《たつせい》", lambda: ["っ", "はっぱい"]), "｜達成《たつせい》")
+        never = mock.Mock(side_effect=AssertionError)
+        self.assertEqual(ruby.small_tsu("｜毎月《まいつき》｜使《つか》う", never), "｜毎月《まいつき》｜使《つか》う")
+
+    def test_kana_set_far_apart_beside_a_kanji_are_drawn_together(self) -> None:
+        """つ   う over 痛 was read っちう: with the two close together it is read right."""
+        def page(second: int) -> tuple:
+            gray = np.full((300, 260), 255, np.uint8)
+            for top in (22, 142):
+                gray[top:top + 96, 22:112] = 0                       # two kanji
+            for top in (40, 60, 150, second):
+                gray[top:top + 14, 124:138] = 0                      # and two kana beside each
+            image = Image.fromarray(gray).convert("RGB")
+            return ruby.closed_up(image, gray, (20, 20, 142, 260), "肉痛"), gray
+
+        closed, before = page(210)
+        after = np.asarray(closed.convert("L"))
+        rows = np.flatnonzero((after[140:260, 124:138] < 140).any(axis=1))
+        self.assertEqual(len(rows), 28)                              # both kana are whole
+        self.assertLess(int(np.diff(rows).max()), 8)
+        np.testing.assert_array_equal(after[:140], before[:140])     # the word above and the kanji are untouched
+        np.testing.assert_array_equal(after[:, :115], before[:, :115])
+        self.assertIsNone(page(170)[0])                              # already close: nothing to look at again
+
+    def test_two_readers_put_a_stray_reading_right(self) -> None:
+        def settled(marked: str, second: str, third: str) -> str:
+            return ruby.settle(marked, lambda _: second, lambda _: third)
+
+        right = "彼の｜精神面《メンタル》は意味をなさない"
+        self.assertEqual(settled("彼の精神面は｜意味《メンタル》をなさない", right, right), right)
+        self.assertEqual(settled("彼の精神面は｜意味《メンタル》をなさない", right, "彼の精神面は意味をなさない"),
+                         "彼の精神面は｜意味《メンタル》をなさない")
+        self.assertEqual(settled("｜一杯《ばい》まで", "｜一杯《ばい》まで", "｜一杯《ばい》まで"), "一｜杯《ばい》まで")
+        self.assertEqual(settled("｜GET《ゲット》する", "GETする", "GETする"), "｜GET《ゲット》する")   # too small for the others
+        self.assertEqual(settled("｜千恵達《えたす》。", "｜千恵達《ちえたち》。", "｜千恵達《あえたち》。"), "｜千恵達《ちえたち》。")
 
     def test_line_reader_helps_with_furigana_only_when_the_dictionary_agrees(self) -> None:
         ocr = LocalOcr(Path("nowhere"))

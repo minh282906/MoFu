@@ -324,6 +324,11 @@ class LocalOcr:
                     found = self._furi.readings(shown(wide_above, invert))
             return found
 
+        @lru_cache(maxsize=None)
+        def by_strips(plain: str, helped: bool) -> str:
+            """plain with what a reader sees in each strip; one look per reader serves every question below."""
+            return ruby.annotate(image, gray, eff_box, plain, self._line_helper().read if helped else self._strip_reader())
+
         def attach_for(listed: list[str], invert: bool) -> str:
             @lru_cache(maxsize=1)
             def closer() -> list[str]:
@@ -340,19 +345,19 @@ class LocalOcr:
 
             looked = []
 
-            def laid(reader: Callable[[Image.Image], str]) -> str:
+            def laid(reader: Callable[[Image.Image], str], helped: bool) -> str:
                 def located() -> str:
                     looked.append(True)
-                    return ruby.annotate(image, gray, eff_box, text, reader)
+                    return by_strips(text, helped)
                 return ruby.attach(text, listed, located, closer, lambda: ruby.spots(image, gray, eff_box, text, reader))
 
-            first = laid(self._strip_reader())
+            first = laid(self._strip_reader(), False)
             helper = self._line_helper() if looked else None
             if helper is None:
                 return first
             # The strips had to be looked at: the line reader looks too, and is believed only when the dictionary
             # accounts for more of the text its way (夢村《ゆめむら》叶《かなえ》, not 夢 bare and 村叶《ゆめむらかなえ》).
-            second = laid(helper.read)
+            second = laid(helper.read, True)
             return second if ruby.accounted(second) > ruby.accounted(first) else first
 
         listed = list_readings(invert=False)
@@ -365,7 +370,24 @@ class LocalOcr:
             self._furigana_used()
             if inv_listed:
                 attached = attach_for(inv_listed, invert=True)
-        return attached
+        if listed and ruby.accounted(attached) < len(text):
+            closed = ruby.closed_up(image, gray, box, text)
+            for edge in (crop_x2, x2 + pad, x2 + 4 * pad) if closed is not None else ():
+                look = closed.crop((crop_x1, max(0, y1 - top_pad), min(image.width, edge), min(image.height, y2 + pad)))
+                nearer = ruby.attach(text, self._furi.readings(look), lambda: text)
+                if ruby.accounted(nearer) == len(text):
+                    attached = nearer
+                    break
+        if self._line_helper() is not None:
+            attached = ruby.settle(attached, lambda t: by_strips(t, True), lambda t: by_strips(t, False))
+
+        @lru_cache(maxsize=1)
+        def larger() -> list[str]:
+            crop = shown(top_pad)
+            return [line for size in (2, 3) for line in self._furi.readings(
+                crop.resize((size * crop.width, size * crop.height), Image.Resampling.LANCZOS))]
+
+        return ruby.small_tsu(attached, larger)
 
     def _load_now(self) -> str:
         if self.ready:
