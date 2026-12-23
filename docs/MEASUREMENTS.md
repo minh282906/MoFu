@@ -53,6 +53,10 @@ Most of the time goes into **reading furigana**: that model is fairly heavy and 
   | **New series (`new_series`)** | 29 | `195/198` (`98.48%`) · `731/757` (**`96.57%`**) · `19/26` | `21/23` (**`91.30%`**) · `16/18` (`88.89%`) | `30/36` (**`83.33%`**) `(+5)` | `20/24` (`83.33%`) |
   | **Same series, unseen pages** | 49 | `330/337` (`97.92%`) · `1316/1333` (**`98.72%`**) · `38/44` | `36/38` (**`94.74%`**) · `29/34` (`85.29%`) | `44/51` (**`86.27%`**) `(+4)` | `23/32` (`71.88%`) |
 
+- **Version `0.2.8` regression (`253 + 86` pages, `0` errors):**
+  - Extended `253` pages unchanged: **`2136/2208` (`96.74%`)** furigana and **`704/709` (`99.29%`, `17/21`)** panel order.
+  - Held-out `gold_v2` (`78` comic pages): unchanged **`2047/2090` (`97.94%`, `57/70`)** reading order, **`57/61` (`93.44%`)** free-text, **`74/87` (`85.06%`)** SFX location; SFX text (`text_agreed`) improved from `43/56` to **`44/56` (`78.57%`, `+1`)**.
+
 ### Examples
 
 From an earlier round (12 other series), cut exactly to the box the app drew, at original size (pages 726–1125 px wide).

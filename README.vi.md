@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
-> **Trạng thái:** bản thử nghiệm `0.2.7`. Sửa lỗi kéo khung xoay bị kẹt mép, sửa lỗi `HTTP 500` kèm tự khởi động lại model furigana, vá hồi quy furigana (`33.png`) và cứu thêm `着せ替え翔ちゃん…?`, `コミックス`, `す` ngay trên quét full (**furigana `96,74%` trên `227` trang**; bộ nghiệm thu kín mới `gold_v2` `78` trang truyện đạt **`97,94%` thứ tự đọc, `93,44%` free-text, `85,06%` vị trí SFX**, `0` lỗi), ưu tiên gói đầy đủ (Cơ bản + Furigana) ở hộp tải model lần đầu, và cập nhật ảnh minh hoạ chụp thật từ app. Dùng chung bộ model [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1). Xem [Hạn chế](#hạn-chế-đã-biết) và [Đo đạc](docs/MEASUREMENTS.vi.md).
+> **Trạng thái:** bản thử nghiệm `0.2.8`. Cải thiện đọc đoạn văn ngang nhiều dòng và mục lục (không còn cụt chữ hay đọc lặp, tự xuống dòng sau tiêu đề và trước các dòng đầu mục), gom đủ tên/tiêu đề in đậm phía trên phần mô tả, tách riêng 2 cột chữ dọc đứng tách rời, và đổi `Shift+Enter` trong ô thoại thành xuống dòng mềm (`96,74%` furigana trên `227` trang; bộ nghiệm thu kín `gold_v2` `78` trang truyện đạt **`97,94%` thứ tự đọc, `93,44%` free-text, `85,06%` vị trí SFX, `78,57%` chữ SFX**, `0` lỗi). Dùng chung bộ model [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1). Xem [Hạn chế](#hạn-chế-đã-biết) và [Đo đạc](docs/MEASUREMENTS.vi.md).
 >
 > **Cần góp sức:** một model local nhỏ đọc chữ Nhật kèm luôn furigana. [Xem lý do và cách tham gia](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -21,9 +21,9 @@ https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
 Không có card đồ hoạ thì app vẫn chạy, nhưng đọc kèm furigana sẽ chậm (khoảng 20 giây mỗi trang, so với 3 giây khi có card).
 
-**Cách 1 - file nén (không cần cài):** giải nén [`MoFu-0.2.7-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.7/MoFu-0.2.7-win64.zip) (khoảng 120 MB) vào một thư mục rồi chạy `MoFu.exe`.
+**Cách 1 - file nén (không cần cài):** giải nén [`MoFu-0.2.8-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.8/MoFu-0.2.8-win64.zip) (khoảng 120 MB) vào một thư mục rồi chạy `MoFu.exe`.
 
-**Cách 2 - trình cài đặt:** chạy [`MoFu-Setup-0.2.7.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.7/MoFu-Setup-0.2.7.exe) (khoảng 110 MB). Không cần quyền quản trị.
+**Cách 2 - trình cài đặt:** chạy [`MoFu-Setup-0.2.8.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.8/MoFu-Setup-0.2.8.exe) (khoảng 110 MB). Không cần quyền quản trị.
 
 Lần đầu mở, MoFu sẽ tải bộ model đầy đủ một lần vào `%LOCALAPPDATA%\MoFu\models` (**Cơ bản** 547 MB + **Furigana** 804 MB, hỗ trợ tải tiếp nếu huỷ giữa chừng và kiểm tra SHA-256). Đọc đúng furigana bản in là điểm độc bản của MoFu; chỉ nên bấm dòng link nhỏ *"Chỉ tải gói cơ bản"* khi máy ít RAM hoặc ổ đĩa. Nếu muốn cài offline hoàn toàn, tải 2 gói zip từ release [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1) rồi giải nén vào thư mục `models\` cạnh `MoFu.exe` (hoặc `%LOCALAPPDATA%\MoFu\models`). Các bản `0.1.x`/`0.2.x` cũ đã có `models\` cạnh `MoFu.exe` vẫn chạy bình thường, không cần tải lại.
 
