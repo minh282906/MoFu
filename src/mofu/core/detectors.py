@@ -6,6 +6,7 @@ The YOLO manga detector lives in local_ocr; the other ones are here.
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -221,6 +222,27 @@ class MojiDetector:
         keep = np.array(cv2.dnn.NMSBoxes(boxes.tolist(), conf.tolist(), floor, 0.7)).flatten()
         return [(float(boxes[i][0]), float(boxes[i][1]), float(boxes[i][0] + boxes[i][2]), float(boxes[i][1] + boxes[i][3]),
                  float(conf[i]), self.NAMES[int(rows[i, 4:8].argmax())]) for i in keep]
+
+
+class LineReader:
+    """Kellenok/PP-OCRv6_manga: reads one line of lettering, upright or level. Small and quick, a referee only."""
+
+    HEIGHT = 48
+
+    def __init__(self, session: Any, letters: Path) -> None:
+        self.session = session
+        self._input = session.get_inputs()[0].name
+        self._letters = ["", *letters.read_text(encoding="utf-8").removesuffix("\n").split("\n"), " "]
+
+    def read(self, image: Image.Image) -> str:
+        image = image.convert("RGB")
+        if image.height >= 1.5 * image.width:
+            image = image.rotate(90, expand=True)
+        width = max(self.HEIGHT, math.ceil(image.width * self.HEIGHT / image.height / STRIDE) * STRIDE)
+        pixels = cv2.resize(np.asarray(image)[:, :, ::-1], (width, self.HEIGHT), interpolation=cv2.INTER_CUBIC)
+        tensor = (pixels.astype(np.float32) / 127.5 - 1).transpose(2, 0, 1)[None]
+        ids = self.session.run(None, {self._input: tensor})[0][0].argmax(axis=-1)
+        return "".join(self._letters[i] for k, i in enumerate(ids) if i and (k == 0 or i != ids[k - 1])).strip()
 
 
 def upright_quad(pts: list[list[float]]) -> list[tuple[float, float]] | None:

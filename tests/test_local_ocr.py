@@ -1,11 +1,14 @@
 """Pure geometry of the on-device pipeline (no models needed)."""
 
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import numpy as np
 from PIL import Image
 
 from mofu.core import panels as layout
+from mofu.core import ruby
 from mofu.core.boxes import contact_padded, drop_nested, label_candidates, reading_order
 from mofu.core.detectors import (
     DETECTOR_LABELS,
@@ -23,6 +26,51 @@ TIGHT = (1106, 657, 1196, 837)
 
 
 class TestNestedBoxes(unittest.TestCase):
+    def test_a_reading_is_held_against_its_own_end_of_the_strip(self) -> None:
+        """The strip over 村叶 was read ゆめむらかなん, one kana off: かなえ is still what its end says."""
+        self.assertEqual(ruby.attach("夢村叶", ["ゆめむら かなえ"], lambda: "夢｜村叶《ゆめむらかなん》", None, lambda: []),
+                         "｜夢村《ゆめむら》｜叶《かなえ》")
+
+    def test_everyday_words_with_their_own_reading_are_known_inside_longer_ones(self) -> None:
+        for word, reading in (("今日", "きょう"), ("今日一日", "きょういちにち"), ("兄様", "にいさま"), ("冗談", "じょうだん")):
+            self.assertTrue(ruby._can_read(word, ruby._loose(reading)), word)
+        self.assertFalse(ruby._can_read("今日", "にいさま"))
+        listed = ["にいさま きょういちにち", "わたし にいさま"]
+        self.assertEqual(
+            ruby.attach("お兄様には今日一日私のお兄様で", listed, lambda: "", lambda: listed, lambda: [(1, 3), (5, 10), (12, 14)]),
+            "お｜兄様《にいさま》には｜今日一日《きょういちにち》｜私《わたし》のお｜兄様《にいさま》で")
+
+    def test_a_strip_the_dictionary_knows_beats_a_listed_reading_it_does_not(self) -> None:
+        def laid(listed: str, strip: str, text: str = "全員を", closer: str = "") -> str:
+            return ruby.attach(text, [listed], lambda: strip, lambda: [closer or listed], lambda: [(0, 2)])
+
+        self.assertEqual(laid("たんいん", "｜全員《ぜんいん》を"), "｜全員《ぜんいん》を")
+        self.assertEqual(laid("たんいん", "｜全員《せんい》を"), "｜全員《たんいん》を")     # the strip is no better
+        self.assertEqual(laid("チーム", "｜全員《ぜんいん》を"), "｜全員《チーム》を")        # the author's own
+        self.assertEqual(laid("きょう", "｜今日《きよう》を", "今日を"), "｜今日《きょう》を")
+
+    def test_an_own_reading_covers_the_one_kanji_left_bare_beside_it(self) -> None:
+        self.assertEqual(ruby._whole_name("真姫亜は", [((1, 3), 0, "マキア")]), [((0, 3), 0, "マキア")])
+        self.assertEqual(ruby._whole_name("大学生は", [((1, 3), 0, "がくせい")]), [((1, 3), 0, "がくせい")])
+
+    def test_line_reader_helps_with_furigana_only_when_the_dictionary_agrees(self) -> None:
+        ocr = LocalOcr(Path("nowhere"))
+        ocr._furi = mock.Mock()
+        ocr._furi.readings.return_value = ["ゆめむらかなえ"]
+        ocr._strip_reader = lambda: "hayai"
+        ocr._line_helper = lambda: mock.Mock(read="helper")
+        bare, whole = "夢｜村叶《ゆめむらかなえ》", "｜夢村《ゆめむら》｜叶《かなえ》"
+        page = Image.new("RGB", (200, 400), "white")
+
+        def run(seen: dict) -> str:
+            with mock.patch.object(ruby, "attach", lambda text, listed, located, closer, places: located()), \
+                    mock.patch.object(ruby, "annotate", lambda image, gray, box, text, read: seen[read]):
+                return ocr._furigana(page, np.full((400, 200), 255, np.uint8), (80, 50, 110, 350), "夢村叶")
+
+        self.assertEqual(run({"hayai": bare, "helper": whole}), whole)
+        self.assertEqual(run({"hayai": whole, "helper": bare}), whole)
+        self.assertEqual(run({"hayai": bare, "helper": "｜夢村叶《ゆめ》"}), bare)
+
     def test_a_barely_believed_box_around_a_sure_one_is_dropped(self) -> None:
         self.assertEqual(drop_nested([(*HUGE, 0.05), (*TIGHT, 0.88)]), [TIGHT])
 

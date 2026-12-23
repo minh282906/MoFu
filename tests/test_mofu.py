@@ -156,6 +156,13 @@ class TestSecondOpinion(unittest.TestCase):
                              ("色のつけ方", "ヒのつけ方"), ("ごちゃ", "づちゃ"), ("ひ〜っ", "ひ˜っ")):
             self.assertEqual(effect_choice(mine, theirs), mine, (mine, theirs))
         self.assertEqual(effect_choice("ぼー...", "ぼー..."), "ぼー...")
+        from mofu.core.reading_checks import referee
+        self.assertEqual(referee("サワ・", "サワ・", "ザワ", "ザワ"), "ザワ")             # sides with the VLM
+        self.assertEqual(referee("ドドガガ", "ドドガ", "ドドガガ", "ドドガ"), "ドドガ")     # sides with the reader
+        for third in ("", "・", "バ"):                                                # nothing, or a third opinion
+            self.assertEqual(referee("パン", "ド", "パン", third), "パン")
+        self.assertEqual(referee("スウェットA", "スウェットA", "スウェット", "スウェット"), "スウェットA")
+        self.assertEqual(referee("ぎゅ", "ぎゅ…", "ぎゅ", "ぎゅ"), "ぎゅ")               # they differ in marks only
         self.assertEqual(effect_choice("ドドン", "ド" * 100), "ドドン")             # a looping VLM is ignored too
         self.assertEqual(effect_choice("BANG", "BANG"), "BANG")                   # real Latin effects stay
 

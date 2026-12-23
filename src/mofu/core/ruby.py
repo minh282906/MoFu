@@ -490,6 +490,11 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                     best = max(best or 0, alike * n + (1 if (x, y) == span else 0.001 * (b - a) if span[0] == x else 0))
                 elif (x, y) == span and len(words) >= len(marked):
                     best = max(best or 0, 0.3 * n + 0.4)          # the strip was misread
+                elif n > 1 and len(seen) > n and (span[1] == y or span[0] == x):
+                    # one of several readings in a strip: held against its own end of the strip, not all of it
+                    alike = like(sound, seen[-n:] if span[1] == y else seen[:n])
+                    if alike >= ALIKE:
+                        best = max(best or 0, alike * n)
         if span in spots:
             best = max(best or 0, (0.6 * n + 2 if gloss else 0.6 * n + 1) + (1 if known else 0))
         if not spots and j - i == 1 and len(words) == len(runs) and runs[i] == span and reading not in text and sound not in _loose(text):
@@ -635,6 +640,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                 found[n] = ((x - digits, y), k, r)
                 spread.add((x - digits, y))
         believed = _believable(text, found, evidence, again, spread, located)
+        believed = _whole_name(text, believed)
         believed = [(span, k, _fix_small_tsu(text[span[0]:span[1]], r)) for span, k, r in believed]
         return mark(text, believed)
 
@@ -851,6 +857,10 @@ KNOWN_COMPOUNDS = {
     "笑顔": frozenset({"えがお"}),
     "冗談": frozenset({"じょうだん"}),
     "素敵": frozenset({"すてき"}),
+    "兄": frozenset({"にい"}),          # お兄さん, 兄様
+    "姉": frozenset({"ねえ"}),
+    "父": frozenset({"とう"}),
+    "母": frozenset({"かあ"}),
 }
 
 
@@ -858,8 +868,6 @@ KNOWN_COMPOUNDS = {
 def _can_read(word: str, reading: str) -> bool:
     """Whether the kanji of word, one after another, can sound like reading: voiced inside the word (人々), the
     end clipped before the next (学校)."""
-    if reading in KNOWN_COMPOUNDS.get(word, ()):
-        return True
     seen: set[tuple[int, int]] = set()
 
     def fits(i: int, j: int) -> bool:
@@ -870,9 +878,16 @@ def _can_read(word: str, reading: str) -> bool:
         seen.add((i, j))
         kanji = word[i - 1] if word[i] == "々" and i else word[i]
         return any(reading.startswith(shape, j) and fits(i + 1, j + len(shape))
-                   for shape in _shapes(kanji, i > 0, i < len(word) - 1))
+                   for shape in _shapes(kanji, i > 0, i < len(word) - 1)) or any(
+            reading.startswith(_loose(said), j) and fits(i + len(known), j + len(said))
+            for known, ways in KNOWN_COMPOUNDS.items() if word.startswith(known, i) for said in ways)
 
     return fits(0, 0)
+
+
+def accounted(text: str) -> int:
+    """How many characters of marked text carry a reading the dictionary knows for them."""
+    return sum(len(m[1]) for m in MARKED.finditer(text) if _can_read(m[1], _loose(m[2])))
 
 
 @lru_cache(maxsize=65536)
@@ -946,6 +961,7 @@ def _believable(text: str, found: list, located: Callable[[], str],
         found = _settled(text, found, closer, partial(_unusual, text))
     if strips:
         found = _with_tsu(text, found, unknown, strips)
+        found = _outvoted(text, found, _loose("".join(closer)), strips)
     kept = []
     for span, k, reading in found:
         if (span, reading) not in doubted or _loose(reading) in repeated:
@@ -999,6 +1015,33 @@ def _with_tsu(text: str, found: list, unknown: Callable, strips: Callable[[], st
         seen = dict(_marks_in(strips())).get(span)
         if seen and (_adds_tsu(seen, reading) or _bare(seen) == _bare(reading)) and _can_read(base, _loose(seen)):
             out = [(s, j, seen if (s, j) == (span, k) else r) for s, j, r in out]
+    return out
+
+
+def _whole_name(text: str, found: list) -> list:
+    """An author's own reading (マキア over 真姫亜) laid over all but one kanji of a word: it is the whole word's."""
+    out = []
+    for span, k, reading in found:
+        a, b = next((m.span() for m in KANJI.finditer(text) if m.start() <= span[0] and span[1] <= m.end()), span)
+        alone = not any(s != span and s[0] < b and a < s[1] for s, _, _ in found)
+        if alone and b - a == span[1] - span[0] + 1 >= 2 and _unusual(text, span, reading):
+            span = (a, b)
+        out.append((span, k, reading))
+    return out
+
+
+def _outvoted(text: str, found: list, repeated: str, strips: Callable[[], str]) -> list:
+    """Kana the dictionary does not know for their kanji (たんいん over 全員), where the strip over those very kanji reads
+    about as many that it does know (ぜんいん), or the same but for voicing as the closer look: that is taken."""
+    out = []
+    for span, k, reading in found:
+        base = text[span[0]:span[1]]
+        if _unusual(text, span, reading) and not KATAKANA.match(reading):
+            seen = dict(_marks_in(strips())).get(span, "")
+            if _loose(seen) != _loose(reading) and abs(len(seen) - len(reading)) <= 1 and (
+                    _can_read(base, _loose(seen)) or _bare(seen) == _bare(reading) and _loose(seen) in repeated):
+                reading = seen
+        out.append((span, k, reading))
     return out
 
 

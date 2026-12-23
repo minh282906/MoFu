@@ -71,6 +71,16 @@ def effect_choice(mine: str, theirs: str) -> str:
     return mine
 
 
+def referee(kept: str, mine: str, theirs: str, third: str) -> str:
+    """Two readers differ on a sound effect: a third one decides when it saw what exactly one of them did. On 282
+    effects of two graded sets this set 9 right and spoiled none. kept is what effect_choice made of the two.
+    It drops Latin letters (スウェットA, Bam), so it has no say where one is read."""
+    m, t, p = (re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", s)) for s in (mine, theirs, third))
+    if not p or (p == m) == (p == t) or re.search(r"[A-Za-z]", m + t):
+        return kept
+    return mine if p == m else theirs
+
+
 def region_choice(mine: str, probs: list[float], theirs: str) -> str:
     """Pick between hayai (mine, with token probs) and manga VLM (theirs) inside a manual region.
     Keeps normal confident hayai dialogue untouched; accepts VLM only when hayai is empty/weak,

@@ -19,6 +19,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable
 
@@ -46,6 +47,7 @@ from mofu.core.detectors import (
     DARK_BORDER,
     ONNX_DETECTORS,
     DetectSettings,
+    LineReader,
     MojiDetector,
     PpOcrV5Detector,
     border_dark_share,
@@ -73,6 +75,7 @@ from mofu.core.reading_checks import (
     gibberish,
     looped,
     net_word,
+    referee,
     region_choice,
     same_reading,
     weak_effect,
@@ -108,6 +111,7 @@ BLUSH_CHARS = set("ハノミシソツン/\\|｜一二三ー")
 DETECTOR_FILE = "hayai-yolo26l-seg.onnx"
 PPOCR_SUBPATH = Path("ppocrv5") / "det.onnx"
 MOJI_SUBPATH = Path("moji") / "v5.onnx"
+REFEREE_SUBPATH = Path("ppmanga") / "rec.onnx"
 MOJI_FLOOR = 0.2               # low: whatever it adds must then be read alike by both readers
 OCR_FOLDER = "hayai-onnx"
 READER_PRECISION = "int8"      # what the model's author ships for processors
@@ -183,6 +187,7 @@ class LocalOcr:
         self._ppocr: PpOcrV5Detector | None = None
         self._ppocr_missing: bool = False
         self._moji: MojiDetector | None = None
+        self._line_reader: LineReader | None = None
         self._furi = FuriganaModel(self.folder)
         self._furi_last = 0.0
         self._furi_timer: threading.Timer | None = None
@@ -320,6 +325,7 @@ class LocalOcr:
             return found
 
         def attach_for(listed: list[str], invert: bool) -> str:
+            @lru_cache(maxsize=1)
             def closer() -> list[str]:
                 crop = shown(top_pad, invert)
                 long_side = max(1, crop.width, crop.height)
@@ -332,9 +338,22 @@ class LocalOcr:
                                 Image.Resampling.LANCZOS)
                 )
 
-            reader = self._strip_reader()
-            return ruby.attach(text, listed, lambda: ruby.annotate(image, gray, eff_box, text, reader), closer,
-                               lambda: ruby.spots(image, gray, eff_box, text, reader))
+            looked = []
+
+            def laid(reader: Callable[[Image.Image], str]) -> str:
+                def located() -> str:
+                    looked.append(True)
+                    return ruby.annotate(image, gray, eff_box, text, reader)
+                return ruby.attach(text, listed, located, closer, lambda: ruby.spots(image, gray, eff_box, text, reader))
+
+            first = laid(self._strip_reader())
+            helper = self._line_helper() if looked else None
+            if helper is None:
+                return first
+            # The strips had to be looked at: the line reader looks too, and is believed only when the dictionary
+            # accounts for more of the text its way (夢村《ゆめむら》叶《かなえ》, not 夢 bare and 村叶《ゆめむらかなえ》).
+            second = laid(helper.read)
+            return second if ruby.accounted(second) > ruby.accounted(first) else first
 
         listed = list_readings(invert=False)
         self._furigana_used()
@@ -1518,6 +1537,8 @@ class LocalOcr:
             raw_text = self._read_checked(picture)
             vlm_text = opinion.result() if opinion else ""
             text = effect_choice(raw_text, vlm_text) if opinion else raw_text
+            if opinion and raw_text != vlm_text:
+                text = referee(text, raw_text, vlm_text, self._third_reading(shown, box))
             if wide and re.search(r"(.)\1", text):
                 text = agreed(text, [self._read_text(picture.resize((max(1, picture.width // 2), picture.height))),
                                      self._read_text(picture.convert("L").point(lambda v: 0 if v < 100 else 255))])
@@ -1576,6 +1597,21 @@ class LocalOcr:
             if any(c.isalpha() for c in txt) and not weak_effect(txt, score):
                 found.append((txt, qbox, True))
                 existing.append(qbox)
+
+    def _third_reading(self, image: Image.Image, box: tuple) -> str:
+        """What the small line reader sees in a sound effect's own box, "" when its model is not there."""
+        helper = self._line_helper()
+        return "" if helper is None else helper.read(image.crop((
+            max(0, int(box[0]) - 8), max(0, int(box[1]) - 8), min(image.width, int(box[2]) + 8), min(image.height, int(box[3]) + 8))))
+
+    def _line_helper(self) -> LineReader | None:
+        path = self.folder / REFEREE_SUBPATH
+        if self._line_reader is None and path.is_file():
+            import onnxruntime as ort
+
+            session = ort.InferenceSession(str(path), self._lean_options(ort), providers=["CPUExecutionProvider"])
+            self._line_reader = LineReader(session, path.with_name("dict.txt"))
+        return self._line_reader
 
     def _moji_detector(self) -> MojiDetector | None:
         path = self.folder / MOJI_SUBPATH
