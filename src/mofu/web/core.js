@@ -3,10 +3,10 @@
 const body = document.body, list = $('#list'), sheet = $('#sheet'), view = $('main');
 const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 const rubied = (whole, base, reading) => FURIGANA.html(base, reading);
-const ruby = s => esc(s).replace(/｜([^《｜]+)《([^》]*)》/g, rubied)
-  .replace(/([一-鿿㐀-䶿々]+)《([^》]*)》/g, rubied);
-const stripRuby = s => s.replace(/[｜|]([^《｜|]+)《[^》]*》/g, '$1')
-  .replace(/([一-鿿㐀-䶿々〆ヵヶ]+)《[^》]*》/g, '$1');
+const ruby = s => esc(s).replace(/｜([^《｜\n]+)《([^》\n]*)》/g, rubied)
+  .replace(/([一-鿿㐀-䶿々]+)《([^》\n]*)》/g, rubied);
+const stripRuby = s => s.replace(/[｜|]([^《｜|\n]+)《[^》\n]*》/g, '$1')
+  .replace(/([一-鿿㐀-䶿々〆ヵヶ]+)《[^》\n]*》/g, '$1');
 
 let api, lang = 'vi', recent = [], chapter = null, index = 0, size = [1, 1], pageIds = [], nextPageId = 0;
 let zoom = 0, seen = null, keymap = {}, prefs = {}, model = {state:'idle', detail:''}, modelPacks = {base:true, furi:true, missing:[]}, batch = null, singleRun = null, furiExport = true;

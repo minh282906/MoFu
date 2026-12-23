@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 
 _KANJI = r"[\u3400-\u4dbf\u4e00-\u9fff々〆ヵヶ]"
-_RUBY = re.compile(rf"[｜|]([^《》｜|]+)《([^《》]+)》|({_KANJI}+)《([^《》]+)》")
+_RUBY = re.compile(rf"[｜|]([^《》｜|\n]+)《([^《》\n]+)》|({_KANJI}+)《([^《》\n]+)》")
 
 
 def parse_segments(text: str) -> list[tuple[str, str | None]]:

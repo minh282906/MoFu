@@ -15,6 +15,7 @@ WEAK_PART = 0.7                # only merge a weak tail smaller than 70% of the 
 LUMP_CONF = 0.55               # a text box less sure than this ...
 LUMP_PARTS = 3                 # ... over this many separate boxes of the second detector is several blocks
 TEXT_CLASS = 0                 # class 1 is sound effects, which are left out
+CONTACT_MAX_PAD = 40.0         # cap crop padding in pixels so large text blocks do not pull in wide margins
 
 
 def area(box: tuple) -> float:
@@ -32,6 +33,26 @@ def drop_nested(found: list[tuple]) -> list[tuple]:
     boxes = sorted(found, key=area, reverse=True)
     gone: set[int] = set()
     for i, big in enumerate(boxes):
+        if i in gone:
+            continue
+        if big[4] < 0.70:
+            vchildren = [
+                boxes[j] for j in range(i + 1, len(boxes))
+                if j not in gone
+                and overlap_area(big, boxes[j]) >= NESTED_SHARE * area(boxes[j])
+                and boxes[j][4] >= 0.80 * big[4]
+                and (boxes[j][3] - boxes[j][1]) > 3.0 * max(1.0, boxes[j][2] - boxes[j][0])
+            ]
+            sep: list[tuple] = []
+            for vc in sorted(vchildren, key=lambda b: b[0]):
+                if all(overlap_area(vc, s) == 0 for s in sep):
+                    sep.append(vc)
+            if len(sep) >= 2 and all(
+                curr[0] - prev[2] >= 0.5 * min(prev[2] - prev[0], curr[2] - curr[0])
+                for prev, curr in zip(sep, sep[1:])
+            ):
+                gone.add(i)
+                continue
         for j in range(i + 1, len(boxes)):
             small = boxes[j]
             if i in gone or j in gone or overlap_area(big, small) < NESTED_SHARE * area(small):
@@ -180,11 +201,11 @@ def reading_order(boxes: list[tuple], panels: list[tuple]) -> list[tuple]:
 
 
 def contact_padded(box: tuple, others: list[tuple], width: int, height: int,
-                   cap_share: float) -> tuple[int, int, int, int]:
-    """The crop to hand the reader: each side grows by cap_share of the box's short side, but no further
-    than halfway to a neighbouring box. others may include this box's own candidate; a box lying mostly
-    inside the other is the same text again and does not block."""
-    cap = min(box[2] - box[0], box[3] - box[1]) * cap_share
+                   cap_share: float, max_pad: float = CONTACT_MAX_PAD) -> tuple[int, int, int, int]:
+    """The crop to hand the reader: each side grows by cap_share of the box's short side (capped at max_pad px),
+    but no further than halfway to a neighbouring box. others may include this box's own candidate; a box lying
+    mostly inside the other is the same text again and does not block."""
+    cap = min(min(box[2] - box[0], box[3] - box[1]) * cap_share, max_pad)
     grow = [cap, cap, cap, cap]                                    # left, top, right, bottom
     for other in others:
         if overlap_area(box, other) >= NESTED_SHARE * min(area(box), area(other)):

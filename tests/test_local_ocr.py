@@ -1669,6 +1669,144 @@ class TestV025Fixes(unittest.TestCase):
         ocr._furigana(page, gray, (100, 200, 500, 280), "漢")
         self.assertGreaterEqual(seen_heights[-1], 80 + 48)
 
+    def test_contact_padded_caps_large_block_margin(self) -> None:
+        big_box = (400, 300, 1200, 900)  # short side 600; 35% = 210, must cap at 40 px
+        self.assertEqual(contact_padded(big_box, [], 2000, 2000, 0.35), (360, 260, 1240, 940))
+        self.assertEqual(contact_padded(big_box, [], 2000, 2000, 0.35, max_pad=24.0), (376, 276, 1224, 924))
+
+    def test_read_split_columns_skips_multiline_horizontal_prose(self) -> None:
+        ocr = LocalOcr()
+        # 5 horizontal rows separated by row gaps wider than the tight inter-word column gaps
+        arr = np.full((260, 420, 3), 255, dtype=np.uint8)
+        for row_y in range(20, 220, 44):
+            for col_x in range(20, 380, 36):
+                arr[row_y:row_y + 22, col_x:col_x + 30] = 20
+        crop = Image.fromarray(arr)
+        called = []
+        ocr._read_text = lambda _im: (called.append(1) or "should_not_split")
+        self.assertEqual(ocr._read_split_columns(crop, min_cols=6), "")
+        self.assertEqual(called, [])
+
+    def test_read_horizontal_lines_reads_dense_lines_and_skips_furigana(self) -> None:
+        ocr = LocalOcr()
+        page = Image.new("RGB", (500, 300), (255, 255, 255))
+
+        class StubPp:
+            def __init__(self, quads):
+                self._quads = quads
+
+            def detect_quads(self, *_a, **_kw):
+                return self._quads
+
+        def rect_quad(x1: float, y1: float, x2: float, y2: float):
+            return ([[x1, y1], [x2, y1], [x2, y2], [x1, y2]], 0.9, None)
+
+        # 4 clean horizontal lines -> read top-to-bottom and join
+        lines_quads = [
+            rect_quad(20, 140, 400, 168),
+            rect_quad(20, 20, 400, 48),
+            rect_quad(20, 100, 400, 128),
+            rect_quad(20, 60, 400, 88),
+        ]
+        ocr._ppocr_detector = lambda: StubPp(lines_quads)
+        ocr._read_text = lambda im: f"[{im.height}]"
+        idx = {"n": 0}
+
+        def seq_read(_im: Image.Image) -> str:
+            idx["n"] += 1
+            return f"L{idx['n']}"
+
+        ocr._read_text = seq_read
+        self.assertEqual(ocr._read_horizontal_lines(page), "L1L2L3L4")
+
+        # Taller heading row & bullet list lines insert '\n'
+        toc_quads = [
+            rect_quad(20, 10, 400, 56),   # height 46 >= 1.25 * 28
+            rect_quad(20, 70, 400, 98),
+            rect_quad(20, 110, 400, 138),
+            rect_quad(20, 150, 400, 178),
+        ]
+        toc_texts = iter(["目次", "・項目1", "・項目2", "本文続き"])
+        ocr._ppocr_detector = lambda: StubPp(toc_quads)
+        ocr._read_text = lambda _im: next(toc_texts)
+        self.assertEqual(ocr._read_horizontal_lines(page), "目次\n・項目1\n・項目2本文続き")
+
+        # Horizontal block with >= 2 furigana-like tiny lines above normal lines -> return ""
+        furi_quads = lines_quads + [
+            rect_quad(60, 6, 120, 19),   # height 13 < 0.7 * 28, right above line at y=20
+            rect_quad(60, 46, 120, 59),  # height 13 < 0.7 * 28, right above line at y=60
+        ]
+        ocr._ppocr_detector = lambda: StubPp(furi_quads)
+        self.assertEqual(ocr._read_horizontal_lines(page), "")
+
+    def test_read_speech_splits_expanded_heading_with_newline(self) -> None:
+        ocr = LocalOcr()
+        ocr.furigana = False
+        crop = Image.new("RGB", (300, 140), (255, 255, 255))
+        gray = np.asarray(crop.convert("L"), dtype=np.uint8)
+        heights: list[int] = []
+
+        def fake_read(im: Image.Image) -> str:
+            heights.append(im.height)
+            return "レオちゃん" if len(heights) == 1 else "アンナの甥。"
+
+        ocr._read_text = fake_read
+        out = ocr._read_speech(crop, gray, (0, 0, 300, 140), heading_split_y=60)
+        self.assertEqual(out, "レオちゃん\nアンナの甥。")
+        self.assertEqual(heights, [64, 84])
+
+        # Dark-ground card (border dark, bright white lettering p95=255) prefers inverted reading
+        dark_arr = np.zeros((140, 300, 3), dtype=np.uint8)
+        dark_arr[20:40, 40:180] = 255
+        dark_arr[80:110, 40:240] = 255
+        dark_crop = Image.fromarray(dark_arr)
+        dark_gray = np.asarray(dark_crop.convert("L"), dtype=np.uint8)
+        ocr_dark = LocalOcr()
+        ocr_dark.furigana = False
+
+        def fake_scored(im: Image.Image) -> tuple[str, list[float]]:
+            is_inv = float(np.asarray(im.convert("L")).mean()) > 128
+            if im.height <= 64:
+                return ("レオちゃん", [0.95] * 5) if is_inv else ("し才", [0.3] * 2)
+            return ("アンナの甥。", [0.95] * 6) if is_inv else ("アン", [0.3] * 2)
+
+        ocr_dark._read_scored = fake_scored
+        out_dark = ocr_dark._read_speech(dark_crop, dark_gray, (0, 0, 300, 140), heading_split_y=60)
+        self.assertEqual(out_dark, "レオちゃん\nアンナの甥。")
+
+    def test_candidates_expands_horizontal_heading_past_thin_border_and_widens_x(self) -> None:
+        ocr = LocalOcr()
+        ocr.sfx = False
+        used = DetectSettings(detector="yolo+ogkalu", conf=0.25, conf2=0.45)
+        # White page with a thin 2px horizontal border at top of ogkalu box, a wider heading below it,
+        # and a vertical portrait border on the far right (should be ignored by col_ink < 0.75).
+        arr = np.full((300, 600, 3), 255, dtype=np.uint8)
+        arr[40:42, 70:500] = 0                    # thin top border line (2 rows, >= 70% dark)
+        arr[55:85, 80:460:12] = 0                 # sparse heading strokes extending left of YOLO x1=120
+        arr[42:110, 496:499] = 0                  # tall vertical portrait border on right edge
+        page = Image.fromarray(arr)
+
+        yolo_box = (120.0, 110.0, 440.0, 220.0, 0.85, 0)    # tw=320 > th=110, ext_top=70 (> 0.25*110=27.5)
+        og_box = (70.0, 40.0, 500.0, 225.0, 0.93, 0)        # bw=430 <= 1.35 * 320 = 432
+        ocr._yolo = lambda _im, _f, _u: [yolo_box]
+        ocr._other = lambda _n, _im, _f, _u: [og_box]
+        ocr._rescue_dark_ogkalu = lambda *_a, **_k: []
+        ocr._rescue_light_ogkalu = lambda *_a, **_k: []
+
+        cands = ocr._candidates(page, 0.25, used)
+        self.assertEqual(len(cands), 1)
+        x1, y1, x2, y2 = cands[0][:4]
+        self.assertEqual(y1, 42.0)                # trimmed 2px top border, kept heading
+        self.assertLessEqual(x1, 80.0)            # widened left to capture heading
+        self.assertLess(x2, 490.0)                # ignored tall vertical border at x=496
+
+    def test_drop_nested_preserves_widely_separated_vertical_columns(self) -> None:
+        left_col = (100, 100, 160, 600, 0.49)     # 60x500 (h/w = 8.33)
+        right_col = (240, 100, 300, 600, 0.54)    # 60x500 (h/w = 8.33), gap = 80 >= 0.5*60 = 30
+        outer = (95, 95, 305, 605, 0.55)          # weak outer box (< 0.70) swallowing both
+        kept = drop_nested([outer, left_col, right_col])
+        self.assertEqual(sorted(kept), [left_col[:4], right_col[:4]])
+
 
 if __name__ == "__main__":
     unittest.main()

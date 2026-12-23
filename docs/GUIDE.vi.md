@@ -38,7 +38,7 @@
 | <kbd>↑</kbd> / <kbd>↓</kbd> | Di chuyển giữa các dòng thoại |
 | <kbd>Shift</kbd> + bấm hoặc <kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Chọn dải dòng liên tiếp (<kbd>Ctrl</kbd> + bấm chọn nhiều dòng rời) |
 | <kbd>Enter</kbd> (hoặc bấm chữ / bấm đúp) | Mở sửa tại chỗ (hiện cả `《》`); khi đang sửa: <kbd>Enter</kbd> lưu & thoát, <kbd>Esc</kbd> huỷ phần vừa gõ |
-| <kbd>Shift</kbd>+<kbd>Enter</kbd> | Tách câu tại vị trí trỏ (hoặc xuống dòng trong ô ghi chú) |
+| <kbd>Shift</kbd>+<kbd>Enter</kbd> | Xuống dòng trong cùng câu (cả ô thoại lẫn ô ghi chú) |
 | <kbd>Backspace</kbd> (ở đầu dòng) | Gộp với dòng phía trên |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Thêm dòng mới |
 | <kbd>Ctrl</kbd>+<kbd>↑</kbd> / <kbd>Ctrl</kbd>+<kbd>↓</kbd> hoặc kéo cột số | Đổi thứ tự dòng / nhóm dòng đang chọn |

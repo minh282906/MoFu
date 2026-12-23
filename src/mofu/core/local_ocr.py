@@ -98,6 +98,7 @@ LOOK_GAP = 0.3
 DOTTED = 0.65          # how well a picture must match itself one dot further on to be a ground of printed dots
 _LETTER = re.compile(r"[ぁ-ヺ一-鿿A-Za-z0-9]")
 _JP_CHAR = re.compile(r"[ぁ-ゟァ-ヿ一-鿿々]")
+_LIST_LEAD = frozenset("・•●○■□◆◇▼▶★☆※①②③④⑤⑥⑦⑧⑨⑩")
 BLUSH_CHARS = set("ハノミシソツン/\\|｜一二三ー")
 DETECTOR_FILE = "hayai-yolo26l-seg.onnx"
 PPOCR_SUBPATH = Path("ppocrv5") / "det.onnx"
@@ -539,9 +540,13 @@ class LocalOcr:
         if (patch < 128).mean() > 0.55:
             ink = ~ink
         row_runs = ruby._runs(ink.any(axis=1), 0)
+        sorted_x = sorted(normal, key=lambda c: c[0])
+        col_gaps = sorted(max(0, sorted_x[k + 1][0] - sorted_x[k][2]) for k in range(len(sorted_x) - 1))
+        med_col_gap = col_gaps[len(col_gaps) // 2] if col_gaps else 0
         if len(row_runs) >= 2:
             gaps = sorted(row_runs[k + 1][0] - row_runs[k][1] for k in range(len(row_runs) - 1))
-            if gaps[len(gaps) // 2] >= 0.6 * med_w:
+            med_row_gap = gaps[len(gaps) // 2]
+            if med_row_gap >= 0.6 * med_w or (len(row_runs) >= 3 and med_row_gap > med_col_gap):
                 return ""
         mid = len(cols) // 2
         right_cols, left_cols = cols[:mid], cols[mid:]       # ruby.strips returns columns right-to-left
@@ -562,6 +567,103 @@ class LocalOcr:
         ):
             return right_text + left_text
         return ""
+
+    def _read_horizontal_lines(self, image: Image.Image, *, dark: bool = False) -> str:
+        """Read a dense multi-line horizontal block line-by-line via PP-OCRv5 quads, skipping furigana blocks."""
+        pp = self._ppocr_detector()
+        if pp is None:
+            return ""
+        quads = pp.detect_quads(image, max_side=min(1280, max(image.size)), box_thresh=0.5)
+        raw_items: list[tuple[tuple[float, float, float, float], list[list[float]]]] = []
+        for pts, _, _ in quads:
+            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+            bx = (float(min(xs)), float(min(ys)), float(max(xs)), float(max(ys)))
+            if bx[2] - bx[0] >= 14 and bx[3] - bx[1] >= 10:
+                raw_items.append((bx, pts))
+        items = [
+            item for item in raw_items
+            if not any(
+                area(other[0]) > area(item[0]) and overlap_area(item[0], other[0]) >= 0.6 * area(item[0])
+                for other in raw_items
+            )
+        ]
+        if len(items) < 4:
+            return ""
+        if sum((b[2] - b[0]) > (b[3] - b[1]) for b, _ in items) < 0.8 * len(items):
+            return ""
+        bboxes = [b for b, _ in items]
+        ruby_like = sum(
+            any(
+                c[3] - c[1] < RUBY_HEIGHT * (d[3] - d[1])
+                and abs(d[1] - c[3]) <= 0.5 * (d[3] - d[1])
+                and min(c[2], d[2]) - max(c[0], d[0]) >= 0.5 * (c[2] - c[0])
+                for d in bboxes
+            )
+            for c in bboxes
+        )
+        if ruby_like >= 2:
+            return ""
+        rows: list[list[tuple[tuple[float, float, float, float], list[list[float]]]]] = []
+        for item in sorted(items, key=lambda it: ((it[0][1] + it[0][3]) / 2.0, it[0][0])):
+            b = item[0]
+            yc = (b[1] + b[3]) / 2.0
+            bh = b[3] - b[1]
+            for row in rows:
+                rb = row[0][0]
+                row_yc = (rb[1] + rb[3]) / 2.0
+                row_h = rb[3] - rb[1]
+                if abs(yc - row_yc) < 0.5 * min(bh, row_h):
+                    row.append(item)
+                    break
+            else:
+                rows.append([item])
+        if len(rows) < 4:
+            return ""
+        rows.sort(key=lambda r: min(it[0][1] for it in r))
+        read_rows: list[tuple[float, float, float, str]] = []
+        used_quads = 0
+        for row in rows:
+            if used_quads >= 32:
+                break
+            row_y1 = min(it[0][1] for it in row)
+            row_y2 = max(it[0][3] for it in row)
+            row_h = row_y2 - row_y1
+            row_parts: list[str] = []
+            for _, pts in sorted(row, key=lambda it: it[0][0]):
+                if used_quads >= 32:
+                    break
+                used_quads += 1
+                line_img = self._deskew_quad(image, pts)
+                txt = self._read_text(line_img)
+                if dark and (not txt or looped(txt) or gibberish(txt)):
+                    txt = self._read_text(ImageOps.invert(line_img.convert("RGB")))
+                if txt and not looped(txt) and not gibberish(txt):
+                    row_parts.append(txt)
+            row_text = "".join(row_parts)
+            if row_text:
+                read_rows.append((row_y1, row_y2, row_h, row_text))
+        if not read_rows:
+            return ""
+        body_heights = sorted(r[2] for r in read_rows[1:])
+        body_h = body_heights[len(body_heights) // 2] if body_heights else read_rows[0][2]
+        body_gaps = sorted(
+            read_rows[k + 1][0] - read_rows[k][1]
+            for k in range(1, len(read_rows) - 1)
+        )
+        body_gap = body_gaps[len(body_gaps) // 2] if body_gaps else 0.0
+        out: list[str] = [read_rows[0][3]]
+        for k in range(1, len(read_rows)):
+            row_text = read_rows[k][3]
+            head_break = (
+                k == 1
+                and (
+                    read_rows[0][2] >= 1.25 * body_h
+                    or (body_gap > 0 and (read_rows[1][0] - read_rows[0][1]) >= 1.75 * max(body_gap, 4.0))
+                )
+            )
+            sep = "\n" if (head_break or row_text[0] in _LIST_LEAD) else ""
+            out.append(sep + row_text)
+        return "".join(out)
 
     def _read_table(self, image: Image.Image) -> list[tuple[str, list[tuple[int, int]]]]:
         """[(text, its four corners on the image)], one per row, of a table or name list (rows of horizontal cells,
@@ -824,12 +926,36 @@ class LocalOcr:
         return region_choice(text, probs, self._vlm_text(image))
 
     def _read_speech(self, crop: Image.Image, gray: np.ndarray, box: tuple,
-                     require_dark_patch: bool = True, region_check: bool = False) -> str:
+                     require_dark_patch: bool = True, region_check: bool = False,
+                     heading_split_y: int | None = None) -> str:
         """Read a speech block; handles white-on-dark and mixed-polarity badges via invert/VLM checks."""
         if "_read_checked" in self.__dict__:
             return self._read_checked(crop)
         border, overall, p95 = border_dark_share(gray, box)
         dark = is_dark_ground(gray, box) if require_dark_patch else border >= DARK_BORDER
+        bw, bh = box[2] - box[0], box[3] - box[1]
+        if bw >= 350 and bh >= 200 and bw >= 0.9 * bh:
+            horiz_text = self._read_horizontal_lines(crop, dark=dark)
+            if horiz_text:
+                return horiz_text
+        if heading_split_y is not None and 16 <= heading_split_y <= crop.height - 16:
+            def read_part(part: Image.Image) -> str:
+                if dark and p95 >= 200:
+                    text_o, probs_o = self._read_scored(part)
+                    inv = ImageOps.invert(part.convert("RGB"))
+                    text_i, probs_i = self._read_scored(inv)
+                    chosen = text_i if self._prefer_inverted_text(text_o, probs_o, text_i, probs_i) else text_o
+                    if looped(chosen) or gibberish(chosen):
+                        return self._read_checked_fallback(part)
+                    return chosen
+                return self._read_checked(part)
+
+            head_img = crop.crop((0, 0, crop.width, min(crop.height, heading_split_y + 4)))
+            body_img = crop.crop((0, max(0, heading_split_y - 4), crop.width, crop.height))
+            head_t = read_part(head_img)
+            body_t = read_part(body_img)
+            if head_t and body_t:
+                return f"{head_t}\n{body_t}"
         if dark and p95 >= 200:
             text_o, probs_o = self._read_scored(crop)
             has_words = any("\u3040" <= c <= "\u9fff" or c.isalnum() for c in text_o)
@@ -1037,6 +1163,7 @@ class LocalOcr:
         """[(x1, y1, x2, y2, confidence, class)] above floor, from the detector(s) chosen in used."""
         self._tight_boxes = []
         self._skip_tighten = []
+        self._heading_splits = {}
         self._detected_panels = []
         if used.detector == "yolo":
             first = self._yolo(image, floor, used)
@@ -1077,12 +1204,15 @@ class LocalOcr:
                     x_ov = min(box[2], t[2]) - max(box[0], t[0])
                     expanded = False
                     if x_ov >= 0.75 * min(tw, bw) and bw <= 1.35 * tw:
-                        max_ext = max(28.0, 0.25 * th)
+                        horiz_box = tw > th
+                        max_ext_top = min(140.0, max(28.0, 0.35 * tw)) if horiz_box else max(28.0, 0.25 * th)
+                        max_ext_bot = max(28.0, 0.25 * th)
+                        new_x1, new_x2 = t[0], t[2]
                         new_y1, new_y2 = t[1], t[3]
                         ext_top = t[1] - box[1]
                         ext_bot = box[3] - t[3]
-                        want_top = 4.0 < ext_top <= max_ext
-                        want_bot = 4.0 < ext_bot <= max_ext
+                        want_top = 4.0 < ext_top <= max_ext_top
+                        want_bot = 4.0 < ext_bot <= max_ext_bot
                         if want_top or want_bot:
                             if gray_cache is None:
                                 gray_cache = np.asarray(image.convert("L"), dtype=np.uint8)
@@ -1096,19 +1226,41 @@ class LocalOcr:
                             ):
                                 if not (want_top if is_top else want_bot):
                                     continue
-                                strip = gray_cache[max(0, sy1):min(gray_cache.shape[0], sy2), tx1:tx2]
+                                eff_sy1 = max(0, sy1)
+                                strip = gray_cache[eff_sy1:min(gray_cache.shape[0], sy2), tx1:tx2]
                                 if not strip.size:
                                     continue
                                 ink = (strip >= 180) if dark_t else (strip < 140)
+                                if is_top and horiz_box:
+                                    trim = 0
+                                    max_trim = min(12, strip.shape[0] // 4)
+                                    while trim < max_trim and float(ink[trim].mean()) >= 0.70:
+                                        trim += 1
+                                    if trim:
+                                        ink = ink[trim:]
+                                        eff_sy1 += trim
+                                    if ink.shape[0] < 4:
+                                        continue
                                 ink_frac = float(ink.mean())
                                 outer_frac = float(ink[:2].mean()) if is_top else float(ink[-2:].mean())
                                 if 0.015 <= ink_frac <= 0.55 and outer_frac < 0.70:
                                     if is_top:
-                                        new_y1 = box[1]
+                                        new_y1 = float(eff_sy1)
                                     else:
                                         new_y2 = box[3]
-                        if new_y1 != t[1] or new_y2 != t[3]:
-                            exp_rect = (t[0], new_y1, t[2], new_y2)
+                            if horiz_box and new_y1 < t[1]:
+                                bx0 = max(0, int(box[0]))
+                                bx1 = min(gray_cache.shape[1], int(box[2]))
+                                full_strip = gray_cache[int(new_y1):int(t[1]), bx0:bx1]
+                                if full_strip.size:
+                                    full_ink = (full_strip >= 180) if dark_t else (full_strip < 140)
+                                    col_ink = full_ink.mean(axis=0)
+                                    xs = np.flatnonzero(full_ink.any(axis=0) & (col_ink < 0.75))
+                                    if len(xs):
+                                        new_x1 = min(t[0], float(max(int(box[0]), bx0 + int(xs[0]) - 4)))
+                                        new_x2 = max(t[2], float(min(int(box[2]), bx0 + int(xs[-1]) + 5)))
+                        if new_x1 != t[0] or new_x2 != t[2] or new_y1 != t[1] or new_y2 != t[3]:
+                            exp_rect = (new_x1, new_y1, new_x2, new_y2)
                             blocked = any(
                                 o is not t and overlap_area(exp_rect, o) >= 0.20 * min(area(exp_rect), area(o))
                                 for o in taken
@@ -1118,6 +1270,8 @@ class LocalOcr:
                                 first = [updated if (b[5] == TEXT_CLASS and b[:4] == t[:4]) else b for b in first]
                                 taken = [updated if o[:4] == t[:4] else o for o in taken]
                                 self._skip_tighten = [exp_rect if s == t[:4] else s for s in self._skip_tighten]
+                                if horiz_box and new_y1 < t[1]:
+                                    self._heading_splits[exp_rect] = float(t[1])
                                 expanded = True
                     if expanded:
                         continue
@@ -1167,11 +1321,13 @@ class LocalOcr:
         used = settings or self.settings
         self._tight_boxes = []
         self._skip_tighten = []
+        self._heading_splits = {}
         self._detected_panels = []
         self._row_quads: dict[tuple, list] = {}          # box of a table row -> its corners, which may be tilted
         confident, blockers, effects = self._detect(image) if settings is None else self._detect_with(image, used)
         tight_boxes, self._tight_boxes = self._tight_boxes, []
         skip_tighten, self._skip_tighten = self._skip_tighten, []
+        heading_splits, self._heading_splits = self._heading_splits, {}
         detected_panels, self._detected_panels = self._detected_panels, []
         conf_by_box = {b[:4]: b[4] for b in confident}
         boxes = drop_nested(confident)
@@ -1255,7 +1411,18 @@ class LocalOcr:
                     self._row_quads[row_box] = on_page
                     found.append([row_text, row_box, False])
                 return
-            text = self._read_speech(crop, gray, box, region_check=True) if region_check else self._read_speech(crop, gray, box)
+            heading_y = heading_splits.get(box)
+            if heading_y is None and heading_splits:
+                for hb, hy in heading_splits.items():
+                    if overlap_area(box, hb) >= 0.85 * max(area(box), area(hb)):
+                        heading_y = hy
+                        break
+            heading_split_y = (int(round(heading_y)) - crop_box[1]) if heading_y is not None else None
+            if heading_split_y is not None:
+                text = (self._read_speech(crop, gray, box, region_check=True, heading_split_y=heading_split_y)
+                        if region_check else self._read_speech(crop, gray, box, heading_split_y=heading_split_y))
+            else:
+                text = self._read_speech(crop, gray, box, region_check=True) if region_check else self._read_speech(crop, gray, box)
             bh = box[3] - box[1]
             if self._is_ultra_tall(box) and (not text or looped(text) or gibberish(text) or len(text) < bh / 90):
                 chunks = self._split_tall_strip(image, gray, box, allow_single_chunk=True)

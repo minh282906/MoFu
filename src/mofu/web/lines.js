@@ -212,22 +212,22 @@ list.addEventListener('dblclick', e => {
   edit(i);
 });
 list.addEventListener('beforeinput', e => {
-  if (e.target.matches('.t') && (e.inputType === 'insertLineBreak' || e.inputType === 'insertParagraph')) e.preventDefault();
+  if (e.target.matches('.t') && e.inputType === 'insertParagraph') e.preventDefault();
 });
 list.addEventListener('keypress', e => {
-  if (e.key === 'Enter' && (e.target.matches('.t') || e.target.matches('.note') && !e.shiftKey)) e.preventDefault();
+  if (e.key === 'Enter' && !e.shiftKey && e.target.matches('.t, .note')) e.preventDefault();
 });
 list.addEventListener('input', e => {
   const i = +e.target.closest('li').dataset.i;
   if (e.target.matches('.note')) editor.setNote(i, e.target.innerText.replace(/\n+$/, ''));
-  else editor.setText(i, e.target.textContent.replace(/\n/g, ''));
+  else editor.setText(i, e.target.innerText.replace(/\r\n?/g, '\n').replace(/\n+$/, ''));
   changed();
 });
-list.addEventListener('paste', e => {                     // whatever is pasted stays on one line
+list.addEventListener('paste', e => {                     // keep explicit line breaks in dialogue and notes
   if (!e.target.closest('.t, .note')) return;
   e.preventDefault();
   const text = e.clipboardData.getData('text/plain');
-  document.execCommand('insertText', false, e.target.closest('.note') ? text.replace(/\r\n?/g, '\n') : text.replace(/\s*[\r\n]+\s*/g, ''));
+  document.execCommand('insertText', false, text.replace(/\r\n?/g, '\n'));
 });
 list.addEventListener('keydown', e => {
   if (quiet()) return;
@@ -242,17 +242,16 @@ list.addEventListener('keydown', e => {
     return;
   }
   const [at, picked] = caret(e.target);
-  if (e.key === 'Enter'){
+  if (e.key === 'Enter' && !e.shiftKey){                     // Enter saves and returns to Select mode; Shift+Enter inserts a line break
     e.preventDefault(); e.stopPropagation();
-    if (e.shiftKey){                                       // Shift+Enter splits strictly inside the text
-      if (editor.splitLine(i, at)){changed(); paint(); if (editor.current >= 0) edit(editor.current, 0)}
-    } else {                                               // Enter saves and returns to Select mode
-      commitEdit(e.target, i);
-    }
+    commitEdit(e.target, i);
   } else if (e.key === 'Backspace' && at === 0 && !picked){   // join to the line above
     const joint = editor.joinWithPrevious(i);
     if (joint !== null){e.preventDefault(); changed(); paint(); if (editor.current >= 0) edit(editor.current, joint)}
   } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown'){
+    const text = e.target.textContent.replace(/\n$/, '');
+    if (e.key === 'ArrowUp' && text.slice(0, at).includes('\n')) return;
+    if (e.key === 'ArrowDown' && text.slice(at + picked).includes('\n')) return;
     // stopped here: the line left behind is no longer editable, and the window's handler would move once more
     e.preventDefault(); e.stopPropagation(); const to = i + (e.key === 'ArrowUp' ? -1 : 1); if (editor.lines[to]){e.target.blur(); edit(to, at)}
   }

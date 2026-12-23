@@ -38,7 +38,7 @@ Furigana format in files: `漢字《かんじ》`; when a reading covers several
 | <kbd>↑</kbd> / <kbd>↓</kbd> | Move between dialogue lines |
 | <kbd>Shift</kbd> + click or <kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Select a range of rows (<kbd>Ctrl</kbd> + click picks separate rows) |
 | <kbd>Enter</kbd> (or click text / double-click) | Edit in place (shows `《》`); while editing: <kbd>Enter</kbd> saves & exits, <kbd>Esc</kbd> discards |
-| <kbd>Shift</kbd>+<kbd>Enter</kbd> | Split line at cursor (or insert newline inside a note field) |
+| <kbd>Shift</kbd>+<kbd>Enter</kbd> | Insert a line break inside the current row (dialogue or note) |
 | <kbd>Backspace</kbd> (at start of line) | Merge with the previous row |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Add a new line |
 | <kbd>Ctrl</kbd>+<kbd>↑</kbd> / <kbd>Ctrl</kbd>+<kbd>↓</kbd> or drag number column | Reorder selected row / selection group |

@@ -1913,6 +1913,35 @@ assert(en.includes('RTX 2060') && en.includes('Vulkan'), en);
         self.api._keep(ch1, 0, [{"s": "late", "box": [0, 0, 10, 10]}])
         self.assertEqual(self.api._library.recent()[0]["key"], ch2.key)
 
+    def test_multiline_text_and_ruby_preserve_newlines_in_export(self) -> None:
+        from mofu.core.library import Chapter
+        from mofu.core.markup import strip_ruby
+
+        text = "｜目次《もくじ》\n・第1話《わ》"
+        self.assertEqual(strip_ruby(text), "目次\n・第1話")
+        ch = Chapter(files=[Path("p1.png")], folder=None, store=self.api._library.store)
+        ch.pages = {0: [{"s": text, "box": [0, 0, 10, 10]}]}
+        self.assertEqual(ch.export_text(furigana=True), "/p1.png\n｜目次《もくじ》\n・第1話《わ》\n")
+        self.assertEqual(ch.export_text(furigana=False), "/p1.png\n目次\n・第1話\n")
+
+    def test_js_ruby_and_strip_ruby_preserve_newlines(self) -> None:
+        import subprocess
+
+        core_js = (Path(__file__).resolve().parents[1] / "src" / "mofu" / "web" / "core.js").read_text(encoding="utf-8")
+        ruby_lines = "\n".join(core_js.splitlines()[3:9])
+        script = (
+            "const assert = require('assert');\n"
+            "const FURIGANA = { html: (b, r) => `<ruby>${b}<rt>${r}</rt></ruby>` };\n"
+            f"{ruby_lines}\n"
+            "const s = '｜目次《もくじ》\\n・第1話《わ》';\n"
+            "assert.strictEqual(stripRuby(s), '目次\\n・第1話');\n"
+            "assert.strictEqual(ruby(s), '<ruby>目次<rt>もくじ</rt></ruby>\\n・第1<ruby>話<rt>わ</rt></ruby>');\n"
+            "assert.strictEqual(stripRuby('｜跨ぐ\\n文字《よみ》'), '｜跨ぐ\\n文字');\n"
+            "assert.strictEqual(stripRuby('｜文字《よ\\nみ》'), '｜文字《よ\\nみ》');\n"
+        )
+        res = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -33,7 +33,7 @@ const GUIDE = {
       howStep(3, 'Soát từng trang', `Mỗi khung chữ trên trang là một dòng, đúng thứ tự đọc. Bấm vào khung để chọn, bấm đúp (hoặc nhấn ${kbd('editLine')}) để sửa; ${caps('Enter')} lưu và quay lại chế độ chọn, ${caps('Esc')} huỷ thay đổi đang gõ.`, 'Cách đọc furigana viết là <code>漢字《かんじ》</code>.') +
       howStep(4, 'Lưu', `${kbd('save')} ghi file <code>tên-thư-mục.txt</code> vào thư mục chương (chữ thuần hoặc kèm furigana).`),
     edit: () => `<h2>Chỉnh sửa</h2><p class="lead">Mỗi dòng ứng với một khung chữ; sửa trực tiếp trong danh sách bên phải.</p>` +
-      howStep(1, 'Tách và gộp câu', `${caps('Shift', 'Enter')} tách câu tại con trỏ. ${caps('Backspace')} ở đầu dòng gộp dòng đó với dòng trên.`) +
+      howStep(1, 'Xuống dòng và gộp câu', `${caps('Shift', 'Enter')} xuống dòng trong cùng câu. ${caps('Backspace')} ở đầu câu gộp với câu trên.`) +
       howStep(2, 'Đổi thứ tự và xoá', `${caps('↑')} ${caps('↓')} chuyển giữa các dòng (${caps('Shift')}+bấm hoặc ${caps('Shift')}+${caps('↑')} ${caps('↓')} để chọn nhiều dòng), ${kbd('editLine')} để sửa, ${kbd('up')} ${kbd('down')} dời dòng; kéo cột số cũng được. ${kbd('remove')} xoá, ${kbd('undo')} / ${kbd('redo')} hoàn tác.`) +
       howStep(3, 'Furigana', `${kbd('furi')} bật hoặc tắt hiển thị. Khi một cách đọc ứng với nhiều chữ liền nhau, dùng <code>｜今世《こんせ》</code> để đánh dấu chỗ bắt đầu.`) +
       howStep(4, 'Đọc thêm chỗ bị sót', `Giữ ${caps('Shift')} và kéo chuột quanh chữ (khoanh nhiều chỗ được), rồi ${caps('Space')} để đọc. ${caps('Esc')} bỏ các khung đang chờ.`),
@@ -50,7 +50,7 @@ const GUIDE = {
       howStep(3, 'Check each page', `Each text box on the page is one row, in reading order. Click a box to select it, double-click (or press ${kbd('editLine')}) to edit; ${caps('Enter')} saves and returns to selection, ${caps('Esc')} discards unsaved typing.`, 'Furigana is written <code>漢字《かんじ》</code>.') +
       howStep(4, 'Save', `${kbd('save')} writes <code>folder-name.txt</code> into the chapter folder (plain text or with furigana).`),
     edit: () => `<h2>Editing</h2><p class="lead">One row per text box; edit directly in the list on the right.</p>` +
-      howStep(1, 'Split and join', `${caps('Shift', 'Enter')} splits at the cursor. ${caps('Backspace')} at the start of a row joins it to the row above.`) +
+      howStep(1, 'Line breaks and joining', `${caps('Shift', 'Enter')} inserts a line break inside the current row. ${caps('Backspace')} at the start of a row joins it to the row above.`) +
       howStep(2, 'Reorder and delete', `${caps('↑')} ${caps('↓')} move between rows (${caps('Shift')}+click or ${caps('Shift')}+${caps('↑')} ${caps('↓')} selects a range), ${kbd('editLine')} edits, ${kbd('up')} ${kbd('down')} move rows; dragging the number column works too. ${kbd('remove')} deletes, ${kbd('undo')} / ${kbd('redo')} undo and redo.`) +
       howStep(3, 'Furigana', `${kbd('furi')} shows or hides it. When one reading belongs to several consecutive characters, use <code>｜今世《こんせ》</code> to mark where the base text starts.`) +
       howStep(4, 'Read what was missed', `Hold ${caps('Shift')} and drag around the text (as many areas as you like), then press ${caps('Space')} to read. ${caps('Esc')} clears the pending boxes.`),

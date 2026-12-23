@@ -64,7 +64,7 @@ aside{display:flex;flex-direction:column;min-height:0;min-width:0}
 #list{flex:1;overflow-y:auto;background:var(--field);list-style:none;min-height:0}
 #list li{display:grid;grid-template-columns:34px 1fr auto;border-bottom:1px solid var(--soft)}
 .n{display:flex;align-items:center;justify-content:center;padding:0;color:var(--dim);font-variant-numeric:tabular-nums;border-right:1px solid var(--soft);cursor:grab;touch-action:none}
-.t{padding:7px 12px 8px;font:var(--textsize,21px)/2.1 "Yu Gothic UI","Yu Gothic",sans-serif;min-width:0;overflow-wrap:anywhere;user-select:text;cursor:text;outline:none}
+.t{padding:7px 12px 8px;font:var(--textsize,21px)/2.1 "Yu Gothic UI","Yu Gothic",sans-serif;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;cursor:text;outline:none}
 .sfxbtn{align-self:start;margin:10px 8px 0 0;height:20px;padding:0 6px;border:1px solid var(--soft);border-radius:3px;background:none;color:var(--dim);
   font:600 10px/18px "Segoe UI",sans-serif;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .12s,background .12s,color .12s,border-color .12s}
 #list li:hover .sfxbtn,#list li.on .sfxbtn,.sfxbtn:focus-visible{opacity:1;pointer-events:auto}
