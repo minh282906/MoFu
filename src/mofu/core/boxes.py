@@ -154,7 +154,8 @@ def label_candidates(found: list[tuple], threshold: float, sfx_threshold: float 
 
 def reading_order(boxes: list[tuple], panels: list[tuple]) -> list[tuple]:
     """Manga order: panels as the page is cut (top to bottom, right to left), then inside a panel top to
-    bottom, except that a block standing wholly to the right of one before it is read first."""
+    bottom, except that a block standing wholly to the right of one before it is read first (by at least a
+    character when it starts below that one)."""
     if not boxes:
         return []
     if not panels:
@@ -181,7 +182,9 @@ def reading_order(boxes: list[tuple], panels: list[tuple]) -> list[tuple]:
             for j in range(i + 1, n):
                 b = group[j]
                 lower = b[1] - a[3]
-                if b[0] >= a[2] - 0.2 * ch and lower < max_lower:
+                # One bubble almost straight under another: a shift of under a character does not make it a new column
+                shift = ch if lower > -ch else -0.2 * ch
+                if b[0] >= a[2] + shift and lower < max_lower:
                     after[j].add(i)
                     indeg[i] += 1
                 else:

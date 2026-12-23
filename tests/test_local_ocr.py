@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 
 from mofu.core import panels as layout
-from mofu.core.boxes import contact_padded, drop_nested, label_candidates
+from mofu.core.boxes import contact_padded, drop_nested, label_candidates, reading_order
 from mofu.core.detectors import (
     DETECTOR_LABELS,
     DetectSettings,
@@ -1217,7 +1217,109 @@ class TestV020Upgrades(unittest.TestCase):
         self.assertEqual(exported, "/1.png\nセリフ\n")
 
 
+class TestSafetyNet(unittest.TestCase):
+    def test_net_word(self) -> None:
+        from mofu.core.reading_checks import net_word, same_reading
+
+        self.assertTrue(net_word("脱出ゲーム", 0.99, True))
+        self.assertTrue(net_word("カチャ", 0.9, True))
+        self.assertFalse(net_word("し", 0.99, True))         # a stroke of the art
+        self.assertFalse(net_word("くし", 0.87, True))
+        self.assertFalse(net_word("和奈", 0.69, True))
+        self.assertTrue(net_word("ド", 0.71, False))
+        self.assertFalse(net_word("バ", 0.37, False))
+        self.assertFalse(net_word("12", 0.99, False))        # a page number
+        self.assertTrue(same_reading("ヨロシク!", "ヨロシク！"))
+        self.assertFalse(same_reading("", ""))
+
+    def test_upright_quad(self) -> None:
+        from mofu.core.detectors import upright_quad
+
+        self.assertIsNone(upright_quad([[0, 0], [200, 0], [200, 40], [0, 40]]))
+        slope = [[0, 0], [160, 120], [136, 152], [-24, 32]]    # 200 x 40, running down to the right
+        tl, tr, br, bl = upright_quad(slope)
+        self.assertAlmostEqual(tl[0], bl[0])                   # the ends stand upright
+        self.assertAlmostEqual(tr[0], br[0])
+        self.assertAlmostEqual((tr[1] - tl[1]) / (tr[0] - tl[0]), 0.75, places=3)
+
+    def test_net_keeps_only_new_text_both_readers_agree_on(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        from types import SimpleNamespace
+
+        ocr = LocalOcr(use_gpu=False)
+        ocr._row_quads = {}
+        boxes = [(10, 10, 60, 110, 0.9, "bubble"), (200, 10, 260, 110, 0.9, "object"), (400, 10, 460, 110, 0.9, "sfx")]
+        ocr._moji_detector = lambda: SimpleNamespace(detect=lambda image, floor: boxes)
+        ocr._ppocr_detector = lambda: None
+        seen = iter([("渋谷", [0.9, 0.9]), ("ドン", [0.9, 0.9])])
+        ocr._read_scored = lambda picture: next(seen)
+        opinions = iter(["渋谷", "トン"])
+        ocr._vlm_text = lambda picture: next(opinions)
+        found: list = [("セリフ", (10, 10, 60, 110), False)]
+        with ThreadPoolExecutor(1) as pool:
+            ocr._safety_net(Image.new("RGB", (600, 200), "white"), [(10, 10, 60, 110)], [], pool, found)
+        self.assertEqual(found[1:], [("渋谷", (200, 10, 260, 110), True)])
+
+    def test_a_letter_lent_by_a_label_found_later_is_dropped(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        speech, label = (10, 10, 110, 110), (90, 100, 130, 115)
+        ocr = LocalOcr(use_gpu=False)
+        ocr._furigana = lambda image, gray, box, text: text.replace("日本", "｜日本《にっぽん》")
+
+        def run(again: str) -> str:
+            ocr._read_speech = lambda crop, gray, box: again
+            found: list = [["そのために横｜日本《にっぽん》を", speech, False], ("横須賀基地", label, True)]
+            with ThreadPoolExecutor(1) as pool:
+                ocr._drop_label_letters(Image.new("RGB", (200, 200), "white"), {0: (speech, speech)}, pool, found)
+            return found[0][0]
+
+        self.assertEqual(run("そのために日本を"), "そのために｜日本《にっぽん》を")
+        self.assertEqual(run("そのため日本を"), "そのために横｜日本《にっぽん》を")      # a letter of the speech went too
+        self.assertEqual(run("そのために目本を"), "そのために横｜日本《にっぽん》を")    # read otherwise
+
+    def test_complete_line_adds_the_letter_cut_off(self) -> None:
+        ocr = LocalOcr(use_gpu=False)
+        ocr._row_quads = {}
+        image, box = Image.new("RGB", (400, 400), "white"), (100, 100, 300, 260)
+        quad = [(100, 100), (300, 200), (300, 260), (100, 160)]
+        pts = [[100, 100], [300, 200], [300, 260], [100, 160]]
+        found = [("探偵学", (110, 100, 270, 250), False)]
+        ocr._complete_line(image, pts, quad, box, found, lambda picture, line: (0.9, "探偵学園"))
+        self.assertEqual(found, [("探偵学園", (100, 100, 300, 260), False)])
+        self.assertEqual(ocr._row_quads, {(100, 100, 300, 260): quad})
+        other = [("探偵学", (110, 100, 270, 250), False)]
+        ocr._complete_line(image, pts, quad, box, other, lambda picture, line: (0.9, "別の文字列"))
+        self.assertEqual(other, [("探偵学", (110, 100, 270, 250), False)])      # never swapped for something else
+        ocr._row_quads = {}
+        level = [[100, 100], [300, 100], [300, 160], [100, 160]]
+        same = [("探偵学", (110, 100, 270, 160), False)]
+        ocr._complete_line(image, level, None, (100, 100, 300, 160), same, lambda picture, line: (0.9, "探偵学"))
+        self.assertEqual(same, [("探偵学", (110, 100, 270, 160), False)])      # read alike: the box is left alone
+
+
 class TestV025Fixes(unittest.TestCase):
+    def test_reading_order_bubble_almost_straight_below(self) -> None:
+        # Median short side 60, so one character is about 20 px
+        upper, under, clear = (100, 100, 160, 300), (165, 310, 225, 500), (200, 310, 260, 500)
+        page = [(0, 0, 1000, 1000)]
+        self.assertEqual(reading_order([under, upper], page), [upper, under])     # 5 px to the right: top first
+        self.assertEqual(reading_order([clear, upper], page), [clear, upper])     # its own column: right first
+        beside = (165, 200, 225, 400)
+        self.assertEqual(reading_order([upper, beside], page), [beside, upper])   # side by side: right first
+
+    def test_sort_detected_panels_slanted_gutter(self) -> None:
+        from mofu.core import panels
+
+        # Three tall panels side by side with slanted gutters: the rectangles overlap and the left one starts highest
+        right, middle, left = (831, 257, 1234, 1618), (570, 165, 936, 1442), (0, 35, 617, 1386)
+        self.assertEqual(panels.sort_detected_panels([left, right, middle], 1920, 1350), [right, middle, left])
+
+        # A tall panel beside a stack: finish it before the stack on its left
+        top, tall = (104, 91, 1030, 668), (376, 689, 804, 1462)
+        far, l1, l2 = (807, 682, 1031, 1487), (96, 685, 421, 1110), (99, 1091, 448, 1491)
+        self.assertEqual(panels.sort_detected_panels([l1, l2, far, top, tall], 1600, 1114), [top, far, tall, l1, l2])
+
     def test_sort_detected_panels_staggered_and_inset(self) -> None:
         from mofu.core import panels
 
@@ -1545,6 +1647,36 @@ class TestV025Fixes(unittest.TestCase):
         self.assertEqual(events, ["send1", "close", "start:cuda", "send2"])
         self.assertEqual(sent_sizes[0], (800, 600))
         self.assertLessEqual(max(sent_sizes[1]), 720)
+
+    def test_furi_model_asks_again_when_the_server_was_not_reached(self) -> None:
+        import urllib.error
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from mofu.core.furi_model import FuriganaModel
+
+        fm = FuriganaModel(Path("."))
+        fm.close = lambda: self.fail("a server that is running is kept")
+        tries: list[int] = []
+
+        def fake_send(_img: Image.Image, _prompt: str, _max_tokens: int) -> str:
+            tries.append(1)
+            if len(tries) == 1:
+                raise urllib.error.URLError("timed out")
+            return "ok"
+
+        fm._send_once = fake_send
+        with mock.patch("mofu.core.furi_model._log_furi"):
+            fm._process = SimpleNamespace(poll=lambda: None)
+            self.assertEqual(fm.ask(Image.new("RGB", (80, 60)), "OCR2:", 64), "ok")
+            self.assertEqual(len(tries), 2)
+            tries.clear()
+            fm._process = SimpleNamespace(poll=lambda: 1)          # the server is gone: say so, do not ask again
+            with self.assertRaises(urllib.error.URLError):
+                fm.ask(Image.new("RGB", (80, 60)), "OCR2:", 64)
+        self.assertEqual(len(tries), 1)
+        fm._process = None
 
     def test_furigana_skips_2x_for_large_crop_and_caps_closer_at_720(self) -> None:
         ocr = LocalOcr()

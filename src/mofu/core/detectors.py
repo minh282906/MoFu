@@ -197,6 +197,50 @@ class PpOcrV5Detector:
         return quads
 
 
+class MojiDetector:
+    """ImSakushi/typer-text-detect (Moji v5): lettering outside balloons, sound effects and writing on things."""
+
+    NAMES = ("bubble", "free", "sfx", "object")
+
+    def __init__(self, session: Any) -> None:
+        self.session = session
+
+    def detect(self, image: Image.Image, floor: float, size: int = 1280) -> list[tuple]:
+        """[(x1, y1, x2, y2, confidence, one of NAMES)] in image pixels."""
+        scale = size / max(image.size)
+        w, h = max(1, round(image.width * scale)), max(1, round(image.height * scale))
+        canvas = np.full((-(-h // STRIDE) * STRIDE, -(-w // STRIDE) * STRIDE, 3), 114, np.uint8)
+        canvas[:h, :w] = cv2.resize(np.asarray(image.convert("RGB")), (w, h), interpolation=cv2.INTER_AREA)
+        tensor = (canvas.astype(np.float32) / 255.0).transpose(2, 0, 1)[None]
+        rows = self.session.run(["output0"], {"images": tensor})[0][0].T
+        rows = rows[rows[:, 4:8].max(axis=1) >= floor]
+        if not len(rows):
+            return []
+        conf = rows[:, 4:8].max(axis=1)
+        boxes = np.stack([rows[:, 0] - rows[:, 2] / 2, rows[:, 1] - rows[:, 3] / 2, rows[:, 2], rows[:, 3]], axis=1) / scale
+        keep = np.array(cv2.dnn.NMSBoxes(boxes.tolist(), conf.tolist(), floor, 0.7)).flatten()
+        return [(float(boxes[i][0]), float(boxes[i][1]), float(boxes[i][0] + boxes[i][2]), float(boxes[i][1] + boxes[i][3]),
+                 float(conf[i]), self.NAMES[int(rows[i, 4:8].argmax())]) for i in keep]
+
+
+def upright_quad(pts: list[list[float]]) -> list[tuple[float, float]] | None:
+    """Corners of a line drawn on a slanted wall or sign: it runs along the slope while its strokes stay upright.
+    None when the line is level or steep."""
+    p = cv2.boxPoints(cv2.minAreaRect(np.array(pts, dtype=np.float32)))
+    along, across = p[1] - p[0], p[2] - p[1]
+    if np.hypot(*along) < np.hypot(*across):
+        along, across = across, along
+    slope = float(np.degrees(np.arctan(along[1] / along[0]))) if abs(along[0]) > 1e-3 else 90.0
+    if not 8 < abs(slope) < 60:
+        return None
+    cx, cy = (float(v) for v in p.mean(axis=0))
+    half_w = float(abs(along[0]) + abs(across[0])) / 2
+    rise = half_w * float(along[1] / along[0])
+    half_h = float(np.hypot(*across)) / 2 / float(np.cos(np.radians(slope)))
+    return [(cx - half_w, cy - rise - half_h), (cx + half_w, cy + rise - half_h),
+            (cx + half_w, cy + rise + half_h), (cx - half_w, cy - rise + half_h)]
+
+
 ONNX_DETECTORS = {
     "ogkalu": (RtDetrDetector, Path("ogkalu") / "detector.onnx"),
 }

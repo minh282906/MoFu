@@ -549,8 +549,25 @@ class TestListedFurigana(unittest.TestCase):
         out = ruby.attach("仰る", ["おしゃ"], lambda: "｜仰《おっしゃ》る", lambda: ["おしゃ"], places=lambda: [(0, 1)])
         self.assertEqual(out, "｜仰《おっしゃ》る")
         # nothing saw it: what was listed stays, nothing is made up
+        out = ruby.attach("仰る", ["おつじゃ"], lambda: "｜仰《おっしゃ》る", lambda: ["おしゃ"], places=lambda: [(0, 1)])
+        self.assertEqual(out, "｜仰《おっしゃ》る")          # a voicing mark too many, and the strips saw none
+        out = ruby.attach("仰る", ["おつじゃ"], lambda: "仰る", lambda: ["おしゃ"], places=lambda: [(0, 1)])
+        self.assertEqual(out, "仰る")                       # no other look saw it: never made up
         out = ruby.attach("仰る", ["おしゃ"], lambda: "仰る", lambda: ["おしゃ"], places=lambda: [(0, 1)])
         self.assertEqual(out, "｜仰《おしゃ》る")
+
+    def test_a_reading_with_print_beside_it_is_still_corrected_by_a_better_look(self) -> None:
+        # one listed piece a kanji: the print stands for it, and the closer look has the kana it dropped
+        out = ruby.attach("完璧", ["かん", "き"], lambda: "完璧", lambda: ["かんべき"], places=lambda: [(0, 2)])
+        self.assertEqual(out, "｜完璧《かんべき》")
+        out = ruby.attach("出来る", ["て", "き"], lambda: "｜出来《でさ》る", lambda: ["でき"], places=lambda: [(0, 2)])
+        self.assertEqual(out, "｜出来《でき》る")
+        # only the strip over the two kanji saw the voicing: き is not left on 来 alone
+        out = ruby.attach("出来たら", ["て", "き"], lambda: "｜出来《でき》たら", lambda: ["て", "き"], places=lambda: [])
+        self.assertEqual(out, "｜出来《でき》たら")
+        # the closer look agrees with the author's own reading: it stays
+        out = ruby.attach("風邪", ["か", "ぜ"], lambda: "風邪", lambda: ["かぜ"], places=lambda: [(0, 2)])
+        self.assertEqual(out, "｜風邪《かぜ》")
 
     def test_the_number_is_taken_in_when_the_reading_is_for_it_and_the_counter_together(self) -> None:
         self.assertEqual(ruby.attach("1人で", ["ひとり"], lambda: "1人で"), "｜1人《ひとり》で")

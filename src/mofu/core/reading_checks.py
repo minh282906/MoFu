@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 
 LONE_EFFECT_CONF = 0.55        # a sound effect read as one letter needs the detector to be this sure
 
@@ -32,6 +33,22 @@ _MARKS = re.compile(r"[\s.…‥・]")
 _JAPANESE = re.compile(r"[぀-ヿ一-鿿]")
 REGION_VLM_MIN_PROB = 0.50
 REGION_VLM_MEAN_PROB = 0.65
+
+
+def same_reading(first: str, second: str) -> bool:
+    """Both readers saw the same letters, whatever the marks and spaces."""
+    a, b = ("".join(c for c in unicodedata.normalize("NFKC", t) if c.isalnum() or c == "ー") for t in (first, second))
+    return bool(a) and a == b
+
+
+def net_word(text: str, mean_prob: float, line: bool) -> bool:
+    """Whether lettering only the safety net found is worth keeping. Strokes of the art read as one stray kana, so a
+    single letter must be sure, and a bare line needs two letters with a kanji or three kana."""
+    letters = re.findall(r"[ぁ-ゖァ-ヺ一-鿿々]", text)
+    if not line:
+        return bool(letters) and (len(letters) > 1 or mean_prob >= 0.7)
+    kanji = any(c >= "一" or c == "々" for c in letters)
+    return mean_prob >= 0.75 and len(letters) >= (2 if kanji else 3)
 
 
 def effect_choice(mine: str, theirs: str) -> str:

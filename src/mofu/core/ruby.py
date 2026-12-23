@@ -12,7 +12,7 @@ import json
 import re
 import unicodedata
 from collections import Counter
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any, Callable
 
@@ -479,6 +479,9 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
         if known and not gloss:
             return 3 + n + (1 if span in spots else 0)
         best = 1 + 0.3 * n if known else None
+        # the strip over just these kanji reads the same but for voicing, in a way the dictionary knows (でき, てき)
+        if any((x, y) == span and _bare(seen) == _bare(sound) and _can_read(base, _loose(seen)) for (x, y), seen in marked):
+            return 3 + n
         for (x, y), seen in marked:
             if x < span[1] and span[0] < y:
                 alike = like(sound, seen)
@@ -928,6 +931,9 @@ def _believable(text: str, found: list, located: Callable[[], str],
         return span not in trusted and _unusual(text, span, reading)
 
     if not any(unknown(span, reading) for span, _, reading in found):
+        # small print stands by a trusted reading, so it stays, but a closer look may still correct it (かんき, かんべき)
+        if again and any(_unusual(text, span, reading) for span, _, reading in found):
+            return _settled(text, found, _listed_words(again(), text), partial(_unusual, text))
         return found
     seen = [span for span, _ in _marks_in(located())]
     doubted = [(span, reading) for span, _, reading in found
@@ -937,7 +943,7 @@ def _believable(text: str, found: list, located: Callable[[], str],
     repeated = _loose("".join(closer))
     used = {_loose(reading) for _, _, reading in found}
     if closer:
-        found = _settled(text, found, closer, unknown)
+        found = _settled(text, found, closer, partial(_unusual, text))
     if strips:
         found = _with_tsu(text, found, unknown, strips)
     kept = []
@@ -980,15 +986,18 @@ def _closer_candidates(closer: list[str]) -> list[str]:
 
 
 def _with_tsu(text: str, found: list, unknown: Callable, strips: Callable[[], str]) -> list:
-    """A reading still unknown that a っ somewhere would make known (おしゃ over 仰): the strips are read, and their
-    reading of the same characters is taken if it has that っ. Nothing is written that no look saw."""
+    """A reading still unknown that a っ somewhere, or other voicing marks, would make known (おしゃ or おつじゃ over
+    仰): the strips are read, and their reading of the same characters is taken if it differs by just that. Nothing is
+    written that no look saw."""
     out = list(found)
     for span, k, reading in found:
         base, sound = text[span[0]:span[1]], _loose(reading)
-        if not unknown(span, reading) or not any(_can_read(base, sound[:i] + "つ" + sound[i:]) for i in range(len(sound) + 1)):
+        if not unknown(span, reading) or not (
+                _can_read_bare(base, _bare(reading))
+                or any(_can_read(base, sound[:i] + "つ" + sound[i:]) for i in range(len(sound) + 1))):
             continue
         seen = dict(_marks_in(strips())).get(span)
-        if seen and _adds_tsu(seen, reading) and _can_read(base, _loose(seen)):
+        if seen and (_adds_tsu(seen, reading) or _bare(seen) == _bare(reading)) and _can_read(base, _loose(seen)):
             out = [(s, j, seen if (s, j) == (span, k) else r) for s, j, r in out]
     return out
 

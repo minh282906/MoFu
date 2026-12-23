@@ -10,6 +10,7 @@ the models are first loaded.
 
 from __future__ import annotations
 
+import difflib
 import math
 import os
 import re
@@ -45,6 +46,7 @@ from mofu.core.detectors import (
     DARK_BORDER,
     ONNX_DETECTORS,
     DetectSettings,
+    MojiDetector,
     PpOcrV5Detector,
     border_dark_share,
     decode_detections,
@@ -55,6 +57,7 @@ from mofu.core.detectors import (
     recommended,
     split_dot_columns,
     tighten_to_ink,
+    upright_quad,
 )
 from mofu.core.furi_model import COMMIT_NEEDED_GB as FURIGANA_NEEDS_GB
 from mofu.core.furi_model import FuriganaModel
@@ -69,7 +72,9 @@ from mofu.core.reading_checks import (
     effect_choice,
     gibberish,
     looped,
+    net_word,
     region_choice,
+    same_reading,
     weak_effect,
 )
 
@@ -102,6 +107,8 @@ _LIST_LEAD = frozenset("・•●○■□◆◇▼▶★☆※①②③④⑤�
 BLUSH_CHARS = set("ハノミシソツン/\\|｜一二三ー")
 DETECTOR_FILE = "hayai-yolo26l-seg.onnx"
 PPOCR_SUBPATH = Path("ppocrv5") / "det.onnx"
+MOJI_SUBPATH = Path("moji") / "v5.onnx"
+MOJI_FLOOR = 0.2               # low: whatever it adds must then be read alike by both readers
 OCR_FOLDER = "hayai-onnx"
 READER_PRECISION = "int8"      # what the model's author ships for processors
 REGION_MIN_SIDE = 320          # a marked area is shown to the detector no smaller than this
@@ -175,6 +182,7 @@ class LocalOcr:
         self._extra: dict[str, Any] = {}                  # other detectors, loaded when first chosen
         self._ppocr: PpOcrV5Detector | None = None
         self._ppocr_missing: bool = False
+        self._moji: MojiDetector | None = None
         self._furi = FuriganaModel(self.folder)
         self._furi_last = 0.0
         self._furi_timer: threading.Timer | None = None
@@ -398,6 +406,7 @@ class LocalOcr:
             self._detector, self.device_name = session, name
             self._extra.clear()                                 # loaded again, on the card, when next used
             self._ppocr = None
+            self._moji = None
 
     def devices(self) -> dict | None:
         """What each part runs on, for the window to show. None until the models are in."""
@@ -1384,6 +1393,7 @@ class LocalOcr:
         pool = self._furi_worker() if self.furigana else None
         pending: list = []
         found = []
+        read_from: dict[int, tuple] = {}         # speech in found -> (its box, the crop it was read from)
 
         def read_one_speech(box: tuple) -> None:
             if is_tight(box):
@@ -1453,6 +1463,7 @@ class LocalOcr:
                     return
             if text:
                 found.append([text, box, False])
+                read_from[len(found) - 1] = (box, crop_box)
                 if pool:                       # the model answers while the next block is read
                     left_lim = max(
                         (int(box[0]) - 1 for o in ordered_boxes
@@ -1528,6 +1539,9 @@ class LocalOcr:
         for entry in found:                     # speech boxes take in the small print beside them, read or not
             if isinstance(entry, list) and entry[1] not in self._row_quads:
                 entry[1] = ruby.box_with_furigana(gray, entry[1], entry[0], [b for b in ordered_boxes if b != entry[1]])
+        if self.sfx and not region_check and pool:
+            self._safety_net(image, ordered_boxes, effects, pool, found)
+            self._drop_label_letters(image, read_from, pool, found)
         return self._join_letters(image, [tuple(entry) for entry in found])
 
     def _color_sfx_supplement(self, image: Image.Image, gray: np.ndarray, ordered_boxes: list[tuple],
@@ -1562,6 +1576,107 @@ class LocalOcr:
             if any(c.isalpha() for c in txt) and not weak_effect(txt, score):
                 found.append((txt, qbox, True))
                 existing.append(qbox)
+
+    def _moji_detector(self) -> MojiDetector | None:
+        path = self.folder / MOJI_SUBPATH
+        if self._moji is None and path.is_file():
+            self._moji = MojiDetector(self._onnx_session(path)[0])
+        return self._moji
+
+    def _safety_net(self, image: Image.Image, ordered_boxes: list[tuple], effects: list[tuple],
+                    pool: ThreadPoolExecutor, found: list) -> None:
+        """Lettering every detector so far missed: signs, asides, small effects. Whole blocks from Moji first, then
+        single lines from PP-OCRv5, which also sees signs drawn in perspective. Kept only when both readers agree."""
+        moji, pp = self._moji_detector(), self._ppocr_detector()
+        taken = [tuple(b[:4]) for b in [*ordered_boxes, *effects, *(entry[1] for entry in found)]]
+
+        def is_new(box: tuple, share: float) -> bool:
+            return not any(overlap_area(box, t) >= share * max(1, min(area(box), area(t))) for t in taken)
+
+        def read(picture: Image.Image, line: bool) -> tuple[float, str]:
+            text, probs = self._read_scored(picture)
+            mean = sum(probs) / len(probs) if probs else 0.0
+            if not net_word(text, mean, line) or not same_reading(text, pool.submit(self._vlm_text, picture).result()):
+                return 0.0, ""
+            return mean, text
+
+        blocks = [tuple(int(v) for v in b[:4]) for b in moji.detect(image, MOJI_FLOOR)] if moji else []
+        blocks = sorted((b for b in blocks if area(b) > 0 and is_new(b, 0.5)), key=area, reverse=True)
+        for box in blocks:                                      # the largest first: its parts are then taken
+            if not is_new(box, 0.5):
+                continue
+            wide = box[2] - box[0] >= WIDE_EFFECT * (box[3] - box[1])
+            others = taken + [b for b in blocks if b != box]
+            _, text = read(image.crop(box if wide else contact_padded(box, others, *image.size, 0.35)), False)
+            if text:
+                found.append((text, box, True))
+                taken.append(box)
+        for pts, _, _ in pp.detect_quads(image) if pp else []:
+            box = (int(min(p[0] for p in pts)), int(min(p[1] for p in pts)),
+                   int(max(p[0] for p in pts)), int(max(p[1] for p in pts)))
+            if min(box[2] - box[0], box[3] - box[1]) < 14:
+                continue
+            quad = upright_quad(pts)
+            if not is_new(box, 0.3):
+                self._complete_line(image, pts, quad, box, found, read)
+                continue
+            best = (*read(self._deskew_quad(image, pts), True), None)
+            if quad:
+                best = max(best, (*read(self._perspective_crop(image, quad)[0], True), quad), key=lambda r: r[0])
+            if best[1]:
+                found.append((best[1], box, True))
+                taken.append(box)
+                if best[2]:
+                    self._row_quads[box] = best[2]
+
+    def _drop_label_letters(self, image: Image.Image, read_from: dict[int, tuple], pool: ThreadPoolExecutor,
+                            found: list) -> None:
+        """A label found after the speech beside it was read may have lent it a letter (そのために横日本を beside
+        横須賀基地). That speech is read again with the label blanked out, and only the label's own letters may go."""
+        labels = [(entry[0], entry[1]) for entry in found if entry[2]]
+        for index, (box, crop_box) in read_from.items():
+            old, shown_box, sfx = found[index]
+            plain = ruby.MARKED.sub(r"\1", old)
+            for label, there in labels:
+                if (not overlap_area(box, there) or area(there) > INTRUDING_SPEECH_AREA * area(box)
+                        or not set(_MARKS.sub("", label)) & set(plain)):
+                    continue
+                shown = image.copy()
+                shown.paste((255, 255, 255), tuple(int(v) for v in there))
+                gray = np.asarray(shown.convert("L"), dtype=np.uint8)
+                text = self._read_speech(shown.crop(crop_box), gray, box)
+                steps = difflib.SequenceMatcher(None, plain, text, autojunk=False).get_opcodes()
+                gone = "".join(plain[a:b] for kind, a, b, _, _ in steps if kind == "delete")
+                if gone and set(gone) <= set(label) and all(kind in ("equal", "delete") for kind, *_ in steps):
+                    found[index] = [pool.submit(self._furigana, shown, gray, box, text).result(), shown_box, sfx]
+                    break
+
+    def _complete_line(self, image: Image.Image, pts: list[list[float]], quad: list | None, box: tuple, found: list,
+                       read: Callable[[Image.Image, bool], tuple[float, str]]) -> None:
+        """A line already read, seen whole by the line finder: add a letter the block had cut off, and outline a
+        sign in perspective as it is drawn."""
+        inside = [i for i, entry in enumerate(found) if overlap_area(box, entry[1]) >= 0.2 * area(entry[1])]
+        if len(inside) != 1:
+            return
+        text, old, sfx = found[inside[0]]
+        tall = box[3] - box[1] >= box[2] - box[0]
+        length, had = (box[3] - box[1], old[3] - old[1]) if tall else (box[2] - box[0], old[2] - old[0])
+        if "《" in text or old in self._row_quads or overlap_area(box, old) < 0.7 * area(old):
+            return
+        if quad is None and length < 1.08 * had:
+            return
+        picture = self._perspective_crop(image, quad)[0] if quad else self._deskew_quad(image, pts)
+        whole = read(picture, True)[1]
+        if same_reading(whole, text):
+            if quad is None:
+                return                                          # nothing was cut off: the box stays as it was
+            whole = text
+        elif not (len(whole) > len(text) >= 2 and (whole.startswith(text) or whole.endswith(text))):
+            return
+        joined = (min(box[0], old[0]), min(box[1], old[1]), max(box[2], old[2]), max(box[3], old[3]))
+        found[inside[0]] = (whole, joined, sfx)
+        if quad:
+            self._row_quads[joined] = quad
 
     def _join_letters(self, image: Image.Image, found: list[tuple]) -> list[tuple]:
         """Letters of one word drawn far apart come as separate effects ("ド" ... "ン"). Two of them are one

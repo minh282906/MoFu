@@ -202,7 +202,15 @@ class FuriganaModel:
                 Image.Resampling.LANCZOS,
             )
         try:
-            return self._send_once(img, prompt, max_tokens)
+            try:
+                return self._send_once(img, prompt, max_tokens)
+            except urllib.error.HTTPError:
+                raise
+            except urllib.error.URLError as exc:            # not reached: one missed connection must not lose the page
+                _log_furi(f"no connection for prompt={prompt!r}: {exc.reason!r}")
+                if not self.running:
+                    raise
+                return self._send_once(img, prompt, max_tokens)
         except urllib.error.HTTPError as exc:
             detail = ""
             try:

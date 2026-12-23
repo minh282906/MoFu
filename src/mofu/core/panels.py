@@ -415,7 +415,13 @@ def sort_detected_panels(panels: list[tuple[int, int, int, int]], height: int, w
                 b = eroded[j]
                 ov_x = min(a[2], b[2]) > max(a[0], b[0])
                 ov_y = min(a[3], b[3]) > max(a[1], b[1])
-                if (a[3] <= b[1] and ov_x) or (a[0] >= b[2] and ov_y):
+                # Slanted gutter: the rectangles of side-by-side panels overlap a little, so the right one still goes first
+                p, q = items[i], items[j]
+                ox = min(p[2], q[2]) - max(p[0], q[0])
+                oy = min(p[3], q[3]) - max(p[1], q[1])
+                beside = (0 < ox <= 0.4 * min(p[2] - p[0], q[2] - q[0]) and oy >= 0.5 * min(p[3] - p[1], q[3] - q[1])
+                          and p[0] + p[2] > q[0] + q[2])
+                if (a[3] <= b[1] and ov_x) or (a[0] >= b[2] and ov_y) or beside:
                     after[i].add(j)
                     indeg[j] += 1
         remaining = set(range(n))
