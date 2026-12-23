@@ -90,6 +90,14 @@ class TestNestedBoxes(unittest.TestCase):
         never = mock.Mock(side_effect=AssertionError)
         self.assertEqual(ruby.small_tsu("｜毎月《まいつき》｜使《つか》う", never), "｜毎月《まいつき》｜使《つか》う")
 
+    def test_a_half_read_word_is_taken_from_a_look_that_reads_all_of_it(self) -> None:
+        half = "｜級《きゅう》が｜依頼《いらい》料の｜高《たか》い"
+        self.assertEqual(ruby.fuller(half, "｜級《きょう》が｜依頼料《いらいりょう》の高い"),
+                         "｜級《きゅう》が｜依頼料《いらいりょう》の｜高《たか》い")
+        self.assertEqual(ruby.fuller(half, "級が｜依頼料《いらいきょう》の高い"), half)
+        self.assertEqual(ruby.fuller("二｜面性《めんせい》が", "二｜面性《めんせい》が"), "二｜面性《めんせい》が")
+        self.assertEqual(ruby.half_read("｜毎月《まいつき》の本"), [])      # a word with no kana at all is not half read
+
     def test_kana_set_far_apart_beside_a_kanji_are_drawn_together(self) -> None:
         """つ   う over 痛 was read っちう: with the two close together it is read right."""
         def page(second: int) -> tuple:

@@ -1042,6 +1042,28 @@ def closed_up(page: Image.Image, gray: np.ndarray, box: tuple, text: str) -> Ima
     return out
 
 
+def half_read(marked: str) -> list[tuple[int, int]]:
+    """The runs of kanji in the plain text of marked where some have a reading and some have none (依頼《いらい》料)."""
+    on = {i for (a, b), _ in _marks_in(marked) for i in range(a, b)}
+    return [m.span() for m in KANJI.finditer(MARKED.sub(r"\1", marked))
+            if any(i in on for i in range(*m.span())) and not all(i in on for i in range(*m.span()))]
+
+
+def fuller(marked: str, nearer: str) -> str:
+    """marked, with each half-read word taken from nearer (another look at the same text) where that one reads all
+    of it, in ways the dictionary knows. Everything else stays as it was."""
+    text = MARKED.sub(r"\1", marked)
+    marks, others = _marks_in(marked), _marks_in(nearer)
+    for a, b in half_read(marked):
+        word = [(s, r) for s, r in others if s[0] < b and a < s[1]]
+        if (sum(y - x for (x, y), _ in word) == b - a and all(a <= x and y <= b for (x, y), _ in word)
+                and all(_can_read(text[x:y], _loose(r)) for (x, y), r in word)):
+            marks = [(s, r) for s, r in marks if not (s[0] < b and a < s[1])] + word
+    for (x, y), reading in sorted(marks, reverse=True):
+        text = f"{text[:x]}｜{text[x:y]}《{reading}》{text[y:]}"
+    return text
+
+
 def accounted(text: str) -> int:
     """How many characters of marked text carry a reading the dictionary knows for them."""
     return sum(len(m[1]) for m in MARKED.finditer(text) if _can_read(m[1], _loose(m[2])))

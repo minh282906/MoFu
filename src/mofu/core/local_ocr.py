@@ -374,10 +374,17 @@ class LocalOcr:
             closed = ruby.closed_up(image, gray, box, text)
             for edge in (crop_x2, x2 + pad, x2 + 4 * pad) if closed is not None else ():
                 look = closed.crop((crop_x1, max(0, y1 - top_pad), min(image.width, edge), min(image.height, y2 + pad)))
-                nearer = ruby.attach(text, self._furi.readings(look), lambda: text)
+                nearer = ruby.attach(text, self._furi.readings(look), lambda: text, None, lambda: [])
                 if ruby.accounted(nearer) == len(text):
                     attached = nearer
                     break
+        # A word read only in part (依頼《いらい》料): a few pixels more or less around the block change what is read.
+        for wide, tall in ((3, 3), (5, 5), (9, 3), (3, 9), (7, 8)):
+            if not ruby.half_read(attached):
+                break
+            look = image.crop((max(0, crop_x1 - wide), max(0, y1 - top_pad - tall),
+                               min(image.width, crop_x2 + wide), min(image.height, y2 + pad + tall)))
+            attached = ruby.fuller(attached, ruby.attach(text, self._furi.readings(look), lambda: text, None, lambda: []))
         if self._line_helper() is not None:
             attached = ruby.settle(attached, lambda t: by_strips(t, True), lambda t: by_strips(t, False))
 
