@@ -560,6 +560,11 @@ class TestListedFurigana(unittest.TestCase):
         effect = (*lump[:5], 1)
         self.assertEqual(drop_lumps([effect], rows), [effect])
 
+    def test_a_reading_seen_over_more_than_the_word_keeps_its_marks(self) -> None:
+        given, plain = "｜沢辺《さわべ》｜有司《ゆうじ》", lambda text: text
+        self.assertEqual(ruby.settle(given, lambda _: "｜沢辺有司《ベゆうじ》", plain), given)                 # a name, not 有司 ゆうし
+        self.assertEqual(ruby.settle("｜完璧《かんべき》", lambda _: "｜完璧《かんぺき》", plain), "｜完璧《かんぺき》")
+
     def test_a_name_of_ones_is_no_dash(self) -> None:
         for given, wanted in (("｜金田《きんだ》――一｜探偵《いちはじめ》です", "｜金田《きんだ》｜一一《いちはじめ》探偵です"),
                               ("金田ー｜探偵《いち》", "金田｜一《いち》探偵"), ("本当――｜一番《いちばん》", "本当――｜一番《いちばん》"),

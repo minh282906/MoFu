@@ -1022,7 +1022,9 @@ def settle(marked: str, second: Callable[[str], str], third: Callable[[str], str
             # print clear enough for another reader to see the same, over the word or kanji by kanji, is the author's
             # (神道《しんどう》): it stays
             others = ["".join(r for s, r in seen if span[0] <= s[0] and s[1] <= span[1]) for seen in (two, _marks_in(third(text)))]
-            if loose not in map(_loose, others):
+            # or as a part of what it laid over more than this word (ベゆうじ on 沢辺有司, for 有司《ゆうじ》)
+            wider = any(s[0] <= span[0] and span[1] <= s[1] and loose in _loose(r) for seen in (two, _marks_in(third(text))) for s, r in seen)
+            if loose not in map(_loose, others) and not wider:
                 # the small っ of 一掃《いっそう》 too, where another reader saw that end of it as it is said
                 reading = better if any(o and better.endswith(o) for o in others) else _marks_of(reading, better)
         elif not beside(two, span) and not _can_read(base, loose):
