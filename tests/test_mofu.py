@@ -560,6 +560,17 @@ class TestListedFurigana(unittest.TestCase):
         effect = (*lump[:5], 1)
         self.assertEqual(drop_lumps([effect], rows), [effect])
 
+    def test_a_name_of_ones_is_no_dash(self) -> None:
+        for given, wanted in (("｜金田《きんだ》――一｜探偵《いちはじめ》です", "｜金田《きんだ》｜一一《いちはじめ》探偵です"),
+                              ("金田ー｜探偵《いち》", "金田｜一《いち》探偵"), ("本当――｜一番《いちばん》", "本当――｜一番《いちばん》"),
+                              ("本当――｜探偵《たんてい》", "本当――｜探偵《たんてい》")):
+            self.assertEqual(ruby.ones_not_dashes(given), wanted)
+
+    def test_the_speaker_is_a_word_of_its_own(self) -> None:
+        for given, wanted in (("あの｜日俺《ひおれ》の", "あの｜日《ひ》｜俺《おれ》の"), ("｜私怖《わたしこわ》い", "｜私《わたし》｜怖《こわ》い"),
+                              ("｜私達《わたしたち》", "｜私達《わたしたち》"), ("｜私立《しりつ》", "｜私立《しりつ》"), ("｜俺《おれ》", "｜俺《おれ》")):
+            self.assertEqual(ruby.part_pronouns(given), wanted)
+
     def test_furigana_seam_does_not_cut_a_word(self) -> None:
         for given, wanted in (
             ("この｜人漫《ひとまん》｜画好《がず》きの", "この｜人《ひと》｜漫画好《まんがず》きの"),
@@ -1387,6 +1398,24 @@ class TestTables(unittest.TestCase):
         rows = self.read(self.ROWS)
         self.assertEqual([text for text, _ in rows], ["50 100"] * 3)
         self.assertEqual(rows[0][1], [(10, 10), (300, 10), (300, 41), (10, 41)])
+
+    def test_a_column_of_short_lines_is_read_line_by_line(self):
+        engine = LocalOcr.__new__(LocalOcr)
+        def column(*starts):
+            page = np.full((400, 150), 255, np.uint8)
+            for k in range(8):
+                for x in starts:
+                    page[10 + 40 * k:40 + 40 * k, x:x + 25] = 0
+            return Image.fromarray(page)
+
+        texts = iter([f"第{k}話" for k in range(1, 7)] + ["番外編"] * 2)
+        engine._read_text = lambda crop: next(texts)
+        rows = engine._numbered_lines(column(10, 40, 70, 125))                         # 第, 1, 話 and a piece of the next column
+        self.assertEqual([text for text, _ in rows], ["第1話", "第2話", "第3話", "第4話", "第5話", "第6話", "番外編", "番外編"])
+        self.assertEqual(rows[0][1], [(10, 10), (95, 10), (95, 40), (10, 40)])
+        engine._read_text = lambda crop: "そうだな"
+        self.assertEqual(engine._numbered_lines(column(10, 40, 70)), [])               # prose
+        self.assertEqual(engine._numbered_lines(column(10)), [])                       # upright letters set apart
 
     def test_a_second_box_on_the_same_letters_is_read_once(self):
         rows = self.read(self.ROWS + [(20, 12, 45, 38)])

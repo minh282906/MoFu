@@ -84,6 +84,7 @@ from mofu.core.reading_checks import (
     referee,
     region_choice,
     same_reading,
+    seen_closer,
     unshared_choice,
     weak_effect,
 )
@@ -439,10 +440,21 @@ class LocalOcr:
         """text, read from an upright block, with single characters put right by the two other readers together."""
         helper = self._line_helper()
         x1, y1, x2, y2 = (int(v) for v in box[:4])
-        if helper is None or "\n" in text or x2 - x1 >= 1.5 * (y2 - y1):
+        if helper is None or "\n" in text:
             return text
-        return outvoted(text, ruby.by_columns(image, gray, (x1, y1, x2, y2), helper.read), lambda: self._furi.text(
-            image.crop((max(0, x1 - 8), max(0, y1 - 8), min(image.width, x2 + 8), min(image.height, y2 + 8)))))
+
+        def cut(pad: int) -> Image.Image:
+            return image.crop((max(0, x1 - pad), max(0, y1 - pad), min(image.width, x2 + pad), min(image.height, y2 + pad)))
+
+        second = lru_cache(maxsize=1)(lambda: self._furi.text(cut(8)))
+        if x2 - x1 < 1.5 * (y2 - y1):
+            line = ruby.by_columns(image, gray, (x1, y1, x2, y2), helper.read)
+            voted = outvoted(text, line, second)
+            if voted != text or same_reading(text, line):
+                return voted
+        if self._reader is None:
+            return text
+        return seen_closer(text, (self._read_scored(cut(pad))[0] for pad in (8, 20)), second)
 
     def _kanji_by_line_reader(self, image: Image.Image, gray: np.ndarray, box: tuple, marked: str) -> str:
         """marked, with a kanji that cannot be said the way it is printed (董野《すみれの》) as the line reader sees it,
@@ -798,6 +810,8 @@ class LocalOcr:
         def turned(degrees: float) -> Image.Image:
             return image.rotate(degrees, Image.Resampling.BICUBIC, expand=True, fillcolor=(0, 0, 0))
 
+        if column := self._numbered_lines(image):
+            return column
         angle, lines = tilt(image)
         if lines < TABLE_CELLS or abs(angle) > 45:               # vertical lettering: ordinary manga text
             return []
@@ -863,6 +877,39 @@ class LocalOcr:
                 right, bottom = max(c[2] for c in cells_read), max(c[3] for c in cells_read)
                 read.append((" ".join(texts), [back(left, top), back(right, top), back(right, bottom), back(left, bottom)]))
         return read
+
+    def _numbered_lines(self, image: Image.Image) -> list[tuple[str, list[tuple[int, int]]]]:
+        """The rows of a column of short numbered lines (第1話, 第2話, 番外編) under each other, as _read_table gives them,
+        or []. Read in one go such a column is taken for upright text."""
+        if image.height < 2 * image.width:
+            return []
+        gray = np.asarray(image.convert("L"))
+        low, high = np.percentile(gray, 1), np.percentile(gray, 99)
+        ink = gray < (low + high) / 2
+
+        def runs(filled: np.ndarray, gap: float) -> list[list[int]]:
+            out: list[list[int]] = []
+            for k in np.flatnonzero(filled):
+                if out and k - out[-1][1] < gap:
+                    out[-1][1] = int(k) + 1
+                else:
+                    out.append([int(k), int(k) + 1])
+            return out
+
+        lines = [r for r in runs(ink.any(1), 3) if r[1] - r[0] >= 8]
+        if len(lines) < 2 * TABLE_ROWS or high - low < 80:
+            return []
+        usual = float(np.median([y2 - y1 for y1, y2 in lines]))
+        # a gap as wide as a letter ends the line: what follows is a piece of the column beside it
+        rows = [(*max(runs(ink[y1:y2].any(0), usual), key=lambda r: r[1] - r[0]), y1, y2) for y1, y2 in lines]
+        starts = [r[0] for r in rows]
+        if max(starts) - min(starts) > 0.5 * usual or any(
+                not 2 * usual <= x2 - x1 <= 6 * usual or not 0.6 * usual <= y2 - y1 <= 1.5 * usual for x1, x2, y1, y2 in rows):
+            return []
+        read = [(self._read_text(image.crop((max(0, x1 - 6), max(0, y1 - 6), x2 + 6, y2 + 6))), [(x1, y1), (x2, y1), (x2, y2), (x1, y2)])
+                for x1, x2, y1, y2 in rows]
+        numbered = sum(bool(re.match(r"第?\s*\d", text)) for text, _ in read)
+        return read if 2 * numbered >= len(read) and all(text for text, _ in read) else []
 
     @staticmethod
     def _row(corners: list[tuple[int, int]], left: int, top: int) -> tuple[tuple, list]:
@@ -1095,6 +1142,22 @@ class LocalOcr:
             closer = again
         return closer
 
+    def _read_two_sizes(self, crop: Image.Image, inner: tuple, cut: int) -> str:
+        """The large column right of cut (from the left of inner) and the small ones left of it, read each on its own;
+        "" unless the block read whole is doubtful and neither part is: next to small print the reader slips on large."""
+        whole, probs = self._read_scored(crop)
+        if not probs or min(probs) >= DOUBTFUL_READ:
+            return ""
+        x, top, bottom = int(inner[0]) + cut, max(0, int(inner[1]) - 8), min(crop.height, int(inner[3]) + 8)
+        text = ""
+        for left, right in ((x, min(crop.width, int(inner[2]) + 14)), (max(0, int(inner[0]) - 8), x)):
+            part, sure = self._read_scored(crop.crop((left, top, right, bottom)))
+            if not sure or looped(part) or gibberish(part) or min(sure) < DOUBTFUL_READ and not same_reading(
+                    part, self._read_text(crop.crop((left + 6, top, right, bottom)))):         # unsure, but twice the same
+                return ""
+            text += part
+        return "" if same_reading(text, whole) else text
+
     def _line_boxes(self, image: Image.Image) -> list[tuple]:
         """The upright box of every line of print the line finder sees on the page."""
         pp = self._ppocr_detector()
@@ -1208,6 +1271,8 @@ class LocalOcr:
             body_t = read_part(body_img)
             if head_t and body_t:
                 return f"{head_t}\n{body_t}"
+        if inner is not None and (cut := ruby.sizes_apart(gray, box)) and (apart := self._read_two_sizes(crop, inner, cut - int(box[0]))):
+            return apart
         if dark and p95 >= 200:
             text_o, probs_o = self._read_scored(crop)
             has_words = any("\u3040" <= c <= "\u9fff" or c.isalnum() for c in text_o)
@@ -1990,6 +2055,14 @@ class LocalOcr:
                 continue
             quad = upright_quad(pts)
             if not is_new(box, 0.3):
+                over = [e for e in found if overlap_area(box, e[1]) >= 0.3 * max(1, min(area(box), area(e[1])))]
+                if over and all(e[2] for e in over) and not any(overlap_area(box, b) for b in ordered_boxes):
+                    # a line of its own under large lettering whose box took it in (えび over チャーハンの素)
+                    mean, text = read(self._deskew_quad(image, pts), True)
+                    if mean >= WEAK_EFFECT_SURE and all(alone(text, e[0]) for e in over):
+                        found.append((text, box, True))
+                        taken.append(box)
+                        continue
                 self._complete_line(image, pts, quad, box, found, read)
                 continue
             best = (*read(self._deskew_quad(image, pts), True, in_column(box)), None)
@@ -2150,8 +2223,10 @@ class LocalOcr:
             rows = [e for e in flat if abs(e[1][0] - x1) < 0.5 * tall and 0.6 * tall < e[1][3] - e[1][1] < 1.6 * tall]
             if len(rows) < 4 or first not in found:
                 continue
-            rest = next((e for e in found if not e[2] and e not in rows and 0 <= e[1][0] - x2 <= 1.2 * tall
-                         and 0.6 * tall < e[1][3] - e[1][1] < 1.6 * tall
+            # another column of four lines or more may stand further off (第1話 ♥ 「距離感」)
+            rest = next((e for e in found if not e[2] and e not in rows
+                         and 0 <= e[1][0] - x2 <= (3 if sum(abs(o[1][0] - e[1][0]) < 0.5 * tall for o in flat) >= 4 else 1.2) * tall
+                         and 0.6 * tall < e[1][3] - e[1][1] < 1.8 * tall
                          and min(y2, e[1][3]) - max(y1, e[1][1]) >= 0.7 * min(tall, e[1][3] - e[1][1])), None)
             if rest:
                 there = rest[1]

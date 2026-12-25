@@ -1638,6 +1638,39 @@ class TestSafetyNet(unittest.TestCase):
         self.assertEqual(vote("意地汚い/II)そのもの", "意地汚いハエ)そのもの", "意地汚いハエ)そのもの"), "意地汚いハエ)そのもの")
         self.assertEqual(outvoted("そうだな", "そうだな", lambda: self.fail("nobody else is asked")), "そうだな")
 
+    def test_small_print_beside_large_is_read_on_its_own(self) -> None:
+        page = np.full((400, 300), 255, np.uint8)
+        page[20:380, 20:50] = page[60:260, 110:190] = 0                          # credits, and a name in large print
+        box = (15, 15, 200, 385)
+        cut = ruby.sizes_apart(page, box)
+        self.assertTrue(50 < cut < 110)
+        self.assertIsNone(ruby.sizes_apart(page[:, ::-1], (100, 15, 285, 385)))       # small on the right: furigana
+        engine, crop, inner = LocalOcr.__new__(LocalOcr), Image.new("RGB", (300, 400)), (15, 15, 200, 385)
+
+        def reads(whole, large, again, small):
+            engine._read_scored = lambda c: whole if c.width == 300 else large if c.width > 110 else small
+            engine._read_text = lambda c: again
+            return engine._read_two_sizes(crop, inner, cut - 15)
+
+        small = ("原案・監修", [0.9])
+        self.assertEqual(reads(("理史原案監修", [0.2]), ("理央", [0.9]), "", small), "理央原案・監修")
+        self.assertEqual(reads(("理史原案監修", [0.2]), ("理央", [0.3]), "【理央】", small), "理央原案・監修")
+        self.assertEqual(reads(("理史原案監修", [0.2]), ("理央", [0.3]), "理吏", small), "")
+        self.assertEqual(reads(("理史原案監修", [0.9]), ("理央", [0.9]), "", small), "")
+
+    def test_a_closer_look_another_reader_confirms(self) -> None:
+        from mofu.core.reading_checks import seen_closer
+        mine, right = "役居さんともいいっぱいお話し...", "役宮さんともいっぱいお話し..."
+        self.assertEqual(seen_closer(mine, [right], lambda: right.replace("...", "…")), right)
+        self.assertEqual(seen_closer(mine, ["役宮さんもいっぱい", right], lambda: right), right)      # the wider of the two
+        self.assertEqual(seen_closer(mine, [right], lambda: "役営さんともいっぱいお話し"), mine)       # not confirmed
+        self.assertEqual(seen_closer("立花さん...と行って", ["立花さんっと行って"], lambda: "立花さんと行って"), "立花さんと行って")
+        self.assertEqual(seen_closer("そう...だね", ["そうんだね"], lambda: "そう…だね"), "そう...だね")
+        self.assertEqual(seen_closer(mine, [mine, right], lambda: self.fail("nobody else is asked")), mine)
+        for given, seen in (("試さずにはいられない", "試さずにはいられな"), ("だいじょうぶ?", "だいじょうぶ?既読18"), ("一歩踏み出して", "歩踏み出して"),
+                            ("漫画で興奮するなんて", "漫画で興奮すなんて"), ("迫られませんか?", "迫られませんかっ"), ("ーなぁ親", "ーなあ親"), ("俺がそれを言っ", "俺がそれを言ったせっかくオシャレしてる")):
+            self.assertEqual(seen_closer(given, [seen], lambda seen=seen: seen), given)
+
     def test_two_boxes_of_one_row_of_a_list_are_joined(self) -> None:
         rows = [(f"{n}着目横並び", (300, 100 + 60 * k, 480, 140 + 60 * k), False) for k, n in enumerate((184, 185, 186, 187))]
         rest, far = ("兆し", (510, 280, 560, 320), False), ("043", (900, 160, 940, 200), False)
@@ -1645,6 +1678,10 @@ class TestSafetyNet(unittest.TestCase):
         self.assertEqual(joined[3], ("187着目横並び兆し", (300, 100 + 180, 560, 320), False))
         self.assertEqual(len(joined), 5)
         self.assertEqual(len(LocalOcr._join_rows([*rows[1:], rest])), 4)         # three lines are no list
+        # the chapters' numbers and, further off, their titles in a column of their own; a lone line there is something else
+        titles = [(f"「題{k}」", (580, 100 + 60 * k, 700, 140 + 60 * k), False) for k in range(4)]
+        self.assertEqual([e[0] for e in LocalOcr._join_rows([*rows, *titles])], [f"{n}着目横並び「題{k}」" for k, n in enumerate((184, 185, 186, 187))])
+        self.assertEqual(len(LocalOcr._join_rows([*rows, titles[0]])), 5)
 
     def test_net_word(self) -> None:
         from mofu.core.reading_checks import net_word, same_reading
@@ -2044,6 +2081,9 @@ class TestV025Fixes(unittest.TestCase):
 
     def test_furigana_expands_tight_right_edge_before_ocr2(self) -> None:
         class StubFuri:
+            def text(self, img: Image.Image) -> str:
+                return ""
+
             def __init__(self) -> None:
                 self.widths: list[int] = []
 
@@ -2284,6 +2324,9 @@ class TestV025Fixes(unittest.TestCase):
         seen_sizes: list[tuple[int, int]] = []
 
         class StubFuri:
+            def text(self, img: Image.Image) -> str:
+                return ""
+
             def readings(self, img: Image.Image) -> list[str]:
                 seen_sizes.append(img.size)
                 return []
@@ -2382,6 +2425,9 @@ class TestV025Fixes(unittest.TestCase):
         seen_heights: list[int] = []
 
         class StubFuri:
+            def text(self, img: Image.Image) -> str:
+                return ""
+
             def readings(self, img: Image.Image) -> list[str]:
                 seen_heights.append(img.height)
                 return ["かん"]

@@ -418,7 +418,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
            again: Callable[[], list[str]] | None = None,
            places: Callable[[], list[tuple[int, int]]] | None = None) -> str:
     """_laid, with no word cut between two marks."""
-    return whole_places(mend_seams(_laid(text, listed, located, again, places)))
+    return whole_places(mend_seams(part_pronouns(ones_not_dashes(_laid(text, listed, located, again, places)))))
 
 
 def _laid(text: str, listed: list[str], located: Callable[[], str],
@@ -1092,6 +1092,39 @@ _SMALL_KE = re.compile(r"(?:｜([一-鿿々]+)《([ぁ-ゖー]+)》|([一-鿿々
 _SHORT = re.compile(r"｜([一-鿿々]{2,})《([ぁ-ゖー]+)》([一-鿿々])")
 
 
+def ones_not_dashes(marked: str) -> str:
+    """marked, with the 一 of a name read as dashes: 金田――｜探偵《いちはじめ》 is 金田｜一一《いちはじめ》探偵. The furigana
+    beside them shows it: it starts as 一 is said, and the word it was laid on is never said so."""
+    def mended(m: re.Match) -> str:
+        word, said = m[3], m[4]
+        if _can_read(word, _loose(said)) or not said.startswith(("いち", "ひと")):
+            return m[0]
+        return f"{m[1]}｜{'一' if _can_read('一', _loose(said)) else '一一'}《{said}》{word}"
+
+    return re.sub(r"([一-鿿々》])([―ー—一]*[―ー—][―ー—一]*)｜([一-鿿々]+)《([ぁ-ゖー]+)》", mended, marked)
+
+
+_SELF = {"俺": ("おれ",), "僕": ("ぼく",), "私": ("わたし", "わたくし", "あたし")}
+
+
+def part_pronouns(marked: str) -> str:
+    """marked, with 俺, 僕 and 私 said as the speaker taken out of a mark that also covers the word beside them:
+    日俺《ひおれ》 of あの日 俺の心に is two words."""
+    def parted(m: re.Match) -> str:
+        base, said = m[1], m[2]
+        if len(base) < 2 or f"\n{base} {said}\n" in _words():
+            return m[0]
+        for mine in _SELF.get(base[-1], ()):
+            if said.endswith(mine) and len(said) > len(mine):
+                return f"｜{base[:-1]}《{said[:-len(mine)]}》｜{base[-1]}《{mine}》"
+        for mine in _SELF.get(base[0], ()):
+            if said.startswith(mine) and len(said) > len(mine) and base[1] != "達":
+                return f"｜{base[0]}《{mine}》｜{base[1:]}《{said[len(mine):]}》"
+        return m[0]
+
+    return MARKED.sub(parted, marked)
+
+
 def whole_places(marked: str) -> str:
     """marked, with a reading that runs on past its kanji laid on all it is said over: 鬼ヶ｜島《おにがしま》 becomes
     ｜鬼ヶ島《おにがしま》, and ｜吉備《きびつ》津 becomes ｜吉備津《きびつ》 (the word list says 吉備 きび)."""
@@ -1571,6 +1604,33 @@ def spots(page: Image.Image, gray: np.ndarray, box: tuple, text: str,
             found = [span for span in found if span not in hit]
             found.append([run.start(), run.end()])
     return sorted((a, b) for a, b in found)
+
+
+def sizes_apart(gray: np.ndarray, box: tuple) -> int | None:
+    """Where, on the page, to cut an upright block whose left columns are printed much smaller than the right one (the
+    credits of a cover: 理央 beside 原案・監修), or None. Furigana does not count: it stands to the right of its text."""
+    x1, y1, x2, y2 = (max(0, int(v)) for v in box[:4])
+    patch = gray[y1:y2, x1:x2]
+    if patch.shape[1] < 30 or patch.shape[1] >= 1.5 * patch.shape[0]:
+        return None
+    low, high = np.percentile(patch, 2), np.percentile(patch, 98)
+    if high - low < 80:
+        return None
+    ink = patch < (low + high) / 2
+    ink = ~ink if ink.mean() > 0.5 else ink
+    columns: list[list[int]] = []
+    for x in np.flatnonzero(ink.sum(0) >= max(1, 0.01 * len(ink))):
+        if columns and x - columns[-1][1] <= 2:                       # the loose strokes of 川 are one column
+            columns[-1][1] = int(x) + 1
+        else:
+            columns.append([int(x), int(x) + 1])
+    tall = {a: np.ptp(np.flatnonzero(ink[:, a:b].any(1))) + 1 for a, b in columns}
+    wide = max((b - a for a, b in columns), default=0)
+    large = [(a, b) for a, b in columns if b - a >= 0.8 * wide]
+    small = [b for a, b in columns if 0.3 * wide <= b - a <= 0.6 * wide and tall[a] >= 5 * (b - a) and b <= large[0][0]]
+    if not small or max(tall[a] for a, _ in large) < 1.5 * wide:
+        return None
+    return x1 + (max(small) + large[0][0]) // 2
 
 
 def by_columns(page: Image.Image, gray: np.ndarray, box: tuple, read: Callable[[Any], str]) -> str:

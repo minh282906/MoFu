@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from difflib import SequenceMatcher
 
 LONE_EFFECT_CONF = 0.55        # a sound effect read as one letter needs the detector to be this sure
@@ -61,6 +61,7 @@ _WRITTEN = re.compile(r"[ぁ-ゖァ-ヺ一-鿿々A-Za-z0-9\u3099]")
 _SMALL = dict(zip("あいうえおつやゆよわアイウエオツヤユヨワ", "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ"))
 
 _LARGE = {small: large for large, small in _SMALL.items()}
+_TO_LARGE = str.maketrans(_LARGE)
 
 
 def swaps(mine: str, theirs: str) -> dict[int, str]:
@@ -124,6 +125,37 @@ def outvoted(mine: str, line: str, second: Callable[[], str]) -> str:
         if i and mine[i - 1] in "/|" and mine[i - 1] not in line + other:      # a stroke of it read on its own (/II for ハエ)
             out[i - 1] = ""
     return "".join(out)
+
+
+def seen_closer(mine: str, looks: Iterable[str], second: Callable[[], str]) -> str:
+    """mine, or what the same reader makes of the block cut closer to the print, where another reader sees letter for
+    letter the same as that (役宮さんともいっぱい for 役居さんともいいっぱい). A closer look that agrees with mine ends it."""
+    def letters(text: str) -> str:
+        return "".join(_WRITTEN.findall(unicodedata.normalize("NFKC", text)))
+
+    a = letters(mine)
+    if len(a) < 3:
+        return mine
+    other = None
+    for again in looks:
+        b = letters(again)
+        if b == a:
+            return mine
+        if other is None:
+            seen = second()
+            other = letters(seen)
+            if a == other and not re.search("[.…‥・]", seen) and "..." not in again:
+                return re.sub(r"(?<=\w)\.\.\.(?=\w)", "", mine)              # dots nobody else sees inside a line
+        if b == other and SequenceMatcher(None, a, b, False).ratio() >= 0.6:
+            if a.startswith(b) or len(b) >= len(a) + 2 and (b.startswith(a) or b.endswith(a)):
+                return mine                       # its end lay outside the cut, or a neighbour's text came into it
+            lost = [(i, a[i:j]) for kind, i, j, _, _ in SequenceMatcher(None, a, b, False).get_opcodes() if kind == "delete"]
+            if len(b) <= len(a) and any(not s.isascii() and not (len(s) == 1 and s in (a[i - 1:i], a[i + 1:i + 2])) for i, s in lost) or any(
+                    m in mine and m not in unicodedata.normalize("NFKC", again) for m in "?!"):
+                return mine                       # a letter or mark at the edge cut off, or skipped by both (するなん, すなん)
+            large = [c.translate(_TO_LARGE) for c in (a, b)]
+            return mine if large[0] == large[1] else again                # only the size of a kana: neither is sure of it
+    return mine
 
 
 def net_word(text: str, mean_prob: float, line: bool) -> bool:
