@@ -18,7 +18,7 @@ from PIL import Image
 
 from mofu.app import Api
 from mofu.core import ruby
-from mofu.core.boxes import merge_effects, split_lumps
+from mofu.core.boxes import drop_lumps, merge_effects, split_lumps
 from mofu.core.detectors import DetectSettings, tighten_to_ink
 from mofu.core.furi_model import pick_device
 from mofu.core.images import find_pages
@@ -163,6 +163,8 @@ class TestSecondOpinion(unittest.TestCase):
             self.assertEqual(referee("パン", "ド", "パン", third), "パン")
         self.assertEqual(referee("スウェットA", "スウェットA", "スウェット", "スウェット"), "スウェットA")
         self.assertEqual(referee("ぎゅ", "ぎゅ…", "ぎゅ", "ぎゅ"), "ぎゅ")               # they differ in marks only
+        self.assertEqual(referee("ギャッ", "ギャ", "ギャッ", "ギャ"), "ギャッ")           # a small ッ is easily missed, not made up
+        self.assertEqual(referee("ドイツ", "ドイツ", "ドイッ", "ドイッ"), "ドイツ")       # nor is its size the third one's to tell
         self.assertEqual(effect_choice("ドドン", "ド" * 100), "ドドン")             # a looping VLM is ignored too
         self.assertEqual(effect_choice("BANG", "BANG"), "BANG")                   # real Latin effects stay
 
@@ -497,7 +499,7 @@ class TestListedFurigana(unittest.TestCase):
         out = ruby.attach("幼馴染", ["おさな な じみ"], lambda: "｜幼馴染《おさなっなじみ》", places=lambda: [])
         self.assertEqual(out, "｜幼馴染《おさななじみ》")
         out = ruby.attach("幼馴染", ["おさな な じみ"], lambda: "｜幼馴《おさなな》染", places=lambda: [])
-        self.assertEqual(out, "｜幼馴《おさなな》染")
+        self.assertEqual(out, "｜幼馴染《おさななじみ》")            # the word list knows the whole word
 
     def test_a_kana_left_over_goes_to_the_first_kanji_when_the_rest_are_taken(self) -> None:
         # 伊 is not known to sound だ, while 達 can sound て
@@ -506,7 +508,7 @@ class TestListedFurigana(unittest.TestCase):
         out = ruby.attach("伊達イノハ", ["だ て"], lambda: "｜伊達《だて》イノハ", places=lambda: [])
         self.assertEqual(out, "｜伊達《だて》イノハ")
         out = ruby.attach("伊達イノハ", ["だ て"], lambda: "伊｜達《て》イノハ", places=lambda: [])
-        self.assertEqual(out, "伊｜達《て》イノハ")
+        self.assertEqual(out, "｜伊達《だて》イノハ")               # the word list knows the whole word
 
     def test_exact_tie_prefers_adjacent_piece_and_closer_recovers_dropped_voicing(self) -> None:
         text = "もう二次元には戻れなくしてあげよっか?"
@@ -547,6 +549,44 @@ class TestListedFurigana(unittest.TestCase):
         # A real ateji gloss on its spotted word (confirmed by closer look) still beats a bare dictionary match outside spots
         self.assertEqual(ruby.attach("超能力の力", ["チカラ"], lambda: "超能力の力", again=lambda: ["チカラ"], places=lambda: [(0, 3)]),
                          "｜超能力《チカラ》の力")
+
+    def test_unsure_box_over_surer_rows_gives_way_to_them(self) -> None:
+        rows = [(310, 100 * n, 600, 100 * n + 60, 0.6, 0) for n in range(1, 5)]
+        lump, sure = (320, 90, 1070, 470, 0.39, 0), (320, 90, 1070, 470, 0.8, 0)
+        self.assertEqual(drop_lumps([lump], rows), [])
+        self.assertEqual(drop_lumps([sure], rows), [sure])                         # the first detector is surer
+        self.assertEqual(drop_lumps([lump], rows[:2]), [lump])                     # two pieces of one block
+        self.assertEqual(drop_lumps([lump], [rows[0]] * 3), [lump])                # one place found three times
+        effect = (*lump[:5], 1)
+        self.assertEqual(drop_lumps([effect], rows), [effect])
+
+    def test_furigana_seam_does_not_cut_a_word(self) -> None:
+        for given, wanted in (
+            ("この｜人漫《ひとまん》｜画好《がず》きの", "この｜人《ひと》｜漫画好《まんがず》きの"),
+            ("｜小一《こいち》｜時間《じかん》", "｜小一時間《こいちじかん》"),                  # one word: joined
+            ("｜大人《だいにん》｜気漫画《きまんが》", "｜大人気《だいにんき》｜漫画《まんが》"),
+            ("｜今日《きょう》｜学校《がっこう》", "｜今日《きょう》｜学校《がっこう》"),        # whole words already
+            ("｜人漫《ひとまん》と｜画好《がず》", "｜人漫《ひとまん》と｜画好《がず》"),        # not side by side
+        ):
+            self.assertEqual(ruby.mend_seams(given), wanted)
+
+    def test_furigana_read_right_is_laid_over_the_right_word(self) -> None:
+        for text, listed, closer, print_at, wanted in (
+            ("黒川弥生様!", "くろ かわ や よい さま", "くろ かわ や よ い さま", [(0, 5)],
+             "｜黒川《くろかわ》｜弥生《やよい》｜様《さま》!"),                                   # 弥生 is said as a word
+            ("超ストイックな憑依型声優「声本優奈」", "ちょう ひょういがたせいゆうこえもとゆうな", "ちょう ひょういがたせいゆうこえもと ゆうな",
+             [(0, 1)], "｜超《ちょう》ストイックな｜憑依型声優《ひょういがたせいゆう》「｜声本優奈《こえもとゆうな》」"),   # one piece, two words
+            ("となりの底辺高校の生意気ギャル", "クソビッチ", "クソビッチ", [(10, 11), (12, 15)],
+             "となりの底辺高校の｜生意気《クソビッチ》ギャル"),                          # the author's word for all of it
+            ("博多の警察病院なら", "はかた けいざつびょういん", "はかた けいさつびょういん", [(0, 2), (3, 7)],
+             "｜博多《はかた》の｜警察病院《けいさつびょういん》なら"),                   # marks the closer look puts right
+            ("スマホにDLしたよ", "タウンロード", "ダウンロード", [], "スマホに｜DL《ダウンロード》したよ"),
+        ):
+            got = ruby.attach(text, listed.split(), lambda t=text: t, lambda c=closer: c.split(), lambda p=print_at: p)
+            self.assertEqual(got, wanted)
+
+    def test_one_kana_over_a_long_word_is_not_believed_twice(self) -> None:
+        self.assertEqual(ruby.attach("独裁化", ["な"], lambda: "独裁化", lambda: ["な"], lambda: []), "独裁化")
 
     def test_a_small_tsu_the_listing_dropped_is_taken_from_a_look_that_saw_it(self) -> None:
         # the closer look saw it
@@ -1965,6 +2005,45 @@ assert(en.includes('RTX 2060') && en.includes('Vulkan'), en);
         )
         res = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=False)
         self.assertEqual(res.returncode, 0, msg=res.stderr)
+
+
+class BareKanjiTests(unittest.TestCase):
+    def test_a_reading_that_runs_on_is_laid_on_the_whole_name(self) -> None:
+        from mofu.core import ruby
+
+        for given, whole in (("鬼ヶ｜島《おにがしま》さん", "｜鬼ヶ島《おにがしま》さん"), ("｜鬼《おにがしま》ヶ島とて", "｜鬼ヶ島《おにがしま》とて"),
+                             ("｜吉備《きびつ》津とは", "｜吉備津《きびつ》とは")):
+            self.assertEqual(ruby.whole_places(given), whole)
+        for right in ("｜洞《ほら》ヶ｜峠《とうげ》さん", "｜鬼《おに》ヶ島", "三ヶ｜月《げつ》", "｜吉備《きび》津", "｜学校《がっこう》長"):
+            self.assertEqual(ruby.whole_places(right), right)
+
+    def test_bare_word_takes_the_reading_two_more_looks_agree_on(self) -> None:
+        from mofu.core import ruby
+
+        self.assertEqual(ruby.seen_twice("恋マヴで｜葵《あおい》たん", ["こい", "あおい"], ["こい", "あおい"], set()),
+                         "｜恋《こい》マヴで｜葵《あおい》たん")
+        self.assertEqual(ruby.seen_twice("恋マヴで｜葵《あおい》たん", ["こい", "あおい"], ["あおい"], set()),
+                         "恋マヴで｜葵《あおい》たん")                       # only one look has it
+        self.assertEqual(ruby.seen_twice("2巻発売?", ["かんはつ"], ["かんはつ"], set()), "2巻発売?")    # part of a word
+        self.assertEqual(ruby.seen_twice("目立たない", ["めいだ"], ["めいだ"], set()), "目立たない")       # one kana off めだ
+        self.assertEqual(ruby.seen_twice("目立たない", ["めだ"], ["めだ"], set()), "｜目立《めだ》たない")
+
+    def test_word_read_as_it_cannot_sound_takes_the_slip_put_right(self) -> None:
+        from mofu.core import ruby
+
+        self.assertEqual(ruby.read_again("｜宮守《やもり》さん", "｜宮守《みやもり》さん"), "｜宮守《みやもり》さん")
+        self.assertEqual(ruby.read_again("｜宮守《やもり》さん", "｜宮守《きゅうしゅ》さん"), "｜宮守《やもり》さん")  # another word
+        self.assertEqual(ruby.read_again("｜学校《がっこう》だ", "｜学校《がくこう》だ"), "｜学校《がっこう》だ")  # nothing wrong
+        self.assertEqual(ruby.read_again("｜本気《マジ》だ", "｜本気《ほんき》だ"), "｜本気《マジ》だ")
+
+    def test_name_unknown_to_the_dictionary_takes_the_only_reading_listed(self) -> None:
+        from mofu.core import ruby
+
+        name = "わたしは「董野」さん"
+        self.assertEqual(ruby.seen_twice(name, ["すみれの"], ["すみれの"], set()), "わたしは「｜董野《すみれの》」さん")
+        self.assertEqual(ruby.seen_twice(name, ["すみれの"], ["ナみれの"], set()), name)
+        self.assertEqual(ruby.seen_twice(name, ["すみれの"], ["すみれの"], {"すみれの"}), name)       # a neighbour's
+        self.assertEqual(ruby.seen_twice("尾鳥たん", ["いる"], ["いる"], set()), "尾鳥たん")
 
 
 if __name__ == "__main__":

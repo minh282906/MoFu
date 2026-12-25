@@ -263,6 +263,18 @@ def upright_quad(pts: list[list[float]]) -> list[tuple[float, float]] | None:
             (cx + half_w, cy + rise + half_h), (cx - half_w, cy - rise + half_h)]
 
 
+def leaning_column(pts: list[list[float]]) -> list[tuple[float, float]] | None:
+    """Corners, from the top left clockwise, of a column of text that leans 5 to 35 degrees; None for any other line."""
+    by_y = sorted((float(x), float(y)) for x, y in pts)
+    by_y.sort(key=lambda p: p[1])
+    (tl, tr), (bl, br) = sorted(by_y[:2]), sorted(by_y[2:])
+    dx, dy = (bl[0] + br[0] - tl[0] - tr[0]) / 2, (bl[1] + br[1] - tl[1] - tr[1]) / 2
+    wide = np.hypot(tr[0] - tl[0], tr[1] - tl[1])
+    if np.hypot(dx, dy) < 2.5 * wide or not 5 <= np.degrees(np.arctan2(abs(dx), dy)) <= 35:
+        return None
+    return [tl, tr, br, bl]
+
+
 ONNX_DETECTORS = {
     "ogkalu": (RtDetrDetector, Path("ogkalu") / "detector.onnx"),
 }

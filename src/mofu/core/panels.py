@@ -336,8 +336,23 @@ def panel_index(panels: list, rect: tuple) -> int:
                 for j, _ in hits
             ):
                 return small_i
-            return max(hits, key=lambda h: (h[1], -h[0]))[0]
+            # A bubble lying wholly in two panels that overlap goes to the smaller one
+            return max(hits, key=lambda h: (round(h[1] / box_area, 2), -_rect_area(panels[h[0]]), -h[0]))[0]
+    if not any(_rect_overlap(p, rect) > 0 for p in panels):
+        # Clear of every panel and right under one that nothing else stands under: that one was seen too short, unless
+        # panels to the right, level with the text, are read after it (the magazine's line down the left margin)
+        def across(p: tuple) -> float:
+            return min(p[2], rect[2]) - max(p[0], rect[0])
+
+        near = 0.1 * max(p[3] for p in panels)
+        over = [i for i, p in enumerate(panels) if across(p) >= 0.8 * (rect[2] - rect[0]) and 0 <= rect[1] - p[3] <= near]
+        host = max(over, key=lambda i: panels[i][3], default=-1)
+        if over and not any(across(p) > 0 and p[1] >= rect[3] for p in panels) and not any(
+                p[0] >= rect[2] and min(p[3], rect[3]) > max(p[1], rect[1]) for p in panels[host + 1:]):
+            return host
     cx, cy = (rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0
+    if cy > max(p[3] for p in panels):
+        return len(panels) - 1                                 # below them all: read last
 
     def distance(p: tuple) -> float:
         return max(p[0] - cx, 0.0, cx - p[2]) + max(p[1] - cy, 0.0, cy - p[3])
@@ -360,12 +375,55 @@ def dedup_detected_panels(raw_boxes: list[tuple], conf_floor: float = 0.45) -> l
             ov = max(0, min(b[2], k[2]) - max(b[0], k[0])) * max(0, min(b[3], k[3]) - max(b[1], k[1]))
             ak = max(0, k[2] - k[0]) * max(0, k[3] - k[1])
             un = ab + ak - ov
-            if un > 0 and (ov / un >= 0.65 or (ab >= 0.70 * ak and ov >= 0.85 * ab)):
+            if un > 0 and (ov / un >= 0.60 or (ab >= 0.70 * ak and ov >= 0.85 * ab)):
                 dup = True
                 break
         if not dup:
             kept.append(b)
     return [b[:4] for b in kept]
+
+
+def join_doubled(panels: list[tuple]) -> list[tuple]:
+    """Two detections of one panel, each short of it at the other side, made one. A panel inside another stays."""
+    for i, a in enumerate(panels):
+        for j, b in enumerate(panels[:i]):
+            level = abs(a[1] - b[1]) + abs(a[3] - b[3]) <= 0.1 * min(a[3] - a[1], b[3] - b[1])
+            if level and (a[0] < b[0]) == (a[2] < b[2]) and _rect_overlap(a, b) >= 0.6 * min(_rect_area(a), _rect_area(b)):
+                both = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+                return join_doubled([*panels[:j], both, *panels[j + 1:i], *panels[i + 1:]])
+    return panels
+
+
+def inset_hosts(panels: list[tuple]) -> dict[int, int]:
+    """Index of each panel drawn inside another (a full-page backdrop does not count) -> the panel it sits in."""
+    areas = [_rect_area(b) for b in panels]
+    return {
+        i: min(hosts, key=lambda j: areas[j])
+        for i, s in enumerate(panels)
+        if areas[i] > 0 and (hosts := [
+            j for j, h in enumerate(panels)
+            if j != i and areas[i] <= 0.70 * areas[j] and _rect_overlap(s, h) >= 0.85 * areas[i]
+        ])
+    }
+
+
+def inside_of(part: tuple, detected: list[tuple]) -> list[tuple]:
+    return [d for d in detected if _rect_overlap(d, part) >= 0.80 * _rect_area(d)]
+
+
+def fill_cut_with_detected(cut: list[tuple], detected: list[tuple], boxes: list[tuple], height: int, width: int) -> list[tuple]:
+    """The panels the page was cut into, each one replaced by the detected panels inside it when those hold its text."""
+    out: list[tuple] = []
+    for i, part in enumerate(cut):
+        inside = inside_of(part, detected)
+        texts = [b for b in boxes if panel_index(cut, b) == i]
+        held = sum(any(_rect_overlap(b, d) >= 0.30 * _rect_area(b) for d in inside) for b in texts)
+        good = len(inside) >= 2 and held >= 0.85 * len(texts)
+        out += sort_detected_panels(inside, height, width) if good else [part]
+    return out
+
+
+ROW_SLANT = 0.14     # of the height of two rows: how far the gutter between them may climb from panel to panel
 
 
 def sort_detected_panels(panels: list[tuple[int, int, int, int]], height: int, width: int) -> list[tuple[int, int, int, int]]:
@@ -398,6 +456,32 @@ def sort_detected_panels(panels: list[tuple[int, int, int, int]], height: int, w
         k = best[1]
         return ordered[:k], ordered[k:]
 
+    def strips(items: list[tuple[int, int, int, int]]) -> tuple[list, list] | None:
+        """The left and the right column of a page of two four-panel strips: eight panels of one size (one may be
+        missing), read down the right column first."""
+        columns = best_cut(items, axis=0) if len(items) in (7, 8) else None
+        if columns is None or min(map(len, columns)) < 3 or max(map(len, columns)) > 4:
+            return None
+        wide, tall = sorted(b[2] - b[0] for b in items), sorted(b[3] - b[1] for b in items)
+        return columns if wide[0] >= 0.75 * wide[-1] and tall[0] >= 0.75 * tall[-1] else None
+
+    def slanted_rows(items: list[tuple[int, int, int, int]]) -> tuple[list, list] | None:
+        """An upper and a lower row of panels whose gutter slants, so their rectangles overlap: under every upper
+        panel stands a lower one, and the gutters between them lie at about the same height all along the row."""
+        ordered = sorted(items, key=lambda b: b[1] + b[3])
+        tall = max(b[3] for b in items) - min(b[1] for b in items)
+        for k in range(2, len(ordered) - 1):
+            upper, lower = ordered[:k], ordered[k:]
+            pairs = [(u, v) for u in upper for v in lower
+                     if min(u[2], v[2]) - max(u[0], v[0]) >= 0.5 * min(u[2] - u[0], v[2] - v[0])]
+            if {u for u, _ in pairs} != set(upper) or {v for _, v in pairs} != set(lower):
+                continue
+            gutters = [(u[3] + v[1]) / 2 for u, v in pairs]
+            if (all(u[3] - v[1] <= 0.25 * min(u[3] - u[1], v[3] - v[1]) for u, v in pairs)
+                    and max(gutters) - min(gutters) <= ROW_SLANT * tall):
+                return upper, lower
+        return None
+
     def dag_sort(items: list[tuple[int, int, int, int]]) -> list[tuple[int, int, int, int]]:
         n = len(items)
         eroded = []
@@ -419,7 +503,7 @@ def sort_detected_panels(panels: list[tuple[int, int, int, int]], height: int, w
                 p, q = items[i], items[j]
                 ox = min(p[2], q[2]) - max(p[0], q[0])
                 oy = min(p[3], q[3]) - max(p[1], q[1])
-                beside = (0 < ox <= 0.4 * min(p[2] - p[0], q[2] - q[0]) and oy >= 0.5 * min(p[3] - p[1], q[3] - q[1])
+                beside = (0 < ox <= 0.5 * min(p[2] - p[0], q[2] - q[0]) and oy >= 0.5 * min(p[3] - p[1], q[3] - q[1])
                           and p[0] + p[2] > q[0] + q[2])
                 if (a[3] <= b[1] and ov_x) or (a[0] >= b[2] and ov_y) or beside:
                     after[i].add(j)
@@ -440,10 +524,15 @@ def sort_detected_panels(panels: list[tuple[int, int, int, int]], height: int, w
     def rec(items: list[tuple[int, int, int, int]], depth: int) -> list[tuple[int, int, int, int]]:
         if len(items) <= 1:
             return list(items)
+        if depth == 0 and (columns := strips(items)) is not None:
+            return rec(columns[1], 1) + rec(columns[0], 1)
         if depth < 12:
             y_split = best_cut(items, axis=1)
             if y_split is not None:
                 return rec(y_split[0], depth + 1) + rec(y_split[1], depth + 1)
+            rows = slanted_rows(items)
+            if rows is not None:
+                return rec(rows[0], depth + 1) + rec(rows[1], depth + 1)
             x_split = best_cut(items, axis=0)
             if x_split is not None:
                 return rec(x_split[1], depth + 1) + rec(x_split[0], depth + 1)
@@ -459,16 +548,8 @@ def sort_detected_panels(panels: list[tuple[int, int, int, int]], height: int, w
             if inside >= 2:
                 backdrops.append(i)
     backdrop_set = set(backdrops)
-    host_of: dict[int, int] = {}
-    for i, s in enumerate(items):
-        if i in backdrop_set or areas[i] <= 0:
-            continue
-        hosts = [
-            j for j, h in enumerate(items)
-            if j != i and j not in backdrop_set and areas[i] <= 0.50 * areas[j] and _rect_overlap(s, h) >= 0.85 * areas[i]
-        ]
-        if hosts:
-            host_of[i] = min(hosts, key=lambda j: areas[j])
+    front = [i for i in range(len(items)) if i not in backdrop_set]
+    host_of = {front[i]: front[j] for i, j in inset_hosts([items[i] for i in front]).items()}
 
     children: dict[int, list[int]] = {}
     for child, host in host_of.items():

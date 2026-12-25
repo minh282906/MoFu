@@ -61,6 +61,20 @@ def drop_nested(found: list[tuple]) -> list[tuple]:
     return [box[:4] for k, box in enumerate(boxes) if k not in gone]
 
 
+def drop_lumps(first: list[tuple], second: list[tuple]) -> list[tuple]:
+    """first [(x1, y1, x2, y2, confidence, class)] without the text boxes thrown round a whole list or table: the
+    second detector is surer of three or more separate boxes inside."""
+    def lump(big: tuple) -> bool:
+        apart: list[tuple] = []
+        for b in sorted(second, key=lambda b: -b[4]):
+            if (b[5] == big[5] == 0 and b[4] > big[4] and overlap_area(big, b) >= 0.6 * area(b)
+                    and all(overlap_area(b, o) == 0 for o in apart)):
+                apart.append(b)
+        return len(apart) >= 3
+
+    return [b for b in first if not lump(b)]
+
+
 def merge_effects(found: list[tuple]) -> list[tuple]:
     """From [(x1, y1, x2, y2, confidence)] of sound effects, one box per effect. A big drawn word often comes
     as several boxes each holding part of it: boxes mostly over one another are joined. A much weaker box on
@@ -152,10 +166,85 @@ def label_candidates(found: list[tuple], threshold: float, sfx_threshold: float 
     return items
 
 
+def page_order(boxes: list[tuple], detected: list[tuple], cut: list[tuple], height: int, width: int,
+               doubtful: list[tuple] = ()) -> tuple[list[tuple], list[tuple]]:
+    """(boxes in reading order, the panels they were ordered by), from the panels a model detected and the ones the
+    page was cut into along its gutters. The doubtful detections, likeliest first, only fill in
+    where the sure ones left text out."""
+    def held(texts: list[tuple], frames: list[tuple]) -> int:
+        return sum(any(overlap_area(b, p) >= 0.30 * area(b) for p in frames) for b in texts)
+
+    # a doubtful panel counts where it stands clear of the others and holds text that no other does
+    for panel in doubtful:
+        if (all(overlap_area(panel, p) <= 0.25 * min(area(panel), area(p)) for p in detected)
+                and held(boxes, [*detected, panel]) > held(boxes, detected)):
+            detected = [*detected, panel]
+    detected = layout.join_doubled(list(detected))
+    whole = len(cut) <= 1 or (len(detected) >= max(2, len(cut)) and held(boxes, detected) >= 0.85 * len(boxes))
+    frames = layout.sort_detected_panels(detected, height, width) if whole else [
+        f for part in cut for f in layout.sort_detected_panels(layout.inside_of(part, detected), height, width)]
+    titles = _titles_above(boxes, frames, 0.05 * height) if len(frames) >= 2 else {}
+    # the same upside down: the magazine's name, the page number or a caption under the lowest panels
+    over = {_flipped(b): b for b in boxes if b not in titles}
+    feet = {over[b]: i for b, i in _titles_above(list(over), [_flipped(p) for p in frames], 0.05 * height).items()
+            } if len(frames) >= 2 else {}
+    texts = [b for b in boxes if b not in titles and b not in feet]
+    if whole:
+        panels = frames or cut
+    elif len(detected) >= 2:
+        panels = layout.fill_cut_with_detected(cut, detected, texts, height, width)
+    else:
+        panels = cut
+    ordered = reading_order(texts, panels)
+    for title in sorted(titles, key=lambda b: (b[1], -b[0])):
+        first = titles[title]
+        # before the row of panels it stands over; a column of its own (four-panel strips) is a row of one
+        while first and _same_row(frames[first - 1], frames[titles[title]]):
+            first -= 1
+        at = next((k for k, b in enumerate(ordered)
+                   if b not in titles and layout.panel_index(frames, b) >= first), len(ordered))
+        ordered.insert(at, title)
+    for foot in sorted(feet, key=lambda b: (b[1], -b[0])):
+        last = feet[foot]
+        # after that row of panels; but beside a panel that reaches further down it is the caption of its own one
+        while (last + 1 < len(frames) and _same_row(frames[last + 1], frames[feet[foot]])
+               and frames[last + 1][3] < (foot[1] + foot[3]) / 2):
+            last += 1
+        at = next((k for k, b in enumerate(ordered)
+                   if b not in titles and b not in feet and layout.panel_index(frames, b) > last), len(ordered))
+        while at and titles.get(ordered[at - 1], -1) > last:        # the name of the next strip comes after it
+            at -= 1
+        ordered.insert(at, foot)
+    return ordered, panels
+
+
+def _flipped(box: tuple) -> tuple:
+    return (box[0], -box[3], box[2], -box[1], *box[4:])
+
+
+def _same_row(a: tuple, b: tuple) -> bool:
+    return min(a[3], b[3]) - max(a[1], b[1]) >= 0.5 * min(a[3] - a[1], b[3] - b[1])
+
+
+def _titles_above(boxes: list[tuple], frames: list[tuple], near: float) -> dict[tuple, int]:
+    """The flat lines printed close over the topmost panels, outside all of them (the name of the book or of a strip) ->
+    the index, in reading order, of the panel below."""
+    out = {}
+    outside = [b for b in boxes if not any(overlap_area(b, p) >= 0.30 * area(b) for p in frames)]
+    upright = [b for b in outside if b[2] - b[0] < 1.1 * (b[3] - b[1])]
+    for b in outside:
+        if b in upright or any(u[1] < b[1] for u in upright):      # upright text higher up: a panel nobody saw
+            continue
+        # a panel wholly above (the art of a title page over its credits) does not count
+        under = [i for i, p in enumerate(frames) if min(b[2], p[2]) > max(b[0], p[0]) and p[3] > (b[1] + b[3]) / 2]
+        if under and all((b[1] + b[3]) / 2 <= frames[i][1] for i in under) and min(frames[i][1] for i in under) - b[3] <= near:
+            out[b] = min(under, key=lambda i: (frames[i][1], -(min(b[2], frames[i][2]) - max(b[0], frames[i][0]))))
+    return out
+
+
 def reading_order(boxes: list[tuple], panels: list[tuple]) -> list[tuple]:
-    """Manga order: panels as the page is cut (top to bottom, right to left), then inside a panel top to
-    bottom, except that a block standing wholly to the right of one before it is read first (by at least a
-    character when it starts below that one)."""
+    """Manga order: panels as the page is cut (top to bottom, right to left), then the blocks inside each one. A small
+    panel drawn inside another takes its turn among the blocks of that one, by where it sits."""
     if not boxes:
         return []
     if not panels:
@@ -165,41 +254,92 @@ def reading_order(boxes: list[tuple], panels: list[tuple]) -> list[tuple]:
     by_panel: dict[int, list[tuple]] = {}
     for b in boxes:
         by_panel.setdefault(layout.panel_index(panels, b), []).append(b)
+    for p in sorted(by_panel):
+        for b in list(by_panel[p]):
+            # A bubble across the gutter, level with one of the panel above and to the right of it, is read up there
+            for q in range(p):
+                if (overlap_area(b, panels[q]) >= 0.30 * area(b) and panels[q][1] < panels[p][1] and any(
+                        b[0] >= a[2] and _same_row(a, b) for a in by_panel.get(q, []))):
+                    by_panel[p].remove(b)
+                    by_panel[q].append(b)
+                    break
 
-    result: list[tuple] = []
-    for p_idx in sorted(by_panel):
-        group = sorted(by_panel[p_idx], key=lambda b: (b[1], -b[0]))
-        n = len(group)
-        if n <= 1:
-            result.extend(group)
-            continue
-        panel = panels[p_idx]
-        max_lower = min(9.5 * ch, 0.45 * (panel[3] - panel[1]))
-        after: list[set[int]] = [set() for _ in range(n)]
-        indeg = [0] * n
-        for i in range(n):
-            a = group[i]
-            for j in range(i + 1, n):
-                b = group[j]
-                lower = b[1] - a[3]
-                # One bubble almost straight under another: a shift of under a character does not make it a new column
-                shift = ch if lower > -ch else -0.2 * ch
-                if b[0] >= a[2] + shift and lower < max_lower:
-                    after[j].add(i)
-                    indeg[i] += 1
-                else:
-                    after[i].add(j)
-                    indeg[j] += 1
-        remaining = set(range(n))
-        while remaining:
-            ready = [i for i in remaining if indeg[i] == 0]
-            pool = ready if ready else list(remaining)
-            pick = min(pool, key=lambda i: (indeg[i], group[i][1], -group[i][0]))
-            remaining.remove(pick)
-            result.append(group[pick])
-            for nxt in after[pick]:
-                if nxt in remaining:
-                    indeg[nxt] -= 1
+    # A panel listed before the ones inside it holds them; a full-page backdrop is listed after them and does not
+    hosts = {i: h for i, h in layout.inset_hosts(panels).items() if h < i}
+
+    def read(p: int) -> list[tuple]:
+        blocks = [(b, [b]) for b in by_panel.get(p, [])]
+        blocks += [(panels[i], inside) for i, h in hosts.items() if h == p and (inside := read(i))]
+        order = _block_order([rect for rect, _ in blocks], panels[p][3] - panels[p][1], ch)
+        return [b for k in order for b in blocks[k][1]]
+
+    return [b for p in range(len(panels)) if p not in hosts for b in read(p)]
+
+
+def _block_order(blocks: list[tuple], height: float, ch: float) -> list[int]:
+    """Indices of the blocks of one panel (height tall) in manga order: top to bottom, except that a block standing
+    wholly to the right of one before it is read first (by at least a character ch when it starts below that one)."""
+    ids = sorted(range(len(blocks)), key=lambda i: (blocks[i][1], -blocks[i][0]))
+    group = [blocks[i] for i in ids]
+    n = len(group)
+    max_lower = min(9.5 * ch, 0.45 * height)
+
+    def in_row(a: tuple) -> bool:
+        """Another block starts level with it, to the side."""
+        return any(abs(c[1] - a[1]) < 0.5 * ch and (c[0] >= a[2] or c[2] <= a[0]) for c in group)
+
+    def right_first(a: tuple, b: tuple, lower: float) -> bool:
+        """b stands to the right of a and starts lower below the end of a: whether it is still read first."""
+        gap = b[0] - a[2]
+        if (lower >= max(8 * ch, a[3] - a[1]) and b[3] - b[1] >= 0.5 * (a[3] - a[1])
+                and in_row(a) and in_row(b)):
+            return False                                # two rows further apart than the first is tall (names under portraits)
+        if lower < 4 * ch or (lower < 5 * ch and gap < 1.2 * ch):
+            return True                                 # beside it, or bubbles stepping down to the left
+        if lower < max_lower and gap >= 0.8 * lower:
+            return True
+        if lower < 0.45 * height and gap >= 2 * lower:  # far across the panel
+            return True
+        # hanging right under a bubble that is itself read before a
+        return lower < max_lower and any(
+            c[0] >= a[2] and c[1] - a[3] < 4 * ch and -ch <= b[1] - c[3] <= 3 * ch
+            and min(c[2], b[2]) - max(c[0], b[0]) >= 0.5 * min(c[2] - c[0], b[2] - b[0]) for c in group)
+
+    after: list[set[int]] = [set() for _ in range(n)]
+    indeg = [0] * n
+    unsure: set[tuple[int, int]] = set()             # read first although it starts below the other's end
+    for i in range(n):
+        a = group[i]
+        for j in range(i + 1, n):
+            b = group[j]
+            lower = b[1] - a[3]
+            # One bubble almost straight under another: a shift of under a character does not make it a new column
+            shift = ch if lower > -ch else -0.2 * ch
+            if (0 < lower < 2.5 * ch and (lower >= 0.6 * ch or b[0] - a[2] >= 0.5 * ch)
+                    and b[3] - b[1] >= max(1.3 * (b[2] - b[0]), 0.9 * (a[3] - a[1]))):
+                shift = 0                               # an upright column as tall as its neighbour is no aside to it
+            if -ch < lower < ch and a[2] - a[0] >= 2 * (a[3] - a[1]) and b[3] - b[1] > b[2] - b[0]:
+                shift = 0                               # a flat label close beside the column it belongs to
+            if b[0] >= a[2] + shift and right_first(a, b, lower):
+                after[j].add(i)
+                indeg[i] += 1
+                if lower > 0:
+                    unsure.add((j, i))
+            else:
+                after[i].add(j)
+                indeg[j] += 1
+    result: list[int] = []
+    remaining = set(range(n))
+    while remaining:
+        ready = [i for i in remaining if indeg[i] == 0]
+        pool = ready if ready else list(remaining)
+        waits = {i: sum(i in after[j] and (j, i) not in unsure for j in remaining) for i in pool}
+        pick = min(pool, key=lambda i: (waits[i], indeg[i], group[i][1], -group[i][0]))
+        remaining.remove(pick)
+        result.append(ids[pick])
+        for nxt in after[pick]:
+            if nxt in remaining:
+                indeg[nxt] -= 1
     return result
 
 

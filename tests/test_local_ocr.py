@@ -20,7 +20,7 @@ from mofu.core.detectors import (
     tighten_to_ink,
 )
 from mofu.core.local_ocr import LocalOcr
-from mofu.core.reading_checks import region_choice
+from mofu.core.reading_checks import latin_choice, outvoted, region_choice, unshared_choice
 
 HUGE = (1016, 13, 1445, 1297)
 TIGHT = (1106, 657, 1196, 837)
@@ -54,6 +54,56 @@ class TestNestedBoxes(unittest.TestCase):
     def test_an_own_reading_covers_the_one_kanji_left_bare_beside_it(self) -> None:
         self.assertEqual(ruby._whole_name("真姫亜は", [((1, 3), 0, "マキア")]), [((0, 3), 0, "マキア")])
         self.assertEqual(ruby._whole_name("大学生は", [((1, 3), 0, "がくせい")]), [((1, 3), 0, "がくせい")])
+        # 美味 is said うま: the word list knows, so 飯 before it is a word of its own
+        self.assertEqual(ruby._whole_name("母さんの飯美味そう", [((5, 7), 0, "うま")]), [((5, 7), 0, "うま")])
+
+    def test_the_printed_furigana_tells_a_misread_kanji(self) -> None:
+        # 課殺 is never said ぼうさつ, and the second reader saw 謀殺, which is
+        fix = ruby.right_kanji
+        self.assertEqual(fix("｜課殺《ぼうさつ》される", lambda: "謀殺される"), "｜謀殺《ぼうさつ》される")
+        self.assertEqual(fix("それほど｜敬慶《けいけん》な", lambda: "それほど敬虔な"), "それほど｜敬虔《けいけん》な")
+        for marked, seen in (("｜課殺《ぼうさつ》される", "課殺される"),           # it saw the same
+                             ("｜課殺《ぼうさつ》される", "暗殺される"),           # what it saw is not said so either
+                             ("｜真姫亜《マキア》は", "真姫重は"),                 # the author's own reading
+                             ("｜謀殺《ぼうさつ》される", "課殺される")):          # the first reader had it right
+            self.assertEqual(fix(marked, lambda seen=seen: seen), marked)
+        # the wrong letter also sent the furigana to its neighbour: it is attached anew to the words the other one saw
+        def attach(text: str, *listed: str) -> str:
+            return ruby.attach(text, list(listed), lambda: text, None, lambda: [])
+
+        self.assertEqual(fix("｜医官《いかん》による橙｜屍結果《けんしけっか》では", lambda: "医官による検屍結果では",
+                             lambda t: attach(t, "いかん けんしけっか")).replace("｜", ""), "医官《いかん》による検屍結果《けんしけっか》では")
+        kept = "｜医官《いかん》による橙｜屍結果《けんしけっか》では"
+        self.assertEqual(fix(kept, lambda: "医官による暗屍結果では", lambda t: attach(t, "いかん けんしけっか")), kept)
+
+    def test_the_line_reader_gives_the_kanji_the_furigana_asks_for(self) -> None:
+        ocr = LocalOcr()
+        gray = np.full((140, 90), 255, np.uint8)
+        gray[10:120, 12:32] = gray[10:120, 50:70] = 0
+        page, asked = Image.fromarray(gray).convert("RGB"), []
+
+        class Lines:
+            def read(self, picture: Image.Image) -> str:
+                asked.append(picture.size)
+                return ("わたしは", "「菫野」さん")[len(asked) - 1]
+
+        ocr._line_helper = lambda: Lines()
+        with mock.patch.object(ruby, "strips", lambda *_a: ([(12, 10, 32, 120), (50, 10, 70, 120)], [])):
+            self.assertEqual(ocr._kanji_by_line_reader(page, gray, (5, 5, 80, 130), "わたしは「｜董野《すみれの》」さん"),
+                             "わたしは「｜菫野《すみれの》」さん")
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(ocr._kanji_by_line_reader(page, gray, (5, 5, 80, 130), "「｜菫野《すみれの》」さん"), "「｜菫野《すみれの》」さん")
+        self.assertEqual(len(asked), 2)                                       # nothing odd: nobody is asked
+
+    def test_two_other_readers_do_not_undo_what_the_first_one_has_right(self) -> None:
+        # ゜ on a loanword the author chose (パターン over 属性): no dictionary can tell, so the first reader's stays
+        def says(marked: str):
+            return lambda text: marked
+        kept, slip = "｜属性《パターン》が", "｜属性《バターン》が"
+        self.assertEqual(ruby.settle(kept, says(slip), says(slip)), kept)
+        # はい is how 入 is said: it is not moved onto the word before, wherever the others place it
+        kept, moved = "チームに｜入《はい》るか", "｜チーム《はい》に入るか"
+        self.assertEqual(ruby.settle(kept, says(moved), says(moved)), kept)
 
     def test_two_readers_settle_the_voicing_marks_of_a_third(self) -> None:
         def same(reading: str) -> Callable[[str], str]:
@@ -89,6 +139,11 @@ class TestNestedBoxes(unittest.TestCase):
         self.assertEqual(ruby.small_tsu("｜達成《たつせい》", lambda: ["っ", "はっぱい"]), "｜達成《たつせい》")
         never = mock.Mock(side_effect=AssertionError)
         self.assertEqual(ruby.small_tsu("｜毎月《まいつき》｜使《つか》う", never), "｜毎月《まいつき》｜使《つか》う")
+        # a word no list knows, printed with a full-size つ: every larger look must have it so
+        rare = "｜六楔臣《ろくけっしん》"
+        self.assertEqual(ruby.small_tsu(rare, lambda: ["ろくけつしん", "ろく けつ しん"]), "｜六楔臣《ろくけつしん》")
+        self.assertEqual(ruby.small_tsu(rare, lambda: ["ろくけつしん", "ろくけっしん"]), rare)
+        self.assertEqual(ruby.small_tsu("｜一掃《いっそう》", never), "｜一掃《いっそう》")
 
     def test_a_half_read_word_is_taken_from_a_look_that_reads_all_of_it(self) -> None:
         half = "｜級《きゅう》が｜依頼《いらい》料の｜高《たか》い"
@@ -134,6 +189,7 @@ class TestNestedBoxes(unittest.TestCase):
         ocr = LocalOcr(Path("nowhere"))
         ocr._furi = mock.Mock()
         ocr._furi.readings.return_value = ["ゆめむらかなえ"]
+        ocr._furi.text.return_value = "夢村叶"
         ocr._strip_reader = lambda: "hayai"
         ocr._line_helper = lambda: mock.Mock(read="helper")
         bare, whole = "夢｜村叶《ゆめむらかなえ》", "｜夢村《ゆめむら》｜叶《かなえ》"
@@ -577,6 +633,7 @@ class TestDarkOgkaluRescue(unittest.TestCase):
         texts = iter(["ない", "..."])
         ocr._other = fake_other
         ocr._read_text = lambda crop: next(texts)
+        ocr._moji_detector = lambda: None
         try:
             rescued = ocr._rescue_dark_ogkalu(image, [sub_dark_jp, sub_dark_dots, sub_light], taken, used)
         finally:
@@ -637,12 +694,182 @@ class TestDarkOgkaluRescue(unittest.TestCase):
         ocr._other = lambda *_a: [(25.0, 25.0, 125.0, 80.0, 0.56, 0)]
         scored = iter([("蒼星ミ", [0.85, 0.80, 0.78]), ("而全謝徒", [0.20, 0.20, 0.20, 0.20])])
         ocr._read_scored = lambda _crop: next(scored)
+        ocr._moji_detector = lambda: None
         rescued = ocr._rescue_light_ogkalu(
             image, [sub_light_ok, sub_below_floor, sub_low_prob, sub_dark, sub_sfx_overlap], taken, used,
         )
         self.assertEqual(len(rescued), 1)
         self.assertGreater(rescued[0][4], used.conf)
         self.assertEqual(rescued[0][5], 0)
+
+    def test_rescued_box_takes_the_tighter_frame_read_most_surely(self) -> None:
+        class Moji:
+            def detect(self, _image: Image.Image, _floor: float) -> list[tuple]:
+                return [(110, 60, 200, 100, 0.9, 0), (110, 60, 240, 100, 0.5, 0), (0, 0, 380, 300, 0.4, 0)]
+
+        ocr = LocalOcr()
+        ocr._moji_detector = Moji
+        reads = {90: ("すぐ", 0.99), 130: ("すぐ戻る!", 0.8), 138: ("すぐ戻る!", 0.9)}   # by width: a part, all, all
+        ocr._read_scored = lambda crop: (lambda t: (t[0], [t[1]]))(reads.get(crop.width, ("すぐ戻る!", 0.5)))
+        loose = (100, 40, 300, 140)
+        fit = ocr._fitted(Image.new("RGB", (400, 300)), loose, loose, "すぐ戻る!", [], False)
+        self.assertEqual(fit, (110, 60, 240, 100))
+
+    def test_leaning_block_is_read_column_by_column(self) -> None:
+        from mofu.core.detectors import leaning_column
+
+        right = [[178, 75], [237, 367], [204, 373], [145, 82]]          # corners as the line finder gives them
+        left = [[164, 366], [133, 214], [153, 210], [183, 363]]
+        self.assertEqual(leaning_column(right), [(145, 82), (178, 75), (237, 367), (204, 373)])
+        self.assertIsNone(leaning_column([[100, 50], [130, 50], [130, 300], [100, 300]]))          # upright
+        self.assertIsNone(leaning_column([[100, 50], [300, 80], [295, 110], [95, 80]]))            # a line across
+
+        ocr = LocalOcr()
+        ocr._row_quads = {}
+        page = Image.new("RGB", (400, 500))
+        reads = {right[0][0]: ("初・熱愛スクープ!", 0.98), left[1][0]: ("「極秘お泊まりデート」", 0.93)}
+        ocr._line_crop = lambda _page, corners: reads[178 if corners[1][0] == 178 else 133]
+        ocr._read_scored = lambda line: (line[0], [line[1]])
+        quads = [(left, 0.9, 0), (right, 0.9, 0)]
+        found = [["スクープ!「婚姻お泊まりデート」", (125, 199, 235, 383), False]]
+        ocr._read_leaning(page, quads, found)
+        self.assertEqual(found, [("初・熱愛スクープ!「極秘お泊まりデート」", (125, 75, 237, 383), False)])
+
+        reads[133] = ("「極秘お泊まりデート」", 0.6)                     # one column is not sure: left as it was
+        found = [["スクープ!「婚姻お泊まりデート」", (125, 199, 235, 383), False]]
+        ocr._read_leaning(page, quads, found)
+        self.assertEqual(found[0][0], "スクープ!「婚姻お泊まりデート」")
+
+    def test_doubtful_block_is_read_again_closer(self) -> None:
+        ocr = LocalOcr()
+        said = {(200, 300): ("私はきらちゃん派", [0.9, 0.4]), (116, 216): ("私はきららちゃん派", [0.9, 0.9]),
+                (128, 228): ("私はきららちゃん派", [0.9, 0.8])}
+        ocr._read_scored = lambda picture: said[picture.size]
+        crop, inner = Image.new("RGB", (200, 300)), (50, 50, 150, 250)
+        self.assertEqual(ocr._read_sure(crop, inner), "私はきららちゃん派")
+        said[(128, 228)] = ("私はきらちゃん派", [0.9, 0.8])                # the closer reads do not agree
+        self.assertEqual(ocr._read_sure(crop, inner), "私はきらちゃん派")
+        said[(128, 228)] = said[(116, 216)] = ("私はきら", [0.9, 0.9])     # they lost letters
+        self.assertEqual(ocr._read_sure(crop, inner), "私はきらちゃん派")
+        said[(200, 300)] = ("私はきらちゃん派", [0.9, 0.7])                # sure enough: not asked again
+        self.assertEqual(ocr._read_sure(crop, inner), "私はきらちゃん派")
+        # surer on the whole, though now another character is the doubtful one
+        said[(200, 300)] = ("さん...と", [0.9, 0.4])                        # dots at the edge, cut off up close
+        said[(128, 228)] = said[(116, 216)] = ("さんっと", [0.9, 0.9])
+        self.assertEqual(ocr._read_sure(crop, inner), "さん...と")
+        said.update({(200, 300): ("恋ど呼ぶ", [0.9, 0.47, 0.9]), (116, 216): ("恋と呼ぶ", [0.95, 0.99, 0.4]),
+                     (128, 228): ("恋と呼ぶ", [0.95, 0.99, 0.4])})
+        self.assertEqual(ocr._read_sure(crop, inner), "恋と呼ぶ")
+        said[(116, 216)] = said[(128, 228)] = ("恋と呼ぶ", [0.7, 0.46, 0.6])    # surer in neither way
+        self.assertEqual(ocr._read_sure(crop, inner), "恋ど呼ぶ")
+
+    def test_labels_of_a_map_are_read_one_by_one(self) -> None:
+        lines = [(98, 1025, 204, 1060), (232, 1028, 267, 1057), (257, 1029, 309, 1058), (144, 1063, 262, 1105),
+                 (309, 1068, 391, 1111), (289, 1082, 303, 1093), (236, 1116, 350, 1160)]
+        self.assertEqual(LocalOcr._scattered_labels(lines, (102, 1030, 387, 1155)), [
+            (232, 1028, 309, 1058), (98, 1025, 204, 1060), (309, 1068, 391, 1111), (144, 1063, 262, 1105), (236, 1116, 350, 1160)])
+        table = [(x, y, x + 80, y + 30) for y in (100, 140, 180) for x in (100, 240, 380)]
+        self.assertEqual(LocalOcr._scattered_labels(table, (95, 95, 465, 215)), [])
+        paragraph = [(100, 100 + 40 * k, 480, 130 + 40 * k) for k in range(4)]
+        self.assertEqual(LocalOcr._scattered_labels(paragraph, (95, 95, 485, 255)), [])
+
+    def test_rescued_label_takes_its_turn_and_effect_stays(self) -> None:
+        ocr = LocalOcr()
+        label, bang, first, last = (650, 466, 710, 487), (100, 800, 200, 900), (780, 345, 860, 560), (100, 600, 160, 700)
+        ocr._seen_first = [(*label, 0.21, 0), (*bang, 0.1, 0), (*bang, 0.4, 1)]
+        found = [["右", first, False], ["左", last, False], ("制圧", label, True), ("ドン", bang, True)]
+        ocr._place_labels(found, lambda new: [first, *new, last])
+        self.assertEqual([(e[0], e[2]) for e in found], [("右", False), ("制圧", False), ("左", False), ("ドン", True)])
+
+        unread = (720, 400, 770, 460)                              # the box just before it gave no text
+        found = [["右", first, False], ["左", last, False], ("制圧", label, True)]
+        ocr._place_labels(found, lambda new: [first, unread, *new, last])
+        self.assertEqual([e[0] for e in found], ["右", "制圧", "左"])
+
+    def test_stray_voicing_mark_goes_when_no_closer_read_has_it(self) -> None:
+        ocr = LocalOcr()
+        said = {(200, 300): ("近い\u3099!!", [0.9]), (100, 200): ("近い!!", [0.9]), (92, 192): ("近い!!", [0.9])}
+        ocr._read_scored = lambda picture: said[picture.size]
+        crop, inner = Image.new("RGB", (200, 300)), (50, 50, 150, 250)
+        self.assertEqual(ocr._read_sure(crop, inner), "近い!!")
+        said[(100, 200)] = ("近い\u3099!!", [0.9])
+        self.assertEqual(ocr._read_sure(crop, inner), "近い\u3099!!")
+
+    def test_drawn_frame_a_few_pixels_off_reads_the_same(self) -> None:
+        ocr = LocalOcr()
+        ocr._reader = object()
+        said = {(240, 120): ("大洗澡", [0.9, 0.34, 0.6]), (220, 100): ("大渋滞", [0.97, 0.42, 0.9]), (260, 140): ("大渋滞", [0.98, 0.4, 0.98])}
+        ocr._read_scored = lambda picture: said[picture.size]
+        page, region = Image.new("RGB", (600, 600)), (100, 100, 340, 220)
+        self.assertEqual(ocr._steady_read(page, region, "大洗澡"), "大渋滞")
+        said[(260, 140)] = ("大波滞", [0.98, 0.4, 0.98])
+        self.assertEqual(ocr._steady_read(page, region, "大洗澡"), "大洗澡")
+        said[(260, 140)] = said[(220, 100)] = ("大洗滞", [0.98, 0.4, 0.98])
+        self.assertEqual(ocr._steady_read(page, region, "大渋滞"), "大渋滞")    # put right by the other reader: kept
+
+    def test_line_among_effects_is_read_with_the_effects_covered(self) -> None:
+        ocr = LocalOcr()
+        page = Image.new("RGB", (600, 400), (200, 200, 200))
+        box, beats = (0, 0, 500, 300), [(10, 50, 60, 150), (400, 50, 450, 150)]
+        line = (200, 40, 300, 240)
+        for b in beats:
+            page.paste((0, 0, 0), b)
+        ocr._read_text = lambda crop: "ドキ" if crop.getpixel((20, 60)) == (0, 0, 0) or crop.width == 50 else "ふたりきり...!!"
+        ocr._line_boxes = lambda _image: [(*b, 0.9) for b in (*beats, line)]
+        text, there, shown = ocr._line_among_effects(page, box, "ドキ", beats)
+        self.assertEqual((text, there), ("ふたりきり...!!", line))
+        self.assertEqual(shown.getpixel((20, 60)), (255, 255, 255))
+        self.assertIsNone(ocr._line_among_effects(page, box, "ドキ", beats[:1]))     # one effect: an effect read twice
+        self.assertIsNone(ocr._line_among_effects(page, box, "そうか", beats))       # the line itself was read
+
+    def test_very_long_column_is_also_read_in_parts(self) -> None:
+        ocr = LocalOcr()
+        page, box = Image.new("RGB", (900, 1400), "white"), (700, 500, 800, 1340)
+        ocr._split_tall_strip = lambda *_a, **_k: [(700, 500, 800, 1100), (700, 1100, 800, 1340)]
+        parts = {600: "心に刺さった台詞と一言一句", 240: "同じだった"}
+        ocr._read_text = lambda crop: parts[crop.height]
+        gray = np.asarray(page.convert("L"))
+        self.assertEqual(ocr._read_in_parts(page, gray, box, "心に刺さった台詞と一言向同じだった"), "心に刺さった台詞と一言一句同じだった")
+        parts[600] = "心に刺"                                       # the parts lost something: the whole stays
+        self.assertEqual(ocr._read_in_parts(page, gray, box, "心に刺さった台詞と一言向同じだった"), "心に刺さった台詞と一言向同じだった")
+        ocr._split_tall_strip = lambda *_a, **_k: [(760, 500, 800, 1100), (700, 500, 750, 1100)]   # two columns
+        self.assertEqual(ocr._read_in_parts(page, gray, box, "そのまま"), "そのまま")
+
+    def test_column_of_furigana_is_no_column_of_its_own(self) -> None:
+        ocr = LocalOcr()
+        ocr._read_text = lambda crop: "あ" if crop.width == 51 else "あの日俺の心に刺さった台詞と一言一句同じだった"
+        page = Image.new("RGB", (960, 1378), "white")
+        main, small = (721, 537, 779, 1343), (781, 559, 832, 1189)
+        self.assertEqual(ocr._real_columns(page, [main, small]), [main])
+        ocr._read_text = lambda _crop: "あの日俺の心に刺さった"
+        self.assertEqual(ocr._real_columns(page, [main, small]), [main, small])
+
+    def test_heading_with_wide_gaps_is_one_line(self) -> None:
+        ocr = LocalOcr()
+        ocr._read_text = lambda _crop: "特別読切!!!"
+        page = Image.new("RGB", (700, 300))
+        row = [(t, (x, 10, x + 60, 70), False) for t, x in (("!!!", 560), ("切", 430), ("読", 290), ("別", 160), ("特", 20))]
+        speech = ("最悪だ", (490, 120, 600, 280), False)
+        self.assertEqual(ocr._join_spread(page, [row[0], speech, *row[1:]]),
+                         [("特別読切!!!", (20, 10, 620, 70), False), speech])
+        ocr._read_text = lambda _crop: "特別"                      # does not give all of them: left as they are
+        self.assertEqual(ocr._join_spread(page, [*row, speech]), [*row, speech])
+        chapter = [("22", (264, 93, 324, 134), False), ("話", (370, 95, 409, 134), False), ("第", (180, 94, 218, 134), False)]
+        ocr._read_text = lambda _crop: "第22話"                     # a number in a badge is one piece
+        self.assertEqual(ocr._join_spread(page, chapter), [("第22話", (180, 93, 409, 134), False)])
+        number = ("128", (20, 200, 80, 240), False)                # a number on its own is no row
+        ocr._read_text = lambda crop: "128" if crop.width == 60 else "第22話"
+        self.assertEqual(ocr._join_spread(page, [number, *chapter]), [number, ("第22話", (180, 93, 409, 134), False)])
+        ocr._read_text = lambda _crop: "あはん"                     # one-letter bubbles in three panels
+        far = [(t, (x, 10, x + 60, 70), False) for t, x in (("ん", 640), ("は", 330), ("あ", 20))]
+        self.assertEqual(ocr._join_spread(page, far), far)
+
+    def test_moji_boxes_of_an_earlier_page_are_forgotten(self) -> None:
+        ocr = LocalOcr()
+        ocr._moji_boxes = [(1.0, 2.0, 3.0, 4.0, 0.9)]
+        ocr._yolo = ocr._other = lambda *_a: []
+        ocr._candidates(Image.new("RGB", (300, 300), "white"), 0.1, ocr.settings)
+        self.assertIsNone(ocr._moji_boxes)
 
     def test_light_rescued_box_uses_tight_pad_instead_of_contact_padded(self) -> None:
         arr = np.full((400, 600, 3), 255, dtype=np.uint8)
@@ -668,6 +895,7 @@ class TestDarkOgkaluRescue(unittest.TestCase):
 
         ocr._detect = fake_detect
         ocr._read_speech = fake_speech
+        ocr._read_scored = lambda _crop: ("あ", [0.9])
         ocr._read_blocks(page)
         self.assertEqual(ocr._tight_boxes, [])
         # rescued_box skips tighten_to_ink and uses exact +8 margin -> (116, 76); normal_box is tightened + padded
@@ -752,6 +980,12 @@ class TestPanelsReadingOrder(unittest.TestCase):
             page[y:y + 38, 110:150] = 20
         page[200:700, 260:480] = 160
         self.assertEqual(layout.panels_in_reading_order(page), [(0, 0, 600, 900)])
+
+    def test_text_under_a_short_panel_belongs_to_it_unless_panels_beside_come_later(self) -> None:
+        text, above = (296, 1189, 535, 1725), (300, 542, 579, 1133)
+        beside = (566, 137, 1031, 1509)
+        self.assertEqual(layout.panel_index([beside, (141, 0, 609, 720), above], text), 2)    # beside is already read
+        self.assertNotEqual(layout.panel_index([(141, 0, 609, 720), above, beside], text), 1)
 
     def test_panel_index_prefers_max_overlap_and_nested_inset(self) -> None:
         panels = [(900, 0, 1000, 500), (0, 0, 900, 500), (900, 500, 1000, 1000)]
@@ -906,6 +1140,7 @@ class TestV020Upgrades(unittest.TestCase):
             gray[y:y + 18, 86:108] = 0                              # left main column
         img = Image.fromarray(gray).convert("RGB")
         ocr = LocalOcr()
+        ocr._read_text = lambda _crop: "あ" * 30
 
         class FakePp:
             def detect_quads(self, crop, **_kw):
@@ -1343,6 +1578,74 @@ class TestV020Upgrades(unittest.TestCase):
 
 
 class TestSafetyNet(unittest.TestCase):
+    def test_doubtful_latin_lettering_takes_what_two_looks_agree_on(self) -> None:
+        self.assertEqual(latin_choice("HOFTERZLUBERBANG!", "student organization!", "student organization!"), "student organization!")
+        self.assertEqual(latin_choice("THFE THE TABLE", "URNHEABLE", "TURNTHETABLE"), "TURNTHETABLE")
+        self.assertEqual(latin_choice("HERERERSERTER", "罠ガール全9巻", "DCぽガール全9巻"), "罠ガール全9巻")
+        self.assertEqual(latin_choice("FINALI FINITIISYI", "FINAL FANTASY", "FINAL FANTASYVIIREVELATION"), "FINAL FANTASY")
+        self.assertEqual(latin_choice("ROMAHAHA", "", "Boatsen"), "")
+        self.assertEqual(latin_choice("OOFOHOHOH", "Censt", "Colectuists"), "OOFOHOHOH")
+        self.assertEqual(latin_choice("Love.", "Love corne?今好きな人がいる?", "Love corne今好きな人がいる?"), "Love.")
+
+    def test_letters_missed_or_doubled_are_put_right_when_both_other_readers_agree(self) -> None:
+        def vote(mine: str, other: str, second: str | None = None) -> str:
+            return outvoted(mine, other, lambda: other if second is None else second)
+
+        self.assertEqual(vote("ぼくはりすに出会う。", "ぼくはりすかに出会う"), "ぼくはりすかに出会う。")
+        self.assertEqual(vote("さんともいいっぱいお話し...", "さんともいっぱいお話し"), "さんともいっぱいお話し...")
+        self.assertEqual(vote("Vtuleeriの方ですね。ゲームを", "Vtuberの方ですねゲームを"), "Vtuberの方ですね。ゲームを")
+        self.assertEqual(vote("ちゃんとおお祈りしなきゃ", "ちゃんとお祈りしなきゃ", "ちゃんとおお祈りしなきゃ"), "ちゃんとおお祈りしなきゃ")
+        for right, theirs in (("漫画で興奮するなんて", "漫画で興奮すなんて"), ("そよが言っちゃった!", "そよが言っちゃた!"), ("うわああああああ", "うわああああ"),
+                              ("ジョボボボボボ", "ジョボボボボ"), ("そうねぇ\u3099...", "そうねぇ"), ('X"発言は「嘘」', "発言は「嘘」"), ("俺がそうだとすれば", "億が一そうだとすれば")):
+            self.assertEqual(vote(right, theirs), right)
+
+    def test_an_effect_no_other_reader_sees_a_letter_of(self) -> None:
+        self.assertEqual(unshared_choice("うな", "ふぁ", "ふぁ"), "ふぁ")
+        self.assertEqual(unshared_choice("RAPH???", "", ""), "")                 # men running
+        self.assertEqual(unshared_choice("バリ", "ハハ", "N"), "バリ")            # バ is ハ with a mark
+        self.assertEqual(unshared_choice("ギ", "キー", ""), "ギ")
+        self.assertEqual(unshared_choice("き", "キー", "キ"), "き")
+        self.assertEqual(unshared_choice("カン", "ハク", "ケ"), "カン")
+        self.assertEqual(unshared_choice("!!", "", ""), "!!")
+
+    def test_furigana_that_is_a_verb_stem_is_not_looked_at_again(self) -> None:
+        self.assertEqual(ruby.unread_words("｜返《かえ》り｜咲《ざ》く"), [])
+        self.assertEqual([r for _, r in ruby.unread_words("｜昂《たかぞ》って｜喋《しゃ》る")], ["たかぞ", "しゃ"])
+        self.assertEqual(ruby.read_again("｜昂《たかぞ》って", "｜昂《たかぶ》って"), "｜昂《たかぶ》って")
+        self.assertIn("｜昂《たかぶ》って", ruby.attach("また昂ってきた", ["たかぶ"], lambda: "また昂ってきた", None, lambda: []))
+        self.assertEqual(ruby.read_again("｜一歩踏《ぼふ》み", "一歩｜踏《ふ》み"), "一歩｜踏《ふ》み")
+        self.assertEqual(ruby.read_again("｜一歩踏《ぼふ》み", "一歩踏み"), "｜一歩踏《ぼふ》み")
+        self.assertEqual(ruby.read_again("｜心崎《ここさき》", "心｜崎《さき》"), "｜心崎《ここさき》")      # a name
+        self.assertEqual(ruby.read_again("30｜分後《ぷんご》", "30分｜後《ご》"), "30｜分後《ぷんご》")
+
+    def test_one_character_is_outvoted_by_the_two_other_readers(self) -> None:
+        def vote(mine: str, line: str, second: str) -> str:
+            return outvoted(mine, line, lambda: second)
+
+        self.assertEqual(vote("バンをみそ汁に...", "パンをみそ汁に…", "パンをみそ汁に…"), "パンをみそ汁に...")
+        self.assertEqual(vote("超人気芸声声優だ", "超人気若手声優だ", "超人気若手声優だ"), "超人気若手声優だ")
+        for mine, line, second in (("空き梓がある", "空き枠がある", "空き梓がある"),       # only one sees another
+                                   ("たてまつれな", "たてまついな", "たてまつりな"),       # they do not agree
+                                   ("空き梓がある", "空き枠があるよ", "空き枠があるよ"),    # not letter for letter
+                                   ("プリーツ", "プリーッ", "プリーッ"), ("エモいやつ?", "エモいやっ?", "エモいやっ?"),
+                                   ("ねえ眞希君。", "ねぇ眞希君。", "ねぇ眞希君。")):
+            self.assertEqual(vote(mine, line, second), mine)
+        for mine, theirs in (("ええと...", "えぇと…"), ("おえっ", "おぇっ"), ("くううっ!", "くうぅっ!"), ("おぃっ!!", "おいっ!!"),
+                             ("こんにちはー...あ。", "こんにちはー…ぁ。")):
+            self.assertEqual(vote(mine, theirs, theirs), theirs.replace("…", "..."))
+        self.assertEqual(vote("効果観面だ。", "効果覿面だ。", "効果覧面だ。"), "効果覿面だ。")             # three kanji
+        self.assertEqual(vote("たてまつれな", "たてまついな", "たてまつ山な"), "たてまつれな")
+        self.assertEqual(vote("意地汚い/II)そのもの", "意地汚いハエ)そのもの", "意地汚いハエ)そのもの"), "意地汚いハエ)そのもの")
+        self.assertEqual(outvoted("そうだな", "そうだな", lambda: self.fail("nobody else is asked")), "そうだな")
+
+    def test_two_boxes_of_one_row_of_a_list_are_joined(self) -> None:
+        rows = [(f"{n}着目横並び", (300, 100 + 60 * k, 480, 140 + 60 * k), False) for k, n in enumerate((184, 185, 186, 187))]
+        rest, far = ("兆し", (510, 280, 560, 320), False), ("043", (900, 160, 940, 200), False)
+        joined = LocalOcr._join_rows([*rows, rest, far])
+        self.assertEqual(joined[3], ("187着目横並び兆し", (300, 100 + 180, 560, 320), False))
+        self.assertEqual(len(joined), 5)
+        self.assertEqual(len(LocalOcr._join_rows([*rows[1:], rest])), 4)         # three lines are no list
+
     def test_net_word(self) -> None:
         from mofu.core.reading_checks import net_word, same_reading
 
@@ -1378,12 +1681,59 @@ class TestSafetyNet(unittest.TestCase):
         ocr._ppocr_detector = lambda: None
         seen = iter([("渋谷", [0.9, 0.9]), ("ドン", [0.9, 0.9])])
         ocr._read_scored = lambda picture: next(seen)
-        opinions = iter(["渋谷", "トン"])
+        opinions = iter(["渋谷", "トン", "トン"])
+        ocr._third_reading = lambda image, box: "ドン"
         ocr._vlm_text = lambda picture: next(opinions)
         found: list = [("セリフ", (10, 10, 60, 110), False)]
         with ThreadPoolExecutor(1) as pool:
             ocr._safety_net(Image.new("RGB", (600, 200), "white"), [(10, 10, 60, 110)], [], pool, found)
         self.assertEqual(found[1:], [("渋谷", (200, 10, 260, 110), True)])
+
+    def test_net_takes_doubtful_effects_read_surely_and_blocks_two_others_agree_on(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        from types import SimpleNamespace
+
+        def run(moji: list, first: list, mine: tuple, theirs: str, third: str) -> list:
+            ocr = LocalOcr(use_gpu=False)
+            ocr._row_quads = {}
+            ocr._seen_first = first
+            ocr._moji_detector = lambda: SimpleNamespace(detect=lambda image, floor: moji)
+            ocr._ppocr_detector = lambda: None
+            ocr._read_scored = lambda picture: mine
+            ocr._vlm_text = lambda picture: theirs
+            ocr._third_reading = lambda image, box: third
+            found: list = []
+            with ThreadPoolExecutor(1) as pool:
+                ocr._safety_net(Image.new("RGB", (600, 200), "white"), [], [], pool, found)
+            return [entry[0] for entry in found]
+
+        box = (200, 10, 360, 60)
+        self.assertEqual(run([], [(*box, 0.2, 1)], ("ばーん", [0.9] * 3), "ばーん", ""), ["ばーん"])
+        self.assertEqual(run([], [(*box, 0.2, 1)], ("フフフ", [0.8] * 3), "フフフ", "コ"), [])       # marks of movement
+        self.assertEqual(run([], [(*box, 0.05, 1)], ("ばーん", [0.9] * 3), "ばーん", ""), [])
+        self.assertEqual(run([(*box, 0.7, "sfx")], [], ("われ", [0.5] * 2), "わわ", "わわ"), ["わわ"])
+        self.assertEqual(run([(*box, 0.7, "sfx")], [], ("われ", [0.5] * 2), "わわ", "わね"), [])
+        self.assertEqual(run([(*box, 0.3, "sfx")], [], ("ロロ", [0.8] * 2), "ロロロ", "ロロロ"), [])
+
+    def test_speech_and_the_shout_that_ends_it_are_joined(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        speech, effect, both = (10, 10, 50, 100), (40, 105, 80, 160), (10, 10, 80, 160)
+
+        def run(words: tuple, whole: str, other: str, sure: float) -> list:
+            ocr = LocalOcr(use_gpu=False)
+            ocr._read_text = lambda picture: whole
+            ocr._vlm_text = lambda picture: other
+            found: list = [[words[0], speech, False], ["次", (300, 10, 350, 100), False], (words[1], effect, True)]
+            with ThreadPoolExecutor(1) as pool:
+                ocr._join_split(Image.new("RGB", (400, 200), "white"), [(*both, sure, "x")], pool, found)
+            return [tuple(entry) for entry in found]
+
+        apart = [("｜潰《つぶ》すぞ", speech, False), ("次", (300, 10, 350, 100), False), ("コラ", effect, True)]
+        self.assertEqual(run(("｜潰《つぶ》すぞ", "コラ"), "潰すぞコラ", "潰すぞコラ", 0.8), [("｜潰《つぶ》すぞコラ", both, False), apart[1]])
+        self.assertEqual(run(("ロ...", "キョ"), "キョロ...", "キョロ…", 0.6)[0], ("キョロ...", both, False))
+        self.assertEqual(run(("｜潰《つぶ》すぞ", "コラ"), "潰すぞコラ", "渡すぞコラ", 0.8), apart)
+        self.assertEqual(run(("｜潰《つぶ》すぞ", "コラ"), "潰すぞコラ", "潰すぞコラ", 0.2), apart)
 
     def test_a_letter_lent_by_a_label_found_later_is_dropped(self) -> None:
         from concurrent.futures import ThreadPoolExecutor
@@ -1444,6 +1794,128 @@ class TestV025Fixes(unittest.TestCase):
         top, tall = (104, 91, 1030, 668), (376, 689, 804, 1462)
         far, l1, l2 = (807, 682, 1031, 1487), (96, 685, 421, 1110), (99, 1091, 448, 1491)
         self.assertEqual(panels.sort_detected_panels([l1, l2, far, top, tall], 1600, 1114), [top, far, tall, l1, l2])
+
+    def test_reading_order_of_inset_and_overlapping_panels(self) -> None:
+        from mofu.core import panels
+        from mofu.core.boxes import reading_order
+
+        def order(boxes: list[tuple], detected: list[tuple], height: int, width: int) -> list[int]:
+            ordered = panels.sort_detected_panels(detected, height, width)
+            return [boxes.index(b) for b in reading_order(boxes, ordered)]
+
+        # An inset in the top right corner is read before the big panel it is drawn in, and there right goes before left
+        host, inset = (11, 0, 1179, 1208), (732, 0, 1074, 615)
+        greeting, ladies = (993, 134, 1022, 334), (908, 815, 994, 1172)
+        gasp, reply = (259, 514, 279, 558), (184, 864, 239, 1031)
+        self.assertEqual(order([greeting, ladies, gasp, reply], [host, inset], 1760, 1179), [0, 1, 2, 3])
+
+        # An inset in the bottom left corner is read after what is above it
+        self.assertEqual(order([(700, 100, 760, 300), (60, 800, 100, 900)], [(0, 0, 1000, 1000), (20, 700, 400, 980)],
+                               1000, 1000), [0, 1])
+
+        # The left half of a panel found again as a panel of its own does not go before the right half
+        self.assertEqual(order([(692, 887, 793, 1285), (489, 862, 535, 1021), (128, 859, 175, 988)],
+                               [(6, 800, 960, 1363), (78, 796, 550, 1368)], 1378, 960), [0, 1, 2])
+
+    def test_cut_page_uses_detected_panels_where_they_hold_the_text(self) -> None:
+        from mofu.core import panels
+
+        cut = [(0, 0, 1000, 400), (0, 400, 1000, 1400)]
+        lower = [(520, 420, 980, 880), (20, 420, 480, 880), (20, 900, 980, 1380)]
+        texts = [(800, 50, 860, 200), (700, 500, 760, 700), (100, 500, 160, 700), (800, 1000, 860, 1200)]
+        self.assertEqual(panels.fill_cut_with_detected(cut, lower, texts, 1400, 1000), [cut[0], *lower])
+        self.assertEqual(panels.fill_cut_with_detected(cut, lower[1:2], texts, 1400, 1000), cut)
+
+    def test_page_order(self) -> None:
+        from mofu.core.boxes import page_order
+
+        def order(boxes: list[tuple], detected: list[tuple], width: int, height: int, doubtful: list[tuple] = ()) -> list[int]:
+            ordered, _ = page_order(boxes, detected, [(0, 0, width, height)], height, width, doubtful)
+            return [boxes.index(b) for b in ordered]
+
+        # The name of the book over the left panel is read before the whole row
+        row = [(520, 100, 980, 600), (20, 100, 480, 600), (20, 640, 980, 1380)]
+        texts = [(20, 60, 200, 85), (800, 150, 860, 350), (300, 150, 360, 350), (700, 700, 760, 900)]
+        self.assertEqual(order(texts, row, 1000, 1400), [0, 1, 2, 3])
+        # A label far above a panel is part of a drawing nobody saw as a panel, not a title
+        self.assertEqual(order([(300, 100, 420, 130), (800, 150, 860, 350)], row[2:] + [(20, 1390, 980, 1400)], 1000, 1400),
+                         [1, 0])
+
+        # Under the lowest panels: after the whole row; beside a panel reaching further down, after its own panel only
+        texts = [(800, 700, 860, 800), (600, 1385, 900, 1398), (300, 700, 360, 800)]
+        self.assertEqual(order(texts, [(520, 640, 980, 1380), (20, 640, 480, 1380)], 1000, 1400), [0, 2, 1])
+        self.assertEqual(order(texts, [(520, 640, 980, 1380), (20, 640, 480, 1400)], 1000, 1400), [0, 1, 2])
+
+        # Two four-panel strips: down the right one first, each under its own title
+        strips = [(x, y, x + 450, y + 300) for y in (100, 420, 740, 1060) for x in (520, 20)]
+        texts = [(600, 60, 800, 90), (900, 150, 940, 250), (900, 1100, 940, 1200), (100, 60, 300, 90), (400, 150, 440, 250)]
+        self.assertEqual(order(texts, strips, 1000, 1400), [0, 1, 2, 3, 4])
+
+        # A bubble across the gutter is read with the panel above when it stands beside a bubble of that one
+        stacked = [(0, 0, 1000, 400), (0, 420, 1000, 800)]
+        self.assertEqual(order([(800, 250, 860, 640), (300, 200, 360, 380), (100, 480, 160, 700)], stacked, 1000, 800), [0, 1, 2])
+
+        # A strip's name of two letters is nearly as tall as it is wide
+        self.assertEqual(order([(900, 150, 940, 250), (720, 50, 800, 104)], strips, 1000, 1400), [1, 0])
+        # Words below the lowest panel, across the gutter: read last, whichever panel is nearest
+        self.assertEqual(order([(450, 1150, 600, 1390), (200, 140, 360, 500)],
+                               [(670, 20, 980, 980), (518, 10, 661, 1137), (87, 0, 508, 1182)], 1000, 1400), [1, 0])
+
+        # A caption under the tall right panel, which was seen too short: read with it, not with the nearer left column
+        tall = [(520, 20, 980, 900), (20, 20, 480, 440), (20, 460, 480, 900), (20, 920, 480, 1380)]
+        texts = [(900, 60, 950, 200), (560, 960, 640, 1150), (300, 60, 360, 200), (300, 960, 360, 1100)]
+        self.assertEqual(order(texts, tall, 1000, 1400), [0, 1, 2, 3])
+
+        # The magazine's line down the left margin stands under the wide top panel too, but beside the lower row: read last
+        wide = [(0, 0, 980, 500), (520, 520, 920, 980), (80, 520, 500, 980)]
+        texts = [(700, 100, 800, 400), (20, 530, 60, 960), (800, 560, 860, 700), (380, 580, 440, 700)]
+        self.assertEqual(order(texts, wide, 1000, 1000), [0, 2, 3, 1])
+
+        # Text no sure panel holds: the doubtful panel around it is used, and read in its turn
+        lower = [(520, 700, 980, 1380), (20, 700, 480, 1380)]
+        texts = [(300, 300, 360, 500), (800, 750, 860, 900), (300, 750, 360, 900)]
+        self.assertEqual(order(texts, lower, 1000, 1400, [*lower, (20, 20, 980, 680)]), [0, 1, 2])
+        # also where the page was cut, but not finely enough: the message up in its own panel, then the words below it
+        sure = [(20, 10, 980, 650), (50, 980, 950, 1250)]
+        texts = [(130, 800, 660, 920), (835, 1080, 940, 1230), (465, 710, 570, 740)]
+        ordered, _ = page_order(texts, sure, [(0, 0, 1000, 680), (0, 680, 1000, 1400)], 1400, 1000, [*sure, (55, 700, 960, 965)])
+        self.assertEqual([texts.index(b) for b in ordered], [2, 0, 1])
+
+    def test_page_order_of_rows_doubled_panels_and_credits(self) -> None:
+        from mofu.core.boxes import page_order
+
+        # portraits with their names under them: the upper row is read whole before the lower one
+        names = [(325, 446, 614, 531), (67, 446, 253, 531), (486, 799, 671, 885), (277, 802, 462, 927), (62, 788, 255, 875)]
+        self.assertEqual(page_order(names[::-1], [], [(0, 0, 844, 1200)], 1200, 844)[0], names)
+        # one panel detected twice, each time short of it at one side: captions on the right, phone, caption on the left
+        panel = [(3694, 4539, 4035, 5425), (3168, 4709, 3582, 5699), (2092, 4712, 2719, 4837), (1857, 4987, 2487, 5335), (597, 4750, 945, 5877)]
+        twice = [(1064, 4401, 4275, 6037), (418, 4400, 3212, 6070)]
+        self.assertEqual(page_order(panel[::-1], twice, [(0, 0, 4299, 6071)], 6071, 4299)[0], panel)
+        # the credits and the chapter's name in a strip between the title art and the first panel
+        art, below = (0, 7, 1050, 427), (0, 479, 1142, 1022)
+        strip = [(559, 125, 617, 299), (664, 433, 1114, 482), (22, 435, 346, 478), (910, 592, 1058, 765), (218, 683, 327, 857)]
+        self.assertEqual(page_order(strip[::-1], [art, below], [(0, 0, 1179, 1723)], 1723, 1179)[0], strip)
+
+    def test_reading_order_inside_a_panel(self) -> None:
+        from mofu.core.boxes import reading_order
+
+        def order(boxes: list[tuple], width: int, height: int) -> list[int]:
+            return [boxes.index(b) for b in reading_order(boxes, [(0, 0, width, height)])]
+
+        # Well above and near: read first, although to the left
+        self.assertEqual(order([(685, 254, 844, 574), (98, 627, 243, 938), (404, 1150, 580, 1552), (272, 1226, 349, 1448)],
+                               1125, 1600), [0, 1, 2, 3])
+        # A tall column starting just under the end of a free-standing line, and to its right
+        self.assertEqual(order([(918, 722, 1094, 1005), (860, 903, 889, 1091), (734, 731, 853, 856)], 1444, 2048), [0, 1, 2])
+        # A flat label beside a column it belongs to is read after that column
+        self.assertEqual(order([(1009, 1157, 1234, 1524), (840, 1104, 979, 1141)], 1440, 2048), [0, 1])
+
+    def test_slanted_gutter_between_two_rows(self) -> None:
+        from mofu.core import panels
+
+        rows = [(764, 710, 1037, 1182), (183, 711, 780, 1280), (0, 714, 259, 1164),
+                (742, 1210, 1037, 1600), (280, 1193, 752, 1600), (0, 1088, 330, 1600)]
+        self.assertEqual(panels.sort_detected_panels(rows[::-1], 1600, 1125), rows)
 
     def test_sort_detected_panels_staggered_and_inset(self) -> None:
         from mofu.core import panels

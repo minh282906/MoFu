@@ -13,6 +13,7 @@ import json
 import re
 import unicodedata
 from collections import Counter
+from difflib import SequenceMatcher
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any, Callable
@@ -416,6 +417,13 @@ def _atoms(text: str, marked: list) -> list[tuple[int, int, int]]:
 def attach(text: str, listed: list[str], located: Callable[[], str],
            again: Callable[[], list[str]] | None = None,
            places: Callable[[], list[tuple[int, int]]] | None = None) -> str:
+    """_laid, with no word cut between two marks."""
+    return whole_places(mend_seams(_laid(text, listed, located, again, places)))
+
+
+def _laid(text: str, listed: list[str], located: Callable[[], str],
+          again: Callable[[], list[str]] | None = None,
+          places: Callable[[], list[tuple[int, int]]] | None = None) -> str:
     """Put the readings the furigana model listed over the words of text.
 
     The readings come in reading order with no positions. All the ways of laying them over the text, in that
@@ -423,9 +431,10 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
     when the dictionary can read them so, when small print stands there (places), which is all that can place an author's own
     reading, or when the first method (located: text with what it saw in each strip) saw something like it there. Characters may stay bare and a listed piece may be left out."""
     pairs = _listed_words(listed, text, line_nums=True)
+    runs = [m.span() for m in KANJI.finditer(text)]
+    pairs = [(part, ln) for w, ln in pairs for part in _over_two_words(w, [text[a:b] for a, b in runs])]
     words = [w for w, _ in pairs]
     line_of = [ln for _, ln in pairs]
-    runs = [m.span() for m in KANJI.finditer(text)]
     located = lru_cache(maxsize=1)(located)          # looking at the page costs readings of its own
     again = lru_cache(maxsize=1)(again) if again else None
     places = lru_cache(maxsize=1)(places) if places else None
@@ -516,6 +525,9 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
             for a_idx, (ax, _, _) in enumerate(atoms)
             if text.startswith(comp, ax)
         }
+        said = {_loose("".join(words[i:j])) for i in range(len(words)) for j in range(i + 1, min(len(words), i + SLICE) + 1)}
+        compound_starts |= {a for a, (x, _, run) in enumerate(atoms) if run >= 0 for y in range(x + 2, min(len(text), x + WIDE) + 1)
+                            if KANJI.fullmatch(text[x:y]) and not said.isdisjoint(_ways(text[x:y]))}
         starts = [_loose(w)[:1] for w in words]
         # best[i][a]: the most that words[i:] over atoms[a:] can be worth, and the step taken
         best = [[(0.0, None)] * (len(atoms) + 1) for _ in range(len(words) + 1)]
@@ -627,6 +639,12 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                 before[1], before[2], before[3] = end, before[2] + reading, len(reading) == 1
             else:
                 whole.append([start, end, reading, len(reading) == 1])
+        for item in whole:                                    # クソビッチ is too long for 意 alone: it is over 生意気
+            s, e, r, _ = item
+            a, b = next(((a, b) for a, b in runs if a <= s and e <= b), (s, e))
+            if KATAKANA.match(r) and len(r) > 3 * (e - s) and sum(x[0] < b and a < x[1] for x in whole) == 1:
+                item[0], item[1] = min(((p, q) for p in range(a, s + 1) for q in range(e, b + 1)
+                                        if q - p > e - s and _ways(text[p:q])), key=lambda w: w[0] - w[1], default=(s, e))
         found = [((s, e), k, r) for k, (s, e, r, _) in enumerate(whole)]
         # What the strips saw where nothing listed went. When the furigana model listed nothing at all, a strip's
         # word alone is not believed against the dictionary: edges and lines beside lettering get read as kana.
@@ -703,7 +721,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
                         (c for c in closer if c != w and _near_typo(c, w)
                          and any(_can_read(sub, _loose(c)) for sub in subs)),
                         None,
-                    )
+                    ) or next(filter(None, (_word_marks(sub, w) for sub in subs)), None)   # 何処 seen as とこ, twice
                     if better:
                         words[idx] = better
                         changed = True
@@ -784,7 +802,37 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
             added = [(span, len(placed) + k, w) for k, (span, w) in enumerate(candidates) if _loose(w) in closer_loose]
             if added:
                 out = mark(text, [(span, k, r) for k, (span, r) in enumerate(placed)] + added)
+        placed = _marks_in(out)
+        if any(_marks_doubted(text[s:e], r) for (s, e), r in placed):
+            closer = get_closer()
+            looks = ["".join(closer[i:j]) for i in range(len(closer)) for j in range(i + 1, min(len(closer), i + SLICE) + 1)]
+            out = mark(text, [((s, e), k, next((w for w in looks if _marks_doubted(text[s:e], r) and len(w) == len(r)
+                                                and _bare(w) == _bare(r)), r)) for k, ((s, e), r) in enumerate(placed)])
     return out
+
+
+def _over_two_words(piece: str, bases: list[str]) -> list[str]:
+    """[piece], or its two halves when it runs on over two words that do not touch (憑依型声優「声本優奈」)."""
+    sound = _loose(piece)
+    if len(piece) > 6 and len(sound) == len(piece) and not any(_can_read(base, sound) for base in bases):
+        for one, two in zip(bases, bases[1:]):
+            for k in range(1, len(piece)):
+                if _can_read(one, sound[:k]) and _can_read(two, sound[k:]):
+                    return [piece[:k], piece[k:]]
+    return [piece]
+
+
+def _marks_doubted(base: str, reading: str) -> bool:
+    """Whether ゛ and ゜ of reading may be slips: a word base starts with is said the same but for them (けいざつ
+    over 警察), or it is katakana over Latin letters, which no dictionary can check."""
+    if LATIN.fullmatch(base):
+        return KATAKANA.match(reading) is not None
+    sound = _loose(reading)
+    for q in range(2, len(base) + 1):
+        ways = _ways(base[:q])
+        if any(_bare(sound[:len(w)]) == _bare(w) for w in ways) and not any(sound.startswith(w) for w in ways):
+            return True
+    return False
 
 
 @lru_cache(maxsize=1)
@@ -792,7 +840,9 @@ def _dictionary() -> dict[str, list[str]]:
     """How common kanji are read: the table the window also uses (web/readings.js, from KANJIDIC2)."""
     script = (Path(__file__).resolve().parents[1] / "web" / "readings.js").read_text(encoding="utf-8")
     table = json.loads(script[script.index("const READINGS = ") + len("const READINGS = "):].rstrip().rstrip(";"))
-    return {kanji: [_loose(r) for r in readings.split()] for kanji, readings in table.items()}
+    out = {kanji: [_loose(r) for r in readings.split()] for kanji, readings in table.items()}
+    # some verbs are there as nouns only (昂: たかぶり), while the page has the stem: 昂《たかぶ》って
+    return {kanji: list(dict.fromkeys([*ways, *(r[:-1] for r in ways if len(r) > 3 and r[-1] in "りみきし")])) for kanji, ways in out.items()}
 
 
 @lru_cache(maxsize=4096)
@@ -882,7 +932,9 @@ def _can_read(word: str, reading: str) -> bool:
         return any(reading.startswith(shape, j) and fits(i + 1, j + len(shape))
                    for shape in _shapes(kanji, i > 0, i < len(word) - 1)) or any(
             reading.startswith(_loose(said), j) and fits(i + len(known), j + len(said))
-            for known, ways in KNOWN_COMPOUNDS.items() if word.startswith(known, i) for said in ways)
+            for known, ways in KNOWN_COMPOUNDS.items() if word.startswith(known, i) for said in ways) or any(
+            reading.startswith(said, j) and fits(n, j + len(said))
+            for n in range(i + 2, len(word) + 1) for said in _ways(word[i:n]))
 
     return fits(0, 0)
 
@@ -897,7 +949,8 @@ def settle_voicing(marked: str, second: Callable[[str], str], third: Callable[[s
 
     def slipped(span: tuple[int, int], reading: str) -> bool:
         other, base = _loose(theirs.get(span, "")), text[span[0]:span[1]]
-        return other != _loose(reading) and _bare(other) == _bare(reading) and _loose(reading) not in {
+        # the author's own katakana (パターン over 属性) is in no dictionary that could tell who slipped
+        return not KATAKANA.match(reading) and other != _loose(reading) and _bare(other) == _bare(reading) and _loose(reading) not in {
             _loose(r) for r in KNOWN_COMPOUNDS.get(base, ())} and (
             _can_read(base, other) or not _can_read(base, _loose(reading)))
 
@@ -924,6 +977,16 @@ def _marks_of(reading: str, other: str) -> str:
 def _words() -> str:
     """Lines of "完璧 かんぺき", from JMdict: words of two kanji or more, without the kana that follow them."""
     return gzip.decompress((Path(__file__).resolve().parents[1] / "web" / "words.txt.gz").read_bytes()).decode("utf-8")
+
+
+@lru_cache(maxsize=16384)
+def _ways(base: str) -> frozenset[str]:
+    """How the word list says a word of two kanji or more (弥生: やよい), which its kanji alone may not tell."""
+    found, words, at = set(), _words(), 0
+    while len(base) > 1 and (at := words.find(f"\n{base} ", at)) >= 0:
+        at += len(base) + 2
+        found.add(_loose(words[at:words.index("\n", at)]))
+    return frozenset(found)
 
 
 @lru_cache(maxsize=4096)
@@ -962,7 +1025,7 @@ def settle(marked: str, second: Callable[[str], str], third: Callable[[str], str
             if loose not in map(_loose, others):
                 # the small っ of 一掃《いっそう》 too, where another reader saw that end of it as it is said
                 reading = better if any(o and better.endswith(o) for o in others) else _marks_of(reading, better)
-        elif not beside(two, span):
+        elif not beside(two, span) and not _can_read(base, loose):
             # both see this very reading over another word that has none: it is that word's
             three = _marks_in(third(text))
             spot = next((s for s, r in two if _loose(r) == loose and (s, loose) in [(t, _loose(q)) for t, q in three]), None)
@@ -983,11 +1046,113 @@ def settle(marked: str, second: Callable[[str], str], third: Callable[[str], str
     return text
 
 
+def right_kanji(marked: str, second: Callable[[], str], attached: Callable[[str], str] | None = None) -> str:
+    """marked, with a kanji changed where its word (課殺) is never said the way the page prints beside it (ぼうさつ) while
+    the word another reader sees in that very place (謀殺) is. That reader is asked only when a word does not fit.
+    A wrong kanji may also have sent the furigana to its neighbour (橙屍結果《けんしけっか》): attached puts it on the text anew."""
+    def said(word: str, reading: str) -> bool:
+        def whole(w: str, r: str) -> bool:
+            return _can_read(w, _loose(r)) or _loose(r) in map(_loose, re.findall(f"\n{re.escape(w)} (.+)", _words()))
+
+        return whole(word, reading) or any(whole(word[:i], reading[:k]) and whole(word[i:], reading[k:])
+                                           for i in range(1, len(word)) for k in range(1, len(reading)))
+
+    text = MARKED.sub(lambda m: m[1], marked)
+    odd = [(span, r) for span, r in _marks_in(marked) if len(r) > 1 and not KATAKANA.match(r)
+           and KANJI.fullmatch(text[span[0]:span[1]]) and not said(text[span[0]:span[1]], r)]
+    if not odd or "\n" in text:
+        return marked
+    seen, right = second(), list(text)
+    same = [m for m in difflib.SequenceMatcher(None, text, seen, autojunk=False).get_matching_blocks() if m.size]
+    shift = {i: m.b - m.a for m in same for i in (m.a - 1, *range(m.a, m.a + m.size), m.a + m.size)}
+    for (start, end), reading in odd:
+        for by in {shift[i] for i in range(start, end) if i in shift}:
+            word = seen[max(0, start + by):max(0, end + by)]
+            if len(word) == end - start and KANJI.fullmatch(word) and said(word, reading):
+                right[start:end] = word
+    fixed = "".join(right)
+    if attached and fixed == text:
+        for op, a, b, c, d in difflib.SequenceMatcher(None, text, seen, autojunk=False).get_opcodes():
+            if op == "replace" and b - a == d - c and KANJI.fullmatch(text[a:b]) and KANJI.fullmatch(seen[c:d]):
+                right[a:b] = seen[c:d]
+        changed = {i for i, c in enumerate(right) if c != text[i]}
+        anew = attached("".join(right)) if changed else marked
+        fits = [span for span, r in _marks_in(anew) if said("".join(right[slice(*span)]), r)]
+        if changed and all(any(a <= i < b for a, b in fits) for i in changed):
+            return anew
+    for (start, end), reading in sorted(_marks_in(marked), reverse=True):
+        fixed = f"{fixed[:start]}｜{fixed[start:end]}《{reading}》{fixed[end:]}"
+    return fixed
+
+
+_SEAM = re.compile(r"｜([一-鿿々]+)《([ぁ-ゖー]+)》｜([一-鿿々]+)《([ぁ-ゖー]+)》")
+
+
+_SMALL_KE = re.compile(r"(?:｜([一-鿿々]+)《([ぁ-ゖー]+)》|([一-鿿々]+))([ヶケ])(?:｜([一-鿿々]+)《([ぁ-ゖー]+)》|([一-鿿々]))")
+_SHORT = re.compile(r"｜([一-鿿々]{2,})《([ぁ-ゖー]+)》([一-鿿々])")
+
+
+def whole_places(marked: str) -> str:
+    """marked, with a reading that runs on past its kanji laid on all it is said over: 鬼ヶ｜島《おにがしま》 becomes
+    ｜鬼ヶ島《おにがしま》, and ｜吉備《きびつ》津 becomes ｜吉備津《きびつ》 (the word list says 吉備 きび)."""
+    def over_ke(m: re.Match) -> str:
+        left, right, said = m[1] or m[3], m[5] or m[7], m[2] or m[6]
+        if bool(m[2]) == bool(m[6]) or not any(
+                said[k] in "がかこ" and _can_read(left, _loose(said[:k])) and _can_read(right, _loose(said[k + 1:]))
+                for k in range(1, len(said) - 1)):
+            return m[0]
+        return f"｜{left}{m[4]}{right}《{said}》"
+
+    def on(m: re.Match) -> str:
+        base, said, after = m.groups()
+        ways = _ways(base)
+        if _loose(said) in ways or not any(_loose(said).startswith(w) and _can_read(after, _loose(said)[len(w):]) for w in ways):
+            return m[0]
+        return f"｜{base}{after}《{said}》"
+
+    return _SHORT.sub(on, _SMALL_KE.sub(over_ke, marked))
+
+
+def mend_seams(marked: str) -> str:
+    """marked, with no word of the word list cut between two marks that touch: 人漫《ひとまん》画好《がず》 becomes
+    人《ひと》漫画好《まんがず》, 小一《こいち》時間《じかん》 becomes one mark. Only the seam moves, never a reading."""
+    def listed(base: str, reading: str) -> bool:
+        return f"\n{base} {reading}\n" in _words()
+
+    def mended(m: re.Match) -> str:
+        left, said, right, then = m.groups()
+        if listed(left, said) and listed(right, then):
+            return m[0]
+        for n in range(len(right), 0, -1):                  # the word goes on into the second mark
+            for k in range(len(then), 0, -1):
+                rest, sound = right[n:], then[k:]
+                if bool(rest) == bool(sound) and listed(left + right[:n], said + then[:k]) and (
+                        not rest or _can_read(rest, _loose(sound))):
+                    return f"｜{left + right[:n]}《{said + then[:k]}》" + (f"｜{rest}《{sound}》" if rest else "")
+        if len(left) < 2 or listed(left, said):
+            return m[0]
+        for k in range(1, len(said)):                       # or starts with the last kanji of the first
+            if _can_read(left[:-1], _loose(said[:k])) and any(
+                    listed(left[-1] + right[:n], said[k:] + then[:q])
+                    for n in range(1, len(right) + 1) for q in range(1, len(then) + 1)):
+                return f"｜{left[:-1]}《{said[:k]}》｜{left[-1] + right}《{said[k:] + then}》"
+        return m[0]
+
+    return _SEAM.sub(mended, marked)
+
+
 def small_tsu(marked: str, larger: Callable[[], list[str]]) -> str:
     """marked, with a つ made small (達成《たつせい》) where the word is said that way and the furigana reader itself lists
-    it small when shown the block larger. The word list only says where to look again: what is written was seen."""
+    it small when shown the block larger. The word list only says where to look again: what is written was seen.
+    The other way round, a っ no word list knows (六楔臣《ろくけっしん》) is made large where every larger look has it so."""
     def seen(m: re.Match) -> str:
         base, reading = m[1], m[2]
+        if "っ" in reading and not any(reading.endswith(way) for start in range(len(base)) for way in re.findall(
+                f"\n{re.escape(base[start:])} (.+)", _words()) if "っ" in way):
+            large = reading.replace("っ", "つ")
+            lines = [re.sub(r"\s", "", line) for line in larger()]
+            if sum(large in line for line in lines) >= 2 and not any(reading in line for line in lines):
+                return f"｜{base}《{large}》"
         for start in range(len(base) - 1):
             for way in re.findall(f"\n{re.escape(base[start:])} (.+)", _words()):
                 if "っ" in way and reading.endswith(way.replace("っ", "つ")):
@@ -1059,6 +1224,75 @@ def fuller(marked: str, nearer: str) -> str:
         if (sum(y - x for (x, y), _ in word) == b - a and all(a <= x and y <= b for (x, y), _ in word)
                 and all(_can_read(text[x:y], _loose(r)) for (x, y), r in word)):
             marks = [(s, r) for s, r in marks if not (s[0] < b and a < s[1])] + word
+    for (x, y), reading in sorted(marks, reverse=True):
+        text = f"{text[:x]}｜{text[x:y]}《{reading}》{text[y:]}"
+    return text
+
+
+def unread_words(marked: str) -> list[tuple[tuple[int, int], str]]:
+    """The words whose reading the dictionary cannot account for (宮守《やもり》, 昂《たかぞ》). Katakana is meant."""
+    text = MARKED.sub(r"\1", marked)
+    return [(s, r) for s, r in _marks_in(marked)
+            if not KATAKANA.match(r) and _unusual(text, s, r) and not _stem(text[slice(*s)], _bare(_loose(r)))]
+
+
+def _stem(word: str, reading: str) -> bool:
+    """A short verb the table has as a noun only (返り咲《ざ》く, from さき)."""
+    return any(r[-1:] in "いきしちにひみり" and r[:-1] == reading for r in (_bare(_loose(r)) for r in _dictionary().get(word, [])))
+
+
+def read_again(marked: str, nearer: str) -> str:
+    """marked, with each unread word taken from nearer (another look at the same text) where that one reads all of
+    it in ways the dictionary knows, and much like what was read first (やもり, みやもり): a slip, not another word."""
+    text = MARKED.sub(r"\1", marked)
+    marks, others = _marks_in(marked), _marks_in(nearer)
+
+    for (a, b), reading in unread_words(marked):
+        word = [(s, r) for s, r in others if s[0] < b and a < s[1]]
+        whole = sum(y - x for (x, y), _ in word) == b - a
+        if not whole and len(reading) < b - a and word and word[-1][0][1] == b and _loose(reading).endswith(_loose(word[-1][1])):
+            if _can_read(text[slice(*word[-1][0])], _loose(word[-1][1])):
+                # fewer kana than kanji, and only the end is sure (踏《ふ》 of 一歩踏《ぼふ》): the rest is better bare
+                marks = [(s, r) for s, r in marks if s != (a, b)] + word[-1:]
+        elif (whole and all(a <= x and y <= b for (x, y), _ in word)
+                and all(_can_read(text[x:y], _loose(r)) for (x, y), r in word)
+                and SequenceMatcher(None, _bare(_loose(reading)), _bare(_loose("".join(r for _, r in word)))).ratio() >= 0.5):
+            marks = [(s, r) for s, r in marks if s != (a, b)] + word
+    for (x, y), reading in sorted(marks, reverse=True):
+        text = f"{text[:x]}｜{text[x:y]}《{reading}》{text[y:]}"
+    return text
+
+
+def bare_runs(marked: str) -> list[tuple[int, int]]:
+    """The runs of kanji in the plain text of marked where no character has a reading."""
+    on = {i for (a, b), _ in _marks_in(marked) for i in range(a, b)}
+    return [m.span() for m in KANJI.finditer(MARKED.sub(r"\1", marked)) if not on & set(range(*m.span()))]
+
+
+def seen_twice(marked: str, first: list[str], second: list[str], elsewhere: set[str]) -> str:
+    """marked, with the runs of kanji it left bare read as two more looks at the block both list them. A run is filled
+    whole or not at all. A name the dictionary cannot read (董野《すみれの》) takes the one reading that is listed when
+    it is the only run left, and no other block of the page (elsewhere) has that reading."""
+    text, bare = MARKED.sub(r"\1", marked), bare_runs(marked)
+
+    def slip(span: tuple[int, int], reading: str) -> bool:
+        """One kana off a reading the dictionary has for the word (目立《めいだ》): misread, so better bare than wrong."""
+        word, said = text[span[0]:span[1]], _loose(reading)
+        return (len(word) > 1 and _unusual(text, span, reading) and _can_read_near(word, said)
+                and not _can_read_bare(word, _bare(said)))
+
+    looks = [_marks_in(attach(text, listed, lambda: text, None, lambda: [])) for listed in (first, second)]
+    marks = _marks_in(marked)
+    for a, b in bare:
+        run = [(s, r) for s, r in looks[0] if s[0] < b and a < s[1]]
+        if (run and not any(slip(s, r) for s, r in run) and all(m in looks[1] for m in run) and min(s[0] for s, _ in run) == a
+                and max(s[1] for s, _ in run) >= b and sum(y - x for (x, y), _ in run) >= b - a):
+            marks += run
+    left = [r for r in first if r not in {r for _, r in marks}]
+    if (len(bare) == 1 and not any(s[0] < bare[0][1] and bare[0][0] < s[1] for s, _ in looks[0]) and bare[0][1] - bare[0][0] >= 2 and first == second
+            and len(left) == 1 and left[0] not in elsewhere and len(left[0]) > bare[0][1] - bare[0][0]
+            and all("ぁ" <= c <= "ゖ" for c in left[0]) and not slip(bare[0], left[0])):
+        marks.append((bare[0], left[0]))
     for (x, y), reading in sorted(marks, reverse=True):
         text = f"{text[:x]}｜{text[x:y]}《{reading}》{text[y:]}"
     return text
@@ -1143,7 +1377,9 @@ def _believable(text: str, found: list, located: Callable[[], str],
         found = _outvoted(text, found, _loose("".join(closer)), strips)
     kept = []
     for span, k, reading in found:
-        if (span, reading) not in doubted or _loose(reading) in repeated:
+        # one kana for several kanji with no print to be seen (独裁化《な》) is invented, however often it is repeated
+        alone = len(reading) == 1 and span[1] - span[0] > 1
+        if (span, reading) not in doubted or (_loose(reading) in repeated and not alone):
             kept.append((span, k, reading))
             continue
         better = next((w for w in closer if _loose(w) not in used and _can_read(text[span[0]:span[1]], _loose(w))), None)
@@ -1203,7 +1439,8 @@ def _whole_name(text: str, found: list) -> list:
     for span, k, reading in found:
         a, b = next((m.span() for m in KANJI.finditer(text) if m.start() <= span[0] and span[1] <= m.end()), span)
         alone = not any(s != span and s[0] < b and a < s[1] for s, _, _ in found)
-        if alone and b - a == span[1] - span[0] + 1 >= 2 and _unusual(text, span, reading):
+        listed = map(_loose, re.findall(f"\n{re.escape(text[span[0]:span[1]])} (.+)", _words()))   # 美味《うま》
+        if alone and b - a == span[1] - span[0] + 1 >= 2 and _unusual(text, span, reading) and _loose(reading) not in listed:
             span = (a, b)
         out.append((span, k, reading))
     return out
@@ -1334,6 +1571,12 @@ def spots(page: Image.Image, gray: np.ndarray, box: tuple, text: str,
             found = [span for span in found if span not in hit]
             found.append([run.start(), run.end()])
     return sorted((a, b) for a, b in found)
+
+
+def by_columns(page: Image.Image, gray: np.ndarray, box: tuple, read: Callable[[Any], str]) -> str:
+    """What a reader of single lines sees in an upright block, column by column from the right."""
+    return "".join(read(page.crop((c[0] - 3, c[1] - 3, c[2] + 1, c[3] + 3)))
+                   for c in sorted(strips(gray, box)[0], key=lambda c: -c[0]))
 
 
 def annotate(page: Image.Image, gray: np.ndarray, box: tuple, text: str, read: Callable[[Any], str]) -> str:

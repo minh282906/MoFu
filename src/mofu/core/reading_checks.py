@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
+from difflib import SequenceMatcher
 
 LONE_EFFECT_CONF = 0.55        # a sound effect read as one letter needs the detector to be this sure
 
@@ -41,6 +43,89 @@ def same_reading(first: str, second: str) -> bool:
     return bool(a) and a == b
 
 
+def latin_choice(mine: str, tight: str, wide: str) -> str:
+    """A block the reader took for Latin letters without being sure (HOFTERZLUBERBANG!), after two looks by the manga
+    VLM: what the two agree on, "" when the closer one sees no lettering, or else mine. Fancy lettering is what the
+    reader is weakest at; it may even be Japanese."""
+    if not tight:
+        return ""
+    a, b = ("".join(c for c in t.casefold() if c.isalnum()) for t in (tight, wide))
+    if (not a or not b or len(a) > 3 * len(mine) or any(looped(t) or gibberish(t) for t in (tight, wide))
+            or not (a in b or SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.7)):
+        return mine
+    letters = iter(b)
+    return wide if a not in b and all(c in letters for c in a) else tight     # the closer look dropped letters inside
+
+
+_WRITTEN = re.compile(r"[ぁ-ゖァ-ヺ一-鿿々A-Za-z0-9\u3099]")
+_SMALL = dict(zip("あいうえおつやゆよわアイウエオツヤユヨワ", "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ"))
+
+_LARGE = {small: large for large, small in _SMALL.items()}
+
+
+def swaps(mine: str, theirs: str) -> dict[int, str]:
+    """{index in mine: their character} where two readings are letter for letter the same but for one or two."""
+    at = [i for i, c in enumerate(mine) if _WRITTEN.match(c)]
+    letters = _WRITTEN.findall(theirs)
+    if len(at) != len(letters) or len(at) < 3:
+        return {}
+    other = {i: c for i, c in zip(at, letters) if mine[i] != c}
+    return other if len(other) <= 2 and 2 * len(other) < len(at) else {}
+
+
+def _recounted(mine: str, line: str, second: Callable[[], str]) -> str:
+    """mine, where two other readers agree letter for letter on a text one to three letters longer or shorter: letters
+    put in that it missed (りす, りすか), one of a pair it doubled (いいっぱい), a Latin word spelt anew (Vtuleeri).
+    Nothing else is taken out, for they skip letters too (するなん, すなん), nor is a cry recounted (ははははは)."""
+    at = [i for i, c in enumerate(mine) if _WRITTEN.match(c)]
+    a, b = "".join(mine[i] for i in at), "".join(_WRITTEN.findall(line))
+    if a == b or min(len(a), len(b)) < 3 or abs(len(a) - len(b)) > 3:
+        return mine
+    changes = [c for c in SequenceMatcher(None, a, b, False).get_opcodes() if c[0] != "equal"]
+    latin = all((a[i:j] + b[x:y]).isascii() for _, i, j, x, y in changes)
+    if (len(changes) > 2 and not latin) or 2 * sum(max(j - i, y - x) for _, i, j, x, y in changes) >= len(a):
+        return mine
+    for kind, i, j, x, y in changes:
+        old = a[i:j]
+        if re.search(r"(.{1,2})\1\1", a[max(0, i - 4):j + 4]) or re.search(r"(.{1,2})\1\1", b[max(0, x - 4):y + 4]):
+            return mine
+        if kind == "delete" and not (latin and re.search("[A-Za-z]", a[max(0, i - 1):i] + a[j:j + 1])) and not (len(old) == 1 and old in (a[i - 1:i], a[j:j + 1])):
+            return mine
+        if kind == "replace" and not latin:
+            return mine
+    if b != "".join(_WRITTEN.findall(second())):
+        return mine
+    out = list(mine) + [""]
+    for _, i, j, x, y in changes:
+        spot = at[i] if i < j else at[i - 1] + 1 if i else at[0]
+        for n in range(spot, at[j - 1] + 1 if i < j else spot):
+            out[n] = ""
+        out[spot] = b[x:y] + out[spot]
+    return "".join(out)
+
+
+def outvoted(mine: str, line: str, second: Callable[[], str]) -> str:
+    """mine, with a character changed where two other readers both see the same other one there (バン, パン, パン). The
+    second of them is asked only when the first differs. Both tend to take a large kana for a small one: never つ, and
+    a vowel only where a small one is written, after the same vowel (うぅ) or closing the word (おぇっ). Where all three
+    see another kanji (観面, 覿面, 覧面) the line reader's is taken: it is the one that knows the rare ones."""
+    first = swaps(mine, line)
+    if not first:
+        return _recounted(mine, line, second)
+    other = second()
+    seen, out = swaps(mine, other), list(mine)
+    for i, c in first.items():
+        if seen.get(i) != c and not (i in seen and all("一" <= k <= "鿿" for k in (mine[i], c, seen[i]))):
+            continue
+        if _SMALL.get(mine[i]) == c and (mine[i] in "つツ" or not (
+                mine[i - 1:i] == mine[i] or not _WRITTEN.match(mine[i + 1:i + 2]) or mine[i + 1] in "っッ")):
+            continue
+        out[i] = c
+        if i and mine[i - 1] in "/|" and mine[i - 1] not in line + other:      # a stroke of it read on its own (/II for ハエ)
+            out[i - 1] = ""
+    return "".join(out)
+
+
 def net_word(text: str, mean_prob: float, line: bool) -> bool:
     """Whether lettering only the safety net found is worth keeping. Strokes of the art read as one stray kana, so a
     single letter must be sure, and a bare line needs two letters with a kanji or three kana."""
@@ -74,11 +159,37 @@ def effect_choice(mine: str, theirs: str) -> str:
 def referee(kept: str, mine: str, theirs: str, third: str) -> str:
     """Two readers differ on a sound effect: a third one decides when it saw what exactly one of them did. On 282
     effects of two graded sets this set 9 right and spoiled none. kept is what effect_choice made of the two.
-    It drops Latin letters (スウェットA, Bam), so it has no say where one is read."""
+    It drops Latin letters (スウェットA, Bam), so it has no say where one is read, nor over a ッ at the end alone
+    (ギャッ, ちっ): readers miss that small mark, or take it for ツ, more often than they make it up."""
     m, t, p = (re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", s)) for s in (mine, theirs, third))
-    if not p or (p == m) == (p == t) or re.search(r"[A-Za-z]", m + t):
+    if (not p or (p == m) == (p == t) or re.search(r"[A-Za-z]", m + t)
+            or re.sub("[っッツ]$", "", m) == re.sub("[っッツ]$", "", t)):
         return kept
     return mine if p == m else theirs
+
+
+def _shapes(text: str) -> str:
+    """Its letters, whatever the voicing, size and script of a kana (き, ギ, キ)."""
+    plain = "".join(c for c in unicodedata.normalize("NFD", unicodedata.normalize("NFKC", text)) if c.isalnum())
+    large = "".join(_LARGE.get(c, c) for c in plain.upper())
+    return "".join(chr(ord(c) + 0x60) if "ぁ" <= c <= "ゖ" else c for c in large)
+
+
+def alone(mine: str, others: str) -> bool:
+    """No other reader sees a single letter of mine."""
+    return bool(_shapes(mine)) and not set(_shapes(mine)) & set(_shapes(others))
+
+
+def unshared_choice(mine: str, theirs: str, third: str) -> str:
+    """What to make of a sound effect no other reader saw a letter of, after a closer look by the manga VLM (theirs).
+    Of 1386 effects 39 were so, and not one was read right: take what the two others agree on (ふぁ for うな), "" where
+    one of them sees no lettering at all (men running, read as RAPH), or else keep mine."""
+    t, p = _shapes(theirs), _shapes(third)
+    if not alone(mine, theirs + third):
+        return mine
+    if len(t) > 1 and t == p and _JAPANESE.search(theirs):
+        return theirs
+    return mine if t and p else ""
 
 
 def region_choice(mine: str, probs: list[float], theirs: str) -> str:
