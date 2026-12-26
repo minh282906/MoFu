@@ -8,6 +8,7 @@ from difflib import SequenceMatcher
 from mofu.core import panels as layout
 
 NESTED_SHARE = 0.8             # a box lying this much inside a larger one is the same text again
+DOUBTED_SHARE = 0.65           # up to this it may still be two passages, one of which has its own box
 WEAK_SHARE = 0.5               # an outer box this much less certain than the inner one is the stray
 SAME_EFFECT = 0.5              # two sound-effect boxes sharing this much of the smaller are one effect
 CLIPPED = 0.2                  # sharing this much with a surer one ...
@@ -59,8 +60,23 @@ def drop_nested(found: list[tuple]) -> list[tuple]:
             small = boxes[j]
             if i in gone or j in gone or overlap_area(big, small) < NESTED_SHARE * area(small):
                 continue
+            if (rest := _rest_beside(big, small)) and big[4] < DOUBTED_SHARE * small[4] and big[4] >= WEAK_SHARE * small[4]:
+                boxes[i] = big = rest                  # two passages in one box, one of them also has its own
+                continue
             gone.add(i if big[4] < WEAK_SHARE * small[4] else j)
     return parted_columns([box[:4] for k, box in enumerate(boxes) if k not in gone])
+
+
+def _rest_beside(big: tuple, small: tuple) -> tuple | None:
+    """What is left of big beside small, an upright block as high as it along one of its sides."""
+    x1, y1, x2, y2 = big[:4]
+    wide = x2 - x1
+    if small[3] - small[1] < 1.5 * (small[2] - small[0]) or min(y2, small[3]) - max(y1, small[1]) < 0.85 * (y2 - y1):
+        return None
+    left, right = small[0] - x1, x2 - small[2]
+    if max(left, right) < 0.35 * wide or min(left, right) > 0.1 * wide:
+        return None
+    return (x1, y1, small[0], *big[3:]) if left > right else (small[2], *big[1:])
 
 
 def parted_columns(boxes: list[tuple]) -> list[tuple]:
@@ -89,6 +105,18 @@ def same_row(box: tuple, text: str, other: tuple, seen: str) -> bool:
     shared = sum(m.size for m in SequenceMatcher(None, text, seen, False).get_matching_blocks())
     return (level and overlap_area(box, other) >= NESTED_SHARE * min(area(box), area(other))
             and shared >= 0.7 * min(len(text), len(seen)))
+
+
+def seen_twice(pieces: list[tuple], whole: tuple) -> tuple | None:
+    """The surest of the first detector's boxes in the second one's box whole, when they are not pieces of a passage
+    but one passage seen more than once, and whole is only a loose margin round that box: a wider side may hold a
+    heading or the end of the passage."""
+    best = max(pieces, key=lambda b: b[4])
+    margin = 0.25 * min(best[2] - best[0], best[3] - best[1])
+    if (max(best[0] - whole[0], best[1] - whole[1], whole[2] - best[2], whole[3] - best[3]) > margin
+            or any(overlap_area(best, p) < 0.5 * min(area(best), area(p)) for p in pieces)):
+        return None
+    return best
 
 
 def drop_lumps(first: list[tuple], second: list[tuple]) -> list[tuple]:
@@ -335,6 +363,20 @@ def _block_order(blocks: list[tuple], height: float, ch: float) -> list[int]:
             c[0] >= a[2] and c[1] - a[3] < 4 * ch and -ch <= b[1] - c[3] <= 3 * ch
             and min(c[2], b[2]) - max(c[0], b[0]) >= 0.5 * min(c[2] - c[0], b[2] - b[0]) for c in group)
 
+    def next_row(a: tuple, b: tuple) -> bool:
+        """b opens or continues a second row: a clear gap across the whole panel parts it from a row of blocks standing
+        side by side, one of them (not a) straight above b. The whole upper row is read first."""
+        over = [c for c in group if c[3] <= b[1]]
+        under = [c for c in group if c[3] > b[1]]
+        return (a in over and len(under) >= 2 and min(c[1] for c in under) - max(c[3] for c in over) >= 2.5 * ch
+                and any(min(c[2], b[2]) - max(c[0], b[0]) >= 0.5 * min(c[2] - c[0], b[2] - b[0]) for c in over)
+                and any(c[2] <= d[0] and abs(c[1] - d[1]) < 2 * ch for c in over for d in over))
+
+    def beside_an_earlier(a: tuple, b: tuple) -> bool:
+        """b stands level with a block on its left that is itself read before a."""
+        return any(c is not a and c is not b and b[0] >= c[2] and b[1] < c[3] and b[3] > c[1]
+                   and c[0] >= a[2] + ch and right_first(a, c, c[1] - a[3]) for c in group)
+
     after: list[set[int]] = [set() for _ in range(n)]
     indeg = [0] * n
     unsure: set[tuple[int, int]] = set()             # read first although it starts below the other's end
@@ -350,7 +392,8 @@ def _block_order(blocks: list[tuple], height: float, ch: float) -> list[int]:
                 shift = 0                               # an upright column as tall as its neighbour is no aside to it
             if -ch < lower < ch and a[2] - a[0] >= 2 * (a[3] - a[1]) and b[3] - b[1] > b[2] - b[0]:
                 shift = 0                               # a flat label close beside the column it belongs to
-            if b[0] >= a[2] + shift and right_first(a, b, lower):
+            if (b[0] >= a[2] + shift and not next_row(a, b)
+                    and (right_first(a, b, lower) or beside_an_earlier(a, b))):
                 after[j].add(i)
                 indeg[i] += 1
                 if lower > 0:

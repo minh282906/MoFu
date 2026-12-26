@@ -40,6 +40,7 @@
 | <kbd>Enter</kbd> (hoặc bấm chữ / bấm đúp) | Mở sửa tại chỗ (hiện cả `《》`); khi đang sửa: <kbd>Enter</kbd> lưu & thoát, <kbd>Esc</kbd> huỷ phần vừa gõ |
 | <kbd>Shift</kbd>+<kbd>Enter</kbd> | Xuống dòng trong cùng câu (cả ô thoại lẫn ô ghi chú) |
 | <kbd>Backspace</kbd> (ở đầu dòng) | Gộp với dòng phía trên |
+| <kbd>G</kbd> (khi đang chọn nhiều dòng) | Nhóm các dòng thành một câu, khung trên trang vẫn rời nhau; bấm lại để bỏ nhóm |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Thêm dòng mới |
 | <kbd>Ctrl</kbd>+<kbd>↑</kbd> / <kbd>Ctrl</kbd>+<kbd>↓</kbd> hoặc kéo cột số | Đổi thứ tự dòng / nhóm dòng đang chọn |
 | <kbd>Delete</kbd> / <kbd>Ctrl</kbd>+<kbd>Delete</kbd> | Xoá dòng hoặc nhóm dòng đang chọn |

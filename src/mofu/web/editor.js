@@ -14,6 +14,37 @@ const EDITOR = (() => {
     const clearSelection = () => {current = -1; anchor = -1; pickedRows = new Set()};
     const clearEdit = () => {typed = false; editOrigin = null};
     const remember = () => {undos.push(JSON.stringify(lines)); if (undos.length > UNDO_LIMIT) undos.shift(); redos.length = 0; typed = false};
+    // Lines the user grouped stand next to each other and share a number, line.group; they are one item of the list.
+    const span = i => {
+      const g = lines[i]?.group; let a = i, b = i;
+      if (g != null){
+        while (lines[a - 1]?.group === g) a--;
+        while (lines[b + 1]?.group === g) b++;
+      }
+      return [a, b];
+    };
+    const rowsOf = i => {const [a, b] = span(i); return Array.from({length: b - a + 1}, (_, k) => a + k)};
+    const pickItem = i => new Set(i >= 0 && lines[i] ? rowsOf(i) : []);
+    const freshGroup = () => Math.max(0, ...lines.map(l => l.group ?? 0)) + 1;
+    // the nearest place at or after p that is not inside a group
+    const between = p => p > 0 && lines[p] && span(p)[0] < p ? span(p)[1] + 1 : p;
+    // one line alone is no group, two runs with one number are two groups, and the note stands under the last line
+    function tidyGroups(){
+      const met = new Set();
+      for (let i = 0; i < lines.length; i++){
+        if (lines[i].group == null) continue;
+        const [a, b] = span(i), rows = lines.slice(a, b + 1);
+        if (a === b) delete lines[a].group;
+        else {
+          if (met.has(rows[0].group)){const g = freshGroup(); rows.forEach(l => {l.group = g})}
+          met.add(rows[0].group);
+          const note = joinNotes(...rows.map(l => l.note));
+          rows.forEach(l => {delete l.note});
+          if (note) lines[b].note = note;
+        }
+        i = b;
+      }
+    }
     const talkEnd = () => {const first = lines.findIndex(l => l.sfx); return first < 0 ? lines.length : first};
 
     function normalizeOrder(keepSelection){
@@ -21,13 +52,14 @@ const EDITOR = (() => {
       const keptRefs = keepSelection ? [...pickedRows].map(k => lines[k]).filter(Boolean) : [];
       const anchorRef = keepSelection && anchor >= 0 ? lines[anchor] : null;
       lines = [...lines.filter(l => !l.sfx), ...lines.filter(l => l.sfx)];
+      tidyGroups();
       current = lines.indexOf(picked);
       if (keepSelection && keptRefs.length){
         pickedRows = new Set(keptRefs.map(r => lines.indexOf(r)).filter(k => k >= 0));
         anchor = anchorRef ? lines.indexOf(anchorRef) : current;
       } else {
         anchor = current;
-        pickedRows = current >= 0 ? new Set([current]) : new Set();
+        pickedRows = pickItem(current);
       }
       unread = false;
       clearEdit();
@@ -47,7 +79,7 @@ const EDITOR = (() => {
     function selectedIndices(fallback = current){
       if (pickedRows.size > 1 && pickedRows.has(fallback))
         return [...pickedRows].filter(k => lines[k]).sort((a, b) => a - b);
-      return lines[fallback] ? [fallback] : [];
+      return lines[fallback] ? rowsOf(fallback) : [];
     }
 
     function travel(from, to){
@@ -58,7 +90,7 @@ const EDITOR = (() => {
       unread = false;
       current = Math.min(current, lines.length - 1);
       anchor = current;
-      pickedRows = current >= 0 ? new Set([current]) : new Set();
+      pickedRows = pickItem(current);
       return true;
     }
 
@@ -73,6 +105,9 @@ const EDITOR = (() => {
       get undoCount(){return undos.length},
       get redoCount(){return redos.length},
       isPicked: i => pickedRows.has(i),
+      span,
+      isOneItem: () => pickedRows.size > 0 && [...pickedRows].every(k => span(k)[0] === span(current)[0]),
+      countItems: (sfx, end = lines.length) => lines.slice(0, end).filter((l, i) => !l.sfx === !sfx && span(i)[0] === i).length,
       isContiguous,
       selectedIndices,
       serialize: () => lines.map(l => ({
@@ -82,10 +117,12 @@ const EDITOR = (() => {
         ...(l.hand ? {hand: true} : {}),
         ...(l.conf != null ? {conf: l.conf} : {}),
         ...(l.note ? {note: l.note} : {}),
+        ...(l.group != null ? {group: l.group} : {}),
       })),
       loadPage(newLines, key = null){
         unread = newLines === null;
         lines = newLines ? newLines.map(l => ({...l})) : [];
+        tidyGroups();
         if (key != null){
           pageKey = key;
           let entry = history.get(key);
@@ -117,7 +154,7 @@ const EDITOR = (() => {
       select(i){
         current = i >= 0 ? Math.min(lines.length - 1, +i) : -1;
         anchor = current;
-        pickedRows = current >= 0 ? new Set([current]) : new Set();
+        pickedRows = pickItem(current);
       },
       focusPicked(i){
         if (pickedRows.has(i) && pickedRows.size > 1) current = i;
@@ -130,7 +167,7 @@ const EDITOR = (() => {
         const lo = Math.min(base, to), hi = Math.max(base, to);
         const visible = visibleIndices ? new Set(visibleIndices) : null;
         pickedRows = new Set();
-        for (let k = lo; k <= hi; k++) if (!visible || visible.has(k)) pickedRows.add(k);
+        for (let k = lo; k <= hi; k++) if (!visible || visible.has(k)) rowsOf(k).forEach(r => pickedRows.add(r));
         if (!pickedRows.size) pickedRows.add(to);
         current = to;
         return true;
@@ -138,10 +175,10 @@ const EDITOR = (() => {
       togglePick(i){
         if (i < 0 || !lines[i]) return false;
         if (pickedRows.has(i)){
-          pickedRows.delete(i);
-          if (current === i) current = pickedRows.size ? [...pickedRows].pop() : -1;
+          rowsOf(i).forEach(r => pickedRows.delete(r));
+          if (!pickedRows.has(current)) current = pickedRows.size ? [...pickedRows].pop() : -1;
         } else {
-          pickedRows.add(i);
+          rowsOf(i).forEach(r => pickedRows.add(r));
           current = i;
         }
         anchor = current;
@@ -202,14 +239,14 @@ const EDITOR = (() => {
         if (!lines[edge] || !!lines[edge].sfx !== kind) return false;
         const moved = sel.map(k => lines[k]);
         const currentRef = lines[current], anchorRef = anchor >= 0 ? lines[anchor] : currentRef;
-        const insertAt = Math.max(0, Math.min(lines.length, sel[0] + step));
+        const insertAt = step < 0 ? span(edge)[0] : span(edge)[1] + 1 - sel.length;
         applyMove(sel, moved, insertAt, currentRef, anchorRef);
         return true;
       },
       addLine(){
         remember();
         const sfx = !!lines[current]?.sfx;
-        current = current >= 0 ? current + 1 : talkEnd();
+        current = current >= 0 ? span(current)[1] + 1 : talkEnd();
         lines.splice(current, 0, {s: '', box: null, sfx});
         normalizeOrder(false);
         return current;
@@ -240,6 +277,24 @@ const EDITOR = (() => {
         normalizeOrder(false);
         return joint;
       },
+      // what grouping would do to the lines picked: 'group', 'ungroup' (they are one group) or '' (nothing)
+      groupAction(){
+        const sel = selectedIndices(current);
+        if (sel.length < 2 || sel.some(k => !lines[k].sfx !== !lines[sel[0]].sfx)) return '';
+        const [a, b] = span(sel[0]);
+        return b - a + 1 === sel.length && b === sel[sel.length - 1] ? 'ungroup' : 'group';
+      },
+      toggleGroup(){
+        const action = this.groupAction(), sel = selectedIndices(current);
+        if (!action) return '';
+        const g = freshGroup(), items = sel.map(k => {
+          const {group, ...rest} = lines[k];
+          return action === 'group' ? {...rest, group: g} : rest;
+        });
+        const at = sel.indexOf(current);
+        applyMove(sel, items, sel[0], items[Math.max(0, at)], items[0]);
+        return action;
+      },
       dragToSfx(moving, from){
         if (!moving.length || moving.every(k => lines[k]?.sfx)) return false;
         const items = moving.map(k => ({...lines[k], sfx: true, ...(!lines[k].sfx ? {_prevTalkIdx: k} : {})}));
@@ -250,7 +305,7 @@ const EDITOR = (() => {
       dragToIndex(moving, from, targetIdx, dropAfter){
         if (!moving.length || !lines[targetIdx]) return 'ignore';
         const sfx = !!lines[targetIdx].sfx;
-        const rawInsert = dropAfter ? targetIdx + 1 : targetIdx;
+        const rawInsert = dropAfter ? span(targetIdx)[1] + 1 : span(targetIdx)[0];
         const insertAt = rawInsert - moving.filter(k => k < rawInsert).length;
         if (insertAt === moving[0] && moving.length === moving[moving.length - 1] - moving[0] + 1 && moving.every(k => !!lines[k]?.sfx === sfx))
           return 'noop';
@@ -298,7 +353,10 @@ const EDITOR = (() => {
         for (let k = targets.length - 1; k >= 0; k--) lines.splice(targets[k], 1);
         const withPrev = entries.filter(e => e.prev !== null).sort((a, b) => a.prev - b.prev);
         const withoutPrev = entries.filter(e => e.prev === null);
-        for (const {item, prev} of withPrev) lines.splice(Math.min(prev, talkEnd()), 0, item);
+        for (const {item, prev} of withPrev) {
+          const at = Math.min(prev, talkEnd());
+          lines.splice(lines[at - 1]?.group === item.group ? at : between(at), 0, item);
+        }
         for (const {item} of withoutPrev) lines.splice(talkEnd(), 0, item);
         current = lines.indexOf(curItem);
         anchor = lines.indexOf(ancItem);

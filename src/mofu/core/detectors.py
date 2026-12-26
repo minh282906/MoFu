@@ -337,6 +337,42 @@ def ink_of(gray: Any, across: slice, down: slice, thr: int = 128, dark: bool | N
     return ~part if is_dark else part
 
 
+def whole_letters(gray: Any, box: tuple, others: list[tuple]) -> tuple:
+    """box moved out where its edge runs through a letter: ink that starts inside and ends a little past it, never
+    into another box. What goes on further is a balloon, a frame or a drawing."""
+    height, width = gray.shape
+    x1, y1, x2, y2 = (int(round(v)) for v in box[:4])
+    x1, y1, x2, y2 = max(0, x1), max(0, y1), min(width, x2), min(height, y2)
+    if min(x2 - x1, y2 - y1) < 8:
+        return box
+    reach = max(4, int(0.2 * min(x2 - x1, y2 - y1, 100)))
+    left, top = max(0, x1 - reach), max(0, y1 - reach)
+    window = gray[top:y2 + reach, left:x2 + reach]
+    ink = (window >= 128) if is_dark_ground(gray, (x1, y1, x2, y2)) else (window < 128)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), 8)
+    grown = [x1, y1, x2, y2]
+    for x, y, w, h, size in stats[1:count]:
+        a = (left + x, top + y, left + x + w, top + y + h)
+        if size < 12 or x == 0 or y == 0 or x + w >= window.shape[1] or y + h >= window.shape[0] or max(w, h) > 5 * reach:
+            continue
+        within = max(0, min(a[2], x2) - max(a[0], x1)) * max(0, min(a[3], y2) - max(a[1], y1))
+        if 0.5 * w * h <= within < w * h:
+            grown = [min(grown[0], a[0] - 1), min(grown[1], a[1] - 1), max(grown[2], a[2] + 1), max(grown[3], a[3] + 1)]
+    for o in others:
+        if min(x2, o[2]) > max(x1, o[0]) and min(y2, o[3]) > max(y1, o[1]):
+            continue                                                   # they lay over each other before
+        if min(grown[2], o[2]) > max(grown[0], o[0]) and min(grown[3], o[3]) > max(grown[1], o[1]):
+            if o[0] >= x2:
+                grown[2] = max(x2, int(o[0]))
+            elif o[2] <= x1:
+                grown[0] = min(x1, int(o[2]))
+            elif o[1] >= y2:
+                grown[3] = max(y2, int(o[1]))
+            else:
+                grown[1] = min(y1, int(o[3]))
+    return tuple(grown)
+
+
 def tighten_to_ink(gray: Any, box: tuple) -> tuple:
     """Shrink a loose box onto the lettering inside it. Lettering is ink lying mostly in the box, even when
     a character pokes a little out of it; strokes that run well past it (a balloon outline, a panel frame)

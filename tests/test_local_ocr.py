@@ -19,8 +19,16 @@ from mofu.core.detectors import (
     split_dot_columns,
     tighten_to_ink,
 )
-from mofu.core.local_ocr import LocalOcr
-from mofu.core.reading_checks import latin_choice, outvoted, region_choice, unshared_choice, vowels_kept_small
+from mofu.core.local_ocr import PART_AGAIN, LocalOcr
+from mofu.core.reading_checks import (
+    agreed_kanji,
+    latin_choice,
+    outvoted,
+    region_choice,
+    second_thoughts,
+    unshared_choice,
+    vowels_kept_small,
+)
 
 HUGE = (1016, 13, 1445, 1297)
 TIGHT = (1106, 657, 1196, 837)
@@ -110,10 +118,17 @@ class TestNestedBoxes(unittest.TestCase):
             return lambda text: f"｜{text[:-1]}《{reading}》{text[-1]}"
 
         settle = ruby.settle_voicing
+        self.assertEqual(settle("｜咎《とが》めに", lambda _: "｜咎《とか》めに", lambda _: "｜咎《とか》めに"), "｜咎《とが》めに")    # 咎人, とがにん
         self.assertEqual(settle("｜引退《いんだい》だ", same("いんたい"), same("いんたい")), "｜引退《いんたい》だ")
         self.assertEqual(settle("｜引退《いんだい》だ", same("いんたい"), same("いんだい")), "｜引退《いんだい》だ")
         self.assertEqual(settle("｜引退《いんだい》だ", same("えんたい"), same("えんたい")), "｜引退《いんだい》だ")
         self.assertEqual(settle("｜今度《こんど》は", same("こんと"), same("こんと")), "｜今度《こんど》は")
+
+    def test_the_later_part_of_a_compound_is_voiced_as_the_word_list_says(self) -> None:
+        self.assertEqual(ruby.voiced_inside("｜馬鹿《ばか》｜力《ちから》だけが"), "｜馬鹿《ばか》｜力《ぢから》だけが")
+        self.assertEqual(ruby.voiced_inside("いて｜練習《れんしゅう》｜試合《しあい》に"), "いて｜練習《れんしゅう》｜試合《じあい》に")
+        for kept in ("｜力《ちから》だけが", "｜馬鹿《バカ》｜力《ちから》", "｜馬鹿《ばか》な｜力《ちから》", "｜神道《しんどう》"):
+            self.assertEqual(ruby.voiced_inside(kept), kept)
 
     def test_the_word_list_settles_marks_only_and_not_what_another_reader_sees_too(self) -> None:
         def sees(marked: str) -> Callable[[str], str]:
@@ -1730,6 +1745,64 @@ class TestSafetyNet(unittest.TestCase):
             ocr._file_effects(found)
             self.assertEqual(found, [["カチカチ", box, False]])
 
+    def test_a_block_in_two_letterings_is_two_passages(self) -> None:
+        ocr, page, block = LocalOcr(), Image.new("RGB", (400, 400), "white"), (100, 100, 200, 300)
+        right, left = (160, 100, 200, 300, 0.45, 0), (100, 110, 155, 300, 0.4, 0)
+        texts = {46: "おお〜っ!!", 61: "気が利くじゃねーか子分!", 100: "おお〜っ!!気が利くじゃねーか子分!"}
+        ocr._read_text = lambda crop: texts[crop.width]
+        ocr._parts_seen = [right, left, (*block, 0.7, 0)]
+        self.assertEqual(ocr._two_letterings(page, block), [right[:4], left[:4]])
+        ocr._parts_seen = [right, left[:4] + (0.2, 0), (*block, 0.7, 0)]              # far surer of the block whole
+        self.assertEqual(ocr._two_letterings(page, block), [])
+        ocr._parts_seen = [right, left]
+        texts[46] = "おおきなこえで"                                                    # letters of one size
+        self.assertEqual(ocr._two_letterings(page, block), [])
+        texts.update({46: "おお〜っ!!", 100: "おお〜っ!!そして気が利くじゃねーか子分!といった"})      # writing in neither
+        self.assertEqual(ocr._two_letterings(page, block), [])
+
+    def test_a_passage_already_parted_is_parted_again_on_less(self) -> None:
+        ocr, page, block = LocalOcr(), Image.new("RGB", (400, 400), "white"), (100, 100, 200, 300)
+        ocr._read_text = lambda crop: {46: "おお〜っ!!", 61: "気が利くじゃねーか子分!"}.get(crop.width, "おお〜っ!!気が利くじゃねーか子分!")
+        ocr._parts_seen = [(160, 100, 200, 300, 0.16, 0), (100, 110, 155, 300, 0.23, 0), (*block, 0.7, 0)]
+        self.assertEqual(ocr._two_letterings(page, block), [])
+        self.assertEqual(len(ocr._two_letterings(page, block, *PART_AGAIN)), 2)
+
+    def test_a_tilted_page_of_notes_is_read_line_by_line(self) -> None:
+        from types import SimpleNamespace
+
+        ocr, sheet = LocalOcr(), Image.new("RGB", (400, 200), "white")
+        def quads(slope: float) -> list[tuple]:
+            return [([(20, y), (320, y + 300 * slope), (320, y + 24 + 300 * slope), (20, y + 24)], 0.9) for y in (90, 125, 160)]
+        level = iter(())
+        ocr._reader, ocr._ppocr_detector = object(), lambda: SimpleNamespace(detect_quads=lambda picture: next(level))
+        whole, line = [0.5], [0.95]
+        ocr._read_scored = lambda crop: ("めちゃくちゃ", whole) if crop.size == sheet.size else ("最近彼女に", line)
+        level = iter([quads(-0.2), quads(0), quads(0)])
+        self.assertEqual([t for t, _ in ocr._tilted_lines(sheet)], ["最近彼女に"] * 3)
+        rows = [(f"{side}{y}", (x, y, x + 300, y + 60), False) for x, side in ((0, "a"), (320, "b")) for y in (0, 80, 160, 240)]
+        ocr._row_quads = {box: [(box[0], box[1] + 40), (box[2], box[1]), (box[2], box[3] - 40), (box[0], box[3])] for _, box, _ in rows}
+        self.assertEqual(ocr._join_rows(sheet, rows), rows)                                    # two sheets side by side
+        level = iter([quads(0)])
+        self.assertEqual(ocr._tilted_lines(sheet), [])                                         # not tilted
+        line[0] = 0.5
+        level = iter([quads(-0.2), quads(0), quads(0)])
+        self.assertEqual(ocr._tilted_lines(sheet), [])                                         # no surer by the line
+        whole[0] = 0.9
+        self.assertEqual(ocr._tilted_lines(sheet), [])                                         # reads well as it is
+
+    def test_the_rest_of_a_box_ends_where_its_own_text_does(self) -> None:
+        ocr, rest = LocalOcr(), (400, 890, 520, 1390)
+        self.assertEqual(ocr._rest_seen(rest), rest)
+        ocr._parts_seen = [(432, 923, 516, 1129, 0.1, 0), (433, 922, 517, 1160, 0.09, 0), (432, 923, 470, 1300, 0.3, 0)]
+        self.assertEqual(ocr._rest_seen(rest), (432, 922, 517, 1160))
+
+    def test_a_kanji_two_readers_agree_on_in_the_whole_block(self) -> None:
+        name, second = "萬田銀咲郎", lambda: "葛田銀次郎"
+        self.assertEqual(agreed_kanji(name, second, lambda: "萬田銀次郎"), "萬田銀次郎")
+        self.assertEqual(agreed_kanji(name, second, lambda: "萬田銀吹郎"), name)
+        self.assertEqual(agreed_kanji(name, second, lambda: "萬田銀次"), name)
+        self.assertEqual(agreed_kanji("おっき", lambda: "おつき", lambda: self.fail("no kanji differs")), "おっき")
+
     def test_a_reading_far_from_two_that_agree_gives_way(self) -> None:
         self.assertEqual(outvoted("コレや!!", "っしゃ!!", lambda: "コしゃ!!"), "っしゃ!!")
         self.assertEqual(outvoted("コレや!!", "っしゃ!!", lambda: "コレゃ!!"), "コレや!!")
@@ -1747,6 +1820,25 @@ class TestSafetyNet(unittest.TestCase):
         self.assertEqual(vowels_kept_small("パンチ", "バンチ", []), "バンチ")
         self.assertEqual(outvoted("はあ...", "はぁ…", lambda: "はぁ…"), "はぁ...")
         self.assertEqual(outvoted("はあ...", "はぁ…", lambda: "はあ…"), "はあ...")
+
+    def test_one_doubted_box_round_two_passages_is_parted(self) -> None:
+        beside = (316, 889, 404, 1372)
+        self.assertEqual(sorted(drop_nested([(*beside, 0.65), (317, 894, 526, 1395, 0.34)])), [beside, (404, 894, 526, 1395)])
+        self.assertEqual(sorted(drop_nested([(941, 153, 978, 228, 0.5), (903, 147, 931, 197, 0.48), (903, 147, 977, 215, 0.3)])),
+                         [(903, 147, 941, 215), (941, 153, 978, 228)])
+        self.assertEqual(drop_nested([(*beside, 0.65), (317, 894, 526, 1395, 0.6)]), [(317, 894, 526, 1395)])
+
+    def test_a_reader_changes_its_mind_only_with_another(self) -> None:
+        def ask(mine: str, looks: list[str], others: list[str], doubted: bool = False) -> str:
+            return second_thoughts(mine, [lambda t=t: t for t in looks], lambda: others, doubted)
+
+        self.assertEqual(ask("いるくせにテムメェー", ["いるくせにテんメェー"] * 2 + ["いるくせにデスメェー"], ["んなこイいるくせにテんメェー", "テルメェー"]), "いるくせにテんメェー")
+        self.assertEqual(ask("おぉ〜っ!!気が利く", ["おお〜っ!!気が利く"] * 3, ["", "おお~っ!!気が利く"]), "おお〜っ!!気が利く")
+        self.assertEqual(ask("なぁ親父", ["なあ親父", "なぁ親父", "なあ親父"], ["", "なあ親父"]), "なぁ親父")       # one look still sees it small
+        self.assertEqual(ask("どこだよいい", ["どこだよ"] * 3, ["どこだよ", "どこだよ…"]), "どこだよ...")
+        self.assertEqual(ask("金田一一探偵", ["金田一探偵"] * 3, ["金田一探偵"] * 2), "金田一一探偵")
+        self.assertEqual(ask("すッすみません", ["すッすみません"] * 3, ["", "すッすみませんでしたァ~ッ!!"], True), "すッすみませんでしたァ〜ッ!!")
+        self.assertEqual(ask("はやく来い", ["はやく来い"] * 3, ["", "はやく来いよな早く"]), "はやく来い")
 
     def test_a_cry_is_counted_as_two_other_readers_do(self) -> None:
         for mine, right in (("......ははははは", "......はははは"), ("いやいやいやいやいや", "いやいやいやいや"), ("そそそそそんなわけ", "そそそそんなわけ"),
@@ -1942,6 +2034,19 @@ class TestSafetyNet(unittest.TestCase):
 
 
 class TestV025Fixes(unittest.TestCase):
+    def test_the_upper_row_is_read_before_the_lower_one(self) -> None:
+        page = [(1, 0, 383, 434)]
+        right, left, low_right, low_left = (292, 26, 372, 166), (38, 14, 108, 157), (302, 229, 347, 367), (31, 245, 103, 364)
+        self.assertEqual(reading_order([low_left, low_right, left, right], page), [right, left, low_right, low_left])
+        near = (302, 180, 347, 367)                                                  # no clear gap: down the right side first
+        self.assertEqual(reading_order([low_left, near, left, right], page), [right, near, left, low_left])
+
+    def test_a_bubble_beside_an_earlier_one_comes_with_it(self) -> None:
+        page = [(96, 28, 1230, 875)]
+        aside, mark, speech = (728, 84, 764, 226), (1049, 507, 1100, 538), (894, 384, 977, 671)
+        first = [(1119, 154, 1222, 365), (943, 109, 1024, 337)]
+        self.assertEqual(reading_order([aside, speech, mark, *first], page), [*first, mark, speech, aside])
+
     def test_reading_order_bubble_almost_straight_below(self) -> None:
         # Median short side 60, so one character is about 20 px
         upper, under, clear = (100, 100, 160, 300), (165, 310, 225, 500), (200, 310, 260, 500)

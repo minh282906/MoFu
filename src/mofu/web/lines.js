@@ -33,7 +33,10 @@ function paintBoxes(){
   paintPicks();
 }
 // dialogue is numbered 1, 2, 3; sound effects, kept after it, S1, S2
-const label = i => editor.lines[i].sfx ? 'S' + (i - editor.lines.findIndex(l => l.sfx) + 1) : i + 1;
+// The lines of a group are 4a, 4b, 4c on the page; the list says 4 once and a, b, c before the lines
+const itemNumber = i => (editor.lines[i].sfx ? 'S' : '') + editor.countItems(editor.lines[i].sfx, i + 1);
+const groupLetter = i => {const [a, b] = editor.span(i); return a === b ? '' : String.fromCharCode(97 + (i - a) % 26)};
+const label = i => itemNumber(i) + groupLetter(i);
 const rowOf = i => list.querySelector(`li[data-i="${i}"]`);
 // In the browser one-click editing defaults off so extensions and text selection work without entering edit mode;
 // in the app window it defaults on. Configurable separately in Settings for each mode.
@@ -42,11 +45,12 @@ const oneClickKey = () => inBrowser() ? 'one_click_edit' : 'app_one_click_edit';
 const reading = () => !prefs[oneClickKey()];
 function paint(){
   const lines = editor.lines;
-  const row = (line, i) => `<li data-i="${i}" class="${line.sfx ? 'sfx' : ''}"><span class="n" tabindex="0" data-tip="row">${label(i)}</span>
+  const place = i => {const [a, b] = editor.span(i); return a === b ? '' : ' grp' + (i === a ? '' : ' grp-next') + (i === b ? '' : ' grp-more')};
+  const row = (line, i) => `<li data-i="${i}" data-letter="${groupLetter(i)}" class="${line.sfx ? 'sfx' : ''}${place(i)}"><span class="n" tabindex="${editor.span(i)[0] === i ? 0 : -1}" data-tip="row">${editor.span(i)[0] === i ? itemNumber(i) : ''}</span>
     <div class="t" lang="ja" contenteditable="${quiet() || reading() ? 'false' : 'plaintext-only'}" spellcheck="false">${ruby(line.s)}</div><button type="button" class="sfxbtn" tabindex="-1" aria-pressed="${!!line.sfx}" data-tip="toggleSfx">SFX</button><div class="note" contenteditable="${quiet() ? 'false' : 'plaintext-only'}" spellcheck="false" data-ph="${esc(t().notePh)}">${esc(line.note || '')}</div></li>`;
   const first = lines.findIndex(l => l.sfx), talk = first < 0 ? lines.length : first;
   let html = lines.slice(0, talk).map(row).join('');
-  if (first >= 0) html += `<li class="sfxhead"><button aria-expanded="${!!prefs.sfx_open}"><span class="i">${prefs.sfx_open ? '\uE70D' : '\uE76C'}</span>SFX <small>${lines.length - first}</small></button></li>`
+  if (first >= 0) html += `<li class="sfxhead"><button aria-expanded="${!!prefs.sfx_open}"><span class="i">${prefs.sfx_open ? '\uE70D' : '\uE76C'}</span>SFX <small>${editor.countItems(true)}</small></button></li>`
     + (prefs.sfx_open ? lines.slice(first).map((line, k) => row(line, first + k)).join('') : '');
   list.innerHTML = html || (editor.unread ? '' : `<li class="none">${esc(t().nothing)}</li>`);
   paintBoxes(); syncSelection(); paintStatus(); paintNotes();
@@ -129,9 +133,9 @@ function visibleLineIndices(){
   return $$('#list > li[data-i]').map(el => +el.dataset.i);
 }
 function stepSelect(step, extend){
-  const visible = visibleLineIndices();
+  const visible = visibleLineIndices().filter(i => editor.span(i)[0] === i);     // a group is one step
   if (!visible.length) return;
-  const pos = visible.indexOf(editor.current);
+  const pos = editor.current < 0 ? -1 : visible.indexOf(editor.span(editor.current)[0]);
   const next = pos < 0 ? (step > 0 ? visible[0] : visible[visible.length - 1])
     : visible[Math.max(0, Math.min(visible.length - 1, pos + step))];
   const inList = list.contains(document.activeElement);
@@ -145,6 +149,11 @@ function toggleSfxLines(targets){
   if (res === 'sfx' && !prefs.sfx_open){prefs.sfx_open = true; api.set_setting('sfx_open', true)}
   changed(); paint();
   if (editor.current >= 0) rowOf(editor.current)?.querySelector('.n')?.focus({preventScroll: true});
+}
+function toggleGroup(){
+  if (editingBox || quiet() || picks.length || !editor.toggleGroup()) return;
+  changed(); paint();
+  rowOf(editor.current)?.querySelector('.n')?.focus({preventScroll: true});
 }
 function addLine(){if (!chapter) return; cancelBoxEdit(); const at = editor.addLine(); changed(); paint(); if (at >= 0) edit(at, 0)}
 
@@ -194,8 +203,7 @@ list.addEventListener('click', e => {
     e.preventDefault(); e.stopPropagation();
     const row = sfxBtn.closest('li[data-i]'); if (!row) return;
     const i = +row.dataset.i;
-    const targets = editor.pickedRows.size > 1 && editor.pickedRows.has(i) ? editor.selectedIndices(i) : [i];
-    toggleSfxLines(targets);
+    toggleSfxLines(editor.selectedIndices(i));
     return;
   }
   const field = e.target.closest('.t');
@@ -266,7 +274,8 @@ list.addEventListener('mousedown', e => {if (e.button === 2 && rowToCopy(e)) e.p
 list.addEventListener('contextmenu', async e => {
   const row = rowToCopy(e); if (!row) return;
   e.preventDefault();
-  await navigator.clipboard.writeText(stripRuby(editor.lines[+row.dataset.i].s));
+  const [first, last] = editor.span(+row.dataset.i);
+  await navigator.clipboard.writeText(editor.lines.slice(first, last + 1).map(l => stripRuby(l.s)).join('\n'));
   toast(t().copied, e);
 });
 // instant drag-to-reorder via Pointer Events + Shift-click range selection
@@ -317,6 +326,13 @@ list.addEventListener('pointerdown', e => {
       }
     }
     if (!targetLi && rows.length){targetLi = rows[rows.length - 1]; dropAfter = !targetLi.classList.contains('sfxhead')}
+    if (targetLi?.dataset.i){                                // a group takes nothing in: before it or after it
+      const [a, b] = editor.span(+targetLi.dataset.i);
+      if (a !== b){
+        const top = rowOf(a).getBoundingClientRect().top, bottom = rowOf(b).getBoundingClientRect().bottom;
+        dropAfter = clientY > (top + bottom) / 2; targetLi = rowOf(dropAfter ? b : a);
+      }
+    }
     clearMarks();
     if (targetLi) targetLi.classList.add(dropAfter ? 'over-after' : 'over');
   };

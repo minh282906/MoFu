@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Callable, Iterable
 from difflib import SequenceMatcher
 
@@ -158,7 +159,7 @@ def vowels_kept_small(mine: str, voted: str, looks: Iterable[str]) -> str:
     return "".join(mine[i] if i in grown else c for i, c in enumerate(voted))
 
 
-def _shared(a: str, b: str) -> float:
+def shared(a: str, b: str) -> float:
     a, b = "".join(_WRITTEN.findall(a)), "".join(_WRITTEN.findall(b))
     return sum(m.size for m in SequenceMatcher(None, a, b, False).get_matching_blocks()) / max(1, len(a), len(b))
 
@@ -166,9 +167,51 @@ def _shared(a: str, b: str) -> float:
 def outvoted(mine: str, line: str, second: Callable[[], str]) -> str:
     """mine, with the letters (_changed, _cry_start) and brackets (_paired) two other readers agree on. Where it is far
     from both (コレや) and they are close to each other (っしゃ, コしゃ), it is the line reader's text."""
-    if len(_WRITTEN.findall(line)) >= 3 and _shared(mine, line) <= 0.35 and _shared(mine, second()) <= 0.35 and _shared(line, second()) >= 0.6:
+    if len(_WRITTEN.findall(line)) >= 3 and shared(mine, line) <= 0.35 and shared(mine, second()) <= 0.35 and shared(line, second()) >= 0.6:
         return line.replace("…", "...")
     return _paired(_cry_start(_changed(mine, line, second), line, second), line, second)
+
+
+def second_thoughts(mine: str, looks: list[Callable[[], str]], others: Callable[[], list[str]], doubted: bool = False) -> str:
+    """mine, with what two of its reader's three closer looks have in its place and another reader has too (テムメェ, テんメェ).
+    A change of size alone (おぉ, おお) takes all three looks. So does leaving letters out (よいい for よ…): no reader may have
+    them, and kanji are never left out. Where mine is doubted and all its looks end early (すみません), another reader's text
+    that goes on for 3 letters or more is taken whole."""
+    def letters(text: str) -> str:
+        return "".join(_WRITTEN.findall(unicodedata.normalize("NFKC", text)))
+
+    def changes(b: str) -> set[tuple[int, int, str]]:
+        return {(i, j, b[x:y]) for kind, i, j, x, y in SequenceMatcher(None, a, b, False).get_opcodes() if kind != "equal"}
+
+    a, at = letters(mine), [i for i, c in enumerate(mine) if _WRITTEN.match(c)]
+    if len(a) < 3 or len(at) != len(a):
+        return mine
+    seen = [letters(look()) for look in looks[:2]]
+    if seen == [a, a]:
+        texts = others() if doubted else []
+        whole = next((t for t in texts if letters(t).startswith(a) and len(letters(t)) >= len(a) + 3), "")
+        return whole.replace("…", "...").replace("~", "〜") or mine
+    seen += [letters(look()) for look in looks[2:]]
+    votes = Counter(change for b in seen for change in changes(b))
+    if not (votes := {c: n for c, n in votes.items() if n >= 2 and max(c[1] - c[0], len(c[2])) <= 3 and 2 * (c[1] - c[0]) <= len(a)}):
+        return mine
+    texts = others()
+    theirs = [letters(t) for t in texts]
+    out = list(mine) + [""]
+    for (i, j, new), n in votes.items():
+        old = a[i:j]
+        if not new:
+            if n < 3 or re.search("[一-鿿々]", old) or any(old in t for t in theirs):
+                continue
+            if j == len(a) and any(re.search("(…|[.]{3})$", t) for t in texts):
+                new = "..."
+        elif not any((i, j, new) in changes(t) for t in theirs) or (n < 3 and old.translate(_TO_LARGE) == new.translate(_TO_LARGE)):
+            continue
+        spot = at[i] if i < j else at[i - 1] + 1 if i else at[0]
+        for k in range(spot, at[j - 1] + 1 if i < j else spot):
+            out[k] = ""
+        out[spot] = new + out[spot]
+    return "".join(out)
 
 
 def _changed(mine: str, line: str, second: Callable[[], str]) -> str:
@@ -194,6 +237,19 @@ def _changed(mine: str, line: str, second: Callable[[], str]) -> str:
         if i and mine[i - 1] in "/|" and mine[i - 1] not in line + other:      # a stroke of it read on its own (/II for ハエ)
             out[i - 1] = ""
     return "".join(out)
+
+
+def agreed_kanji(voted: str, second: Callable[[], str], whole: Callable[[], str]) -> str:
+    """voted, with a kanji only the line reader saw (咲) as the second reader has it (次), if the line reader sees that too
+    in the block whole: a column cut close loses the outline of heavy lettering."""
+    def odd(i: int) -> bool:
+        return voted[i] != other[i] and all("一" <= c <= "鿿" for c in (voted[i], other[i]))
+
+    other = second()
+    if len(other) != len(voted) or not any(map(odd, range(len(voted)))):
+        return voted
+    again = whole()
+    return "".join(other[i] if odd(i) and again[i] == other[i] else c for i, c in enumerate(voted)) if len(again) == len(voted) else voted
 
 
 def seen_closer(mine: str, looks: Iterable[str], second: Callable[[], str], third: Callable[[], str] = str) -> str:

@@ -969,7 +969,7 @@ def settle_voicing(marked: str, second: Callable[[str], str], third: Callable[[s
         # the author's own katakana (パターン over 属性) is in no dictionary that could tell who slipped
         return not KATAKANA.match(reading) and other != _loose(reading) and _bare(other) == _bare(reading) and _loose(reading) not in {
             _loose(r) for r in KNOWN_COMPOUNDS.get(base, ())} and (
-            _can_read(base, other) or not _can_read(base, _loose(reading)))
+            _can_read(base, other) or not (_can_read(base, _loose(reading)) or _in_words(base, _loose(reading))))
 
     doubted = {span: r for span, r in mine if slipped(span, r)}
     if not doubted:
@@ -1007,6 +1007,14 @@ def _ways(base: str) -> frozenset[str]:
 
 
 @lru_cache(maxsize=4096)
+def _in_words(kanji: str, reading: str) -> bool:
+    """Whether a kanji too rare for the dictionary (咎) is said so at the start or end of a listed word (咎人, とがにん)."""
+    return len(kanji) == 1 and kanji not in _dictionary() and any(
+        _loose(way).startswith(reading) if word[0] == kanji else _loose(way).endswith(reading)
+        for word, way in re.findall(f"\n({kanji}[^ \n]+|[^ \n]+{kanji}) (.+)", _words()))
+
+
+@lru_cache(maxsize=4096)
 def _word_marks(base: str, reading: str) -> str:
     """The one way the word is said that differs from reading in ゛ and ゜ alone (かんぺき for 完璧《かんべき》), or "".
     A word that starts voiced after another (メンバー不足《ぶそく》) and the author's own katakana are left alone."""
@@ -1017,6 +1025,29 @@ def _word_marks(base: str, reading: str) -> str:
     if _loose(reading) in ways or len(near) != 1 or (_bare(reading[0]) != _loose(reading[0]) and _bare(near[0][0]) == _loose(near[0][0])):
         return ""
     return near[0]
+
+
+def voiced_inside(marked: str) -> str:
+    """marked, with the later part of a compound (馬鹿《ばか》力《ちから》, 練習《れんしゅう》試合《しあい》) voiced at its start where
+    the word list says the whole word only so (ばかぢから): a reader who takes it for two words misses the tiny ゛."""
+    def whole(run: re.Match) -> str:
+        parts = MARKED.findall(run[0])
+        for size in range(len(parts), 1, -1):
+            for at in range(len(parts) - size + 1):
+                word, said = ("".join(p[k] for p in parts[at:at + size]) for k in (0, 1))
+                better, start = _word_marks(word, said), 0
+                if len(better) != len(said):
+                    continue
+                pieces = []
+                for _, reading in parts[at:at + size]:
+                    pieces.append(better[start:start + len(reading)])
+                    start += len(reading)
+                if pieces[0] == parts[at][1] and all(new[1:] == old[1][1:] for new, old in zip(pieces, parts[at:at + size])):
+                    parts[at:at + size] = [(base, new) for (base, _), new in zip(parts[at:at + size], pieces)]
+                    return "".join(f"｜{base}《{reading}》" for base, reading in parts)
+        return run[0]
+
+    return re.sub(r"(?:｜[^《｜\n]+《[^》\n]+》){2,}", whole, marked)
 
 
 def settle(marked: str, second: Callable[[str], str], third: Callable[[str], str]) -> str:
@@ -1802,7 +1833,7 @@ def box_with_furigana(gray: np.ndarray, box: tuple, text: str,
                 split = _stuck(seen, c, med)
                 if split:
                     for s in split[1]:
-                        if s[0] >= x2 - 4 and s[2] > x2 and s[2] <= limit + pad:
+                        if s[0] >= x2 - max(4, 3 * (s[2] - s[0]) // 4) and s[2] > x2 and s[2] <= limit + pad:
                             reach, touching = max(reach, s[2] + max(pad, (s[2] - s[0]) // 4)), True
         if marked and not columns:
             # A tight 1-column box (e.g. two large kanji) has w ≈ x2 - x1, so strips() filters its own glyphs out.

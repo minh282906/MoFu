@@ -19,7 +19,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any, Callable
 
@@ -44,6 +44,7 @@ from mofu.core.boxes import (
     page_order,
     reading_order,
     same_row,
+    seen_twice,
     to_box_2d,
 )
 from mofu.core.detectors import (
@@ -64,6 +65,7 @@ from mofu.core.detectors import (
     split_dot_columns,
     tighten_to_ink,
     upright_quad,
+    whole_letters,
 )
 from mofu.core.furi_model import COMMIT_NEEDED_GB as FURIGANA_NEEDS_GB
 from mofu.core.furi_model import FuriganaModel
@@ -75,6 +77,7 @@ from mofu.core.reading_checks import (
     _MARKS,
     REGION_VLM_MIN_PROB,
     agreed,
+    agreed_kanji,
     alone,
     balanced,
     effect_choice,
@@ -86,7 +89,9 @@ from mofu.core.reading_checks import (
     referee,
     region_choice,
     same_reading,
+    second_thoughts,
     seen_closer,
+    shared,
     swaps,
     unshared_choice,
     vowels_kept_small,
@@ -105,6 +110,9 @@ DARK_OGKALU_PAD = 40
 LIGHT_OGKALU_FLOOR = 0.35      # sub-threshold light-ground ogkalu candidates re-checked on a local patch
 LIGHT_OGKALU_MEAN_PROB = 0.65  # hayai mean token probability floor to keep a rescued light-ground box
 LIGHT_OGKALU_READ_PAD = 8      # tight margin so light-ground boxes do not pull surrounding artwork/chibi into hayai
+LINES_AREA = 0.008     # of the page: a wide block this large, and read less surely than LINES_DOUBT, is looked at as
+LINES_DOUBT = 0.72     # tilted lines (a page of notes seen at a slant), of which three at least and most must be
+LINES_SURE = 0.7       # read this surely one by one
 TABLE_AREA = 0.05      # of the page: only a block this large is looked at as a table
 TABLE_CELLS = 6        # lines of lettering before it can be one
 TABLE_ROWS = 3         # rows with two cells or more that make it one
@@ -136,6 +144,11 @@ DOUBTFUL_READ = 0.6            # a block with a character less sure than this is
 LEANING_SURE = 0.9             # mean probability every column of a leaning block must be read with
 WEAK_EFFECT_FLOOR = 0.1        # the first detector's own doubtful effects (ばーん in white on a dark tone, seen at 0.20)
 WEAK_EFFECT_SURE = 0.85        # and how surely they must be read: marks of movement pass for フフフ at 0.80
+PART_FLOOR = 0.2                 # the first detector's two boxes side by side in a block: this sure of both, and
+PART_SHARE = 0.4                 # at least so much of what it is of the block whole
+REST_FLOOR = 0.05                # its boxes of what is left beside a passage, see _rest_seen
+PART_AGAIN = (0.15, 0.2)         # the same two inside a passage already parted so, where a third is likelier
+OTHER_LETTERING = 1.2            # letters this much larger than those beside them are another passage
 MOJI_SURE_EFFECT = 0.5         # Moji surer than this of an effect, against those who see writing there
 OUTVOTE_FLOOR = 0.5            # Moji this sure of a block, two other readers may overrule the first (われ, わわ, わわ)
 JOIN_FLOOR = 0.4               # a detector this sure that speech and the effect beside it are one block
@@ -217,6 +230,7 @@ class LocalOcr:
         self._moji: MojiDetector | None = None
         self._seen_first: list[tuple] = []               # every guess of the first detector on that page
         self._moji_boxes: list[tuple] | None = None      # what it sees on the page being read
+        self._parts_seen: list[tuple] = []               # its boxes of lettering at every size it looked, for _two_letterings
         self._moji_seen: list[tuple] = []                # the same with its names, for _file_effects
         self._line_reader: LineReader | None = None
         self._furi = FuriganaModel(self.folder)
@@ -452,7 +466,7 @@ class LocalOcr:
 
         attached = ruby.right_kanji(attached, lambda: self._furi.text(shown(pad)),
                                     lambda t: ruby.attach(t, listed, lambda: t, None, lambda: []))
-        return ruby.small_tsu(self._kanji_by_line_reader(image, gray, box, attached), larger)
+        return ruby.voiced_inside(ruby.small_tsu(self._kanji_by_line_reader(image, gray, box, attached), larger))
 
     def _by_vote(self, image: Image.Image, gray: np.ndarray, box: tuple, text: str) -> str:
         """text, read from an upright block, with single characters put right by the two other readers together."""
@@ -476,14 +490,20 @@ class LocalOcr:
         if x2 - x1 < 1.5 * (y2 - y1):
             line = ruby.by_columns(image, gray, (x1, y1, x2, y2), helper.read)
             voted = outvoted(text, line, second)
+            if voted != text:
+                voted = agreed_kanji(voted, second, lambda: helper.read(cut(0)))
             if voted != text and self._reader is not None:
                 voted = vowels_kept_small(text, voted, (self._read_scored(cut(pad))[0] for pad in (0, 20)))
             if voted != text or same_reading(text, line):
                 return voted
         if self._reader is None:
             return text
-        return seen_closer(text, (self._read_scored(cut(pad))[0] for pad in (8, 20)), second,
-                           rows if line is None else lambda: line)
+        look = lru_cache(maxsize=None)(lambda pad: self._read_scored(cut(pad))[0])
+        seen = seen_closer(text, (look(pad) for pad in (8, 20)), second, rows if line is None else lambda: line)
+        if line is None:
+            return seen
+        return second_thoughts(seen, [partial(look, pad) for pad in (8, 0, 20)], lambda: [line, second()],
+                               shared(seen, line) <= 0.6)
 
     def _kanji_by_line_reader(self, image: Image.Image, gray: np.ndarray, box: tuple, marked: str) -> str:
         """marked, with a kanji that cannot be said the way it is printed (董野《すみれの》) as the line reader sees it,
@@ -819,9 +839,14 @@ class LocalOcr:
             out.append(sep + row_text)
         return "".join(out)
 
-    def _read_table(self, image: Image.Image) -> list[tuple[str, list[tuple[int, int]]]]:
+    def _tilted_lines(self, crop: Image.Image) -> list[tuple[str, list[tuple[int, int]]]]:
+        """The lines of a tilted sheet of writing, as _read_table gives rows; [] when the block reads well whole."""
+        probs = self._read_scored(crop)[1] if self._reader is not None else []
+        return self._read_table(crop, lines=True) if probs and sum(probs) / len(probs) < LINES_DOUBT else []
+
+    def _read_table(self, image: Image.Image, lines: bool = False) -> list[tuple[str, list[tuple[int, int]]]]:
         """[(text, its four corners on the image)], one per row, of a table or name list (rows of horizontal cells,
-        maybe tilted), [] for anything else.
+        maybe tilted), or with lines of whole tilted lines; [] for anything else.
         The reader is made for one speech bubble: given a whole table it answers with rubbish."""
         detector = self._ppocr_detector()
         if detector is None:
@@ -839,10 +864,12 @@ class LocalOcr:
         def turned(degrees: float) -> Image.Image:
             return image.rotate(degrees, Image.Resampling.BICUBIC, expand=True, fillcolor=(0, 0, 0))
 
-        if column := self._numbered_lines(image):
+        if not lines and (column := self._numbered_lines(image)):
             return column
-        angle, lines = tilt(image)
-        if lines < TABLE_CELLS or abs(angle) > 45:               # vertical lettering: ordinary manga text
+        angle, seen = tilt(image)
+        if lines and (seen < 3 or abs(angle) < 4):
+            return []
+        if not lines and seen < TABLE_CELLS or abs(angle) > 45:               # vertical lettering: ordinary manga text
             return []
         upright = image
         if abs(angle) >= 3:
@@ -873,7 +900,7 @@ class LocalOcr:
             for c in cells)
         if ruby_like >= max(2, len(cells) // 5):              # a couple are specks of the pattern behind
             return []
-        if np.median([(c[2] - c[0]) / (c[3] - c[1]) for c in cells]) >= TABLE_LONG:
+        if not lines and np.median([(c[2] - c[0]) / (c[3] - c[1]) for c in cells]) >= TABLE_LONG:
             return []                        # whole lines of prose side by side, not the cells of a table
         rows: list[list[tuple]] = []         # built left to right, so that a row still sloping a little holds
         for cell in sorted(cells):
@@ -883,7 +910,7 @@ class LocalOcr:
                 rows.append([cell])
             else:
                 row.append(cell)
-        if sum(len(row) >= 2 for row in rows) < TABLE_ROWS:
+        if not lines and sum(len(row) >= 2 for row in rows) < TABLE_ROWS:
             return []
 
         turn = math.radians(angle if upright is not image else 0.0)
@@ -897,7 +924,7 @@ class LocalOcr:
             texts, cells_read = [], []
             for cell in row:
                 text, probs = self._read_scored(upright.crop(cell))
-                sure = not probs or sum(probs) / len(probs) >= TABLE_SURE    # the pattern behind reads as words
+                sure = not probs or sum(probs) / len(probs) >= (LINES_SURE if lines else TABLE_SURE)    # the pattern behind reads as words
                 if sure and any(c.isalnum() for c in text) and not looped(text) and not gibberish(text):
                     texts.append(text)
                     cells_read.append(cell)
@@ -905,7 +932,7 @@ class LocalOcr:
                 left, top = min(c[0] for c in cells_read), min(c[1] for c in cells_read)
                 right, bottom = max(c[2] for c in cells_read), max(c[3] for c in cells_read)
                 read.append((" ".join(texts), [back(left, top), back(right, top), back(right, bottom), back(left, bottom)]))
-        return read
+        return read if not lines or len(read) >= max(3, 0.6 * len(rows)) else []
 
     def _numbered_lines(self, image: Image.Image) -> list[tuple[str, list[tuple[int, int]]]]:
         """The rows of a column of short numbered lines (第1話, 第2話, 番外編) under each other, as _read_table gives them,
@@ -1614,10 +1641,10 @@ class LocalOcr:
                     first = [b for b in first if not (b[5] == TEXT_CLASS and b[:4] in cov_rects)]
                     taken = [t for t in taken if t[:4] not in cov_rects]
                     self._skip_tighten = [s for s in self._skip_tighten if s not in cov_rects]
-                    merged = (*box[:4], max(box[4], used.conf + 0.001), box[5])
+                    merged = seen_twice(covered, box) or (*box[:4], max(box[4], used.conf + 0.001), box[5])
                     first.append(merged)
                     taken.append(merged)
-                    self._skip_tighten.append(box[:4])
+                    self._skip_tighten.append(merged[:4])
                     continue
                 if len(covered) == 1:
                     t = covered[0]
@@ -1732,7 +1759,9 @@ class LocalOcr:
         tensor = canvas.transpose(2, 0, 1)[None].astype(np.float32) / 255.0
         out_name = self._detector.get_outputs()[0].name
         output = self._detector.run([out_name], {self._detector.get_inputs()[0].name: tensor})[0]
-        raw = decode_detections(output, scale, pad, image.size, floor, used.iou)
+        every = decode_detections(output, scale, pad, image.size, min(floor, REST_FLOOR), used.iou)
+        self._parts_seen += [b for b in every if b[5] == TEXT_CLASS]
+        raw = [b for b in every if b[4] >= floor]
         self._detected_panels = layout.dedup_detected_panels(raw, 0.45)
         self._doubtful_panels = layout.dedup_detected_panels(raw, 0.10)
         return [b for b in raw if b[5] in (TEXT_CLASS, 1)]
@@ -1746,6 +1775,7 @@ class LocalOcr:
         self._heading_splits = {}
         self._detected_panels = []
         self._doubtful_panels = []
+        self._parts_seen = []
         self._row_quads: dict[tuple, list] = {}          # box of a table row -> its corners, which may be tilted
         confident, blockers, effects = self._detect(image) if settings is None else self._detect_with(image, used)
         tight_boxes, self._tight_boxes = self._tight_boxes, []
@@ -1754,7 +1784,7 @@ class LocalOcr:
         detected_panels, self._detected_panels = self._detected_panels, []
         doubtful_panels, self._doubtful_panels = self._doubtful_panels, []
         conf_by_box = {b[:4]: b[4] for b in confident}
-        boxes = drop_nested(confident)
+        boxes = [b if b in conf_by_box else self._rest_seen(b) for b in drop_nested(confident)]
         raw = effects
         effects = merge_effects(raw) if self.sfx else []
         if not boxes and not effects:
@@ -1790,6 +1820,9 @@ class LocalOcr:
                 if lines is None:
                     lines = self._line_boxes(image)
                 split = self._scattered_labels(lines, box)
+            if len(split) <= 1 and not region_check:
+                split = [q for p in self._two_letterings(image, box)
+                         for q in self._two_letterings(image, p, *PART_AGAIN) or [p]]
             if len(split) > 1:
                 c = conf_by_box.get(box, 1.0)
                 for p in split:
@@ -1818,7 +1851,10 @@ class LocalOcr:
                     shown.paste(fill, tuple(int(v) for v in b[:4]))
                 shown_gray = np.asarray(shown.convert("L"), dtype=np.uint8)
             crop = shown.crop(crop_box)
-            if area(box) >= TABLE_AREA * image.width * image.height and (table := self._read_table(crop)):
+            share = area(box) / (image.width * image.height)
+            if (share >= TABLE_AREA and (table := self._read_table(crop))
+                    or share >= LINES_AREA and box[2] - box[0] >= 1.1 * (box[3] - box[1])
+                    and (table := self._tilted_lines(crop))):
                 for row_text, corners in table:        # no furigana pass: it cannot take in a whole table
                     row_box, on_page = self._row(corners, crop_box[0], crop_box[1])
                     if any(same_row(row_box, row_text, other[1], other[0]) for other in found if other[1] in self._row_quads):
@@ -2037,6 +2073,41 @@ class LocalOcr:
         helper = self._line_helper()
         return "" if helper is None else helper.read(image.crop((
             max(0, int(box[0]) - 8), max(0, int(box[1]) - 8), min(image.width, int(box[2]) + 8), min(image.height, int(box[3]) + 8))))
+
+    def _rest_seen(self, rest: tuple) -> tuple:
+        """What drop_nested left of a box beside another passage is as high as the whole box was; the first detector's
+        own boxes of that text, however faint, say where it really ends."""
+        own = [b for b in self._parts_seen if overlap_area(b, rest) >= 0.9 * area(b) and area(b) < 0.85 * area(rest)
+               and min(b[2], rest[2]) - max(b[0], rest[0]) >= 0.65 * (rest[2] - rest[0])]
+        return (*(min(b[i] for b in own) for i in (0, 1)), *(max(b[i] for b in own) for i in (2, 3))) if own else rest
+
+    def _two_letterings(self, image: Image.Image, box: tuple, floor: float = PART_FLOOR,
+                        share: float = PART_SHARE) -> list[tuple]:
+        """The two passages of an upright block written in different letters (おお〜っ!! by hand beside print), right one
+        first; [] unless the first detector has a box for each and the letters of one are clearly larger."""
+        if box[2] - box[0] > 1.5 * (box[3] - box[1]):
+            return []
+        whole = max((b[4] for b in self._parts_seen if overlap_area(b, box) >= 0.8 * max(area(b), area(box))), default=0.0)
+        parts = [b for b in self._parts_seen if b[4] >= max(floor, share * whole) and area(b) < 0.85 * area(box)
+                 and overlap_area(b, box) >= 0.8 * area(b)]
+        pairs = [(min(a[4], b[4]), a, b) for a in parts for b in parts
+                 if a[0] > b[0] and overlap_area(a, b) <= 0.15 * min(area(a), area(b))
+                 and min(a[3], b[3]) - max(a[1], b[1]) >= 0.5 * min(a[3] - a[1], b[3] - b[1])
+                 and max(a[2], b[2]) - min(a[0], b[0]) >= 0.65 * (box[2] - box[0])
+                 and a[0] - b[2] <= 0.25 * (box[2] - box[0])]
+        if not pairs:
+            return []
+        sizes, texts = [], []
+        pair = [tuple(int(round(v)) for v in b[:4]) for b in max(pairs)[1:]]
+        for b in pair:
+            texts.append(self._read_text(image.crop((max(0, b[0] - 3), max(0, b[1] - 3), b[2] + 3, b[3] + 3))))
+            letters = sum(0.5 if c in ".…!?！？ー〜っッゃゅょャュョ" else 1 for c in texts[-1])
+            sizes.append(math.sqrt(area(b) / max(1, letters)))
+        if sum(map(len, texts)) < 0.8 * len(self._read_text(image.crop(tuple(int(v) for v in box[:4])))):
+            return []                                    # some of the block lies in neither
+        if not all(_JP_CHAR.search(t) for t in texts) or texts[0] == texts[1] or max(sizes) < OTHER_LETTERING * min(sizes):
+            return []
+        return pair
 
     def _line_helper(self) -> LineReader | None:
         path = self.folder / REFEREE_SUBPATH
@@ -2318,8 +2389,10 @@ class LocalOcr:
 
     def _join_rows(self, image: Image.Image, found: list[tuple]) -> list[tuple]:
         """A line of a list (the rows of a table of contents, which start under each other) sometimes comes in two boxes,
-        cut at a space in it. Brackets lost at the cut (狐」) are taken from the whole line."""
-        flat = [e for e in found if not e[2] and e[1][2] - e[1][0] >= 1.5 * (e[1][3] - e[1][1])]
+        cut at a space in it. Brackets lost at the cut (狐」) are taken from the whole line. Tilted lines came whole."""
+        quads = getattr(self, "_row_quads", {})
+        tilted = [box for box, q in quads.items() if abs(q[1][1] - q[0][1]) > 0.05 * abs(q[1][0] - q[0][0])]
+        flat = [e for e in found if not e[2] and e[1] not in tilted and e[1][2] - e[1][0] >= 1.5 * (e[1][3] - e[1][1])]
         for first in flat:
             x1, y1, x2, y2 = first[1]
             tall = y2 - y1
@@ -2327,7 +2400,7 @@ class LocalOcr:
             if len(rows) < 4 or first not in found:
                 continue
             # another column of four lines or more may stand further off (第1話 ♥ 「距離感」)
-            rest = next((e for e in found if not e[2] and e not in rows
+            rest = next((e for e in found if not e[2] and e not in rows and e[1] not in tilted
                          and 0 <= e[1][0] - x2 <= (3 if sum(abs(o[1][0] - e[1][0]) < 0.5 * tall for o in flat) >= 4 else 1.2) * tall
                          and 0.6 * tall < e[1][3] - e[1][1] < 1.8 * tall
                          and min(y2, e[1][3]) - max(y1, e[1][1]) >= 0.7 * min(tall, e[1][3] - e[1][1])), None)
@@ -2371,8 +2444,12 @@ class LocalOcr:
         self._retake_card()
         image = load_rgb_image(path)
         read = self._read_blocks(image)
+        gray, shown = np.asarray(image.convert("L"), dtype=np.uint8), [box for _, box, _ in read]
+        for i, (_, box, sfx) in enumerate(read):
+            if not sfx and box not in getattr(self, "_row_quads", {}):
+                shown[i] = whole_letters(gray, box, shown[:i] + shown[i + 1:])
         items = [{"id": number, "text": text, "box_2d": to_box_2d(box, *image.size), "sfx": sfx}
-                 for number, (text, box, sfx) in enumerate(read, 1)]
+                 for number, ((text, _, sfx), box) in enumerate(zip(read, shown), 1)]
         for item, (_, box, _) in zip(items, read):
             if quad := getattr(self, "_row_quads", {}).get(box):
                 item["quad"] = [[max(0, min(1000, round(x / image.width * 1000))),     # a tilted row at the edge

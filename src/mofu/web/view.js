@@ -147,12 +147,16 @@ function syncBoxEditPill(){
   const bar = $('#boxedit');
   if (!bar) return;
   const line = editor.current >= 0 ? editor.lines[editor.current] : null;
-  const show = !!(prefs.dev && chapter && !editingBox && !picks.length && !quiet() && !singleRun && editor.pickedRows.size === 1 && line?.box);
-  bar.hidden = !show;
-  if (show){
-    const ek = keyOf('editBox');
-    bar.querySelector('.editbox').innerHTML = esc(t().editBox) + (ek ? ` <kbd>${esc(pretty(ek))}</kbd>` : '');
-  }
+  const free = !!(chapter && !editingBox && !picks.length && !quiet() && !singleRun);
+  const shown = {editbox: free && prefs.dev && editor.isOneItem() && !!line?.box, group: free && !!editor.groupAction()};
+  const put = (name, text, action) => {
+    const button = bar.querySelector('.' + name), key = keyOf(action);
+    button.hidden = !shown[name];
+    button.innerHTML = esc(text) + (key ? ` <kbd>${esc(pretty(key))}</kbd>` : '');
+  };
+  put('editbox', t().editBox, 'editBox');
+  put('group', editor.groupAction() === 'ungroup' ? t().ungroupLines : t().groupLines, 'toggleGroup');
+  bar.hidden = !shown.editbox && !shown.group;
 }
 function toggleSelectedSfx(){
   if (editingBox || quiet() || editor.current < 0) return;

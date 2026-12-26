@@ -5,6 +5,7 @@ press('#webmode', () => api.open_in_browser());
 press('#picks .read', () => editingBox ? commitBoxEdit() : readPicks());
 press('#picks .keep', keepPicks);
 press('#picks .drop', dropPicks);
+press('#boxedit .group', toggleGroup);
 press('#boxedit .editbox', () => {if (editor.current >= 0) startBoxEdit(editor.current)});
 press('#openFolder', opener('open_folder'));
 press('#drop', () => {if (inBrowser()) opener('open_folder')()});

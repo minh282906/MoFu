@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,8 +19,8 @@ from PIL import Image
 
 from mofu.app import Api
 from mofu.core import ruby
-from mofu.core.boxes import drop_lumps, merge_effects, split_lumps
-from mofu.core.detectors import DetectSettings, tighten_to_ink
+from mofu.core.boxes import drop_lumps, merge_effects, seen_twice, split_lumps
+from mofu.core.detectors import DetectSettings, tighten_to_ink, whole_letters
 from mofu.core.furi_model import pick_device
 from mofu.core.images import find_pages
 from mofu.core.library import DEFAULTS, Library, carry_notes, project_pages
@@ -559,6 +560,21 @@ class TestListedFurigana(unittest.TestCase):
         self.assertEqual(drop_lumps([lump], [rows[0]] * 3), [lump])                # one place found three times
         effect = (*lump[:5], 1)
         self.assertEqual(drop_lumps([effect], rows), [effect])
+
+    def test_a_passage_seen_twice_keeps_its_snug_box(self) -> None:
+        loose, snug, tall = (86, 253, 246, 570, 0.93, 0), (109, 279, 231, 545, 0.74, 0), (110, 141, 234, 551, 0.56, 0)
+        self.assertEqual(seen_twice([tall, snug], loose), snug)
+        self.assertIsNone(seen_twice([(109, 279, 160, 545, 0.74, 0), (170, 279, 231, 545, 0.7, 0)], loose))      # two pieces
+        self.assertIsNone(seen_twice([(109, 279, 160, 545, 0.74, 0), tall], loose))            # the surest has one column
+        self.assertIsNone(seen_twice([tall, snug], (86, 180, 246, 570, 0.93, 0)))              # a heading above it
+
+    def test_a_box_takes_in_the_letter_its_edge_cuts(self) -> None:
+        page = np.full((300, 300), 255, np.uint8)
+        page[60:90, 60:90] = page[100:130, 60:90] = 0
+        page[128:290, 95:97] = 0                                                               # a line running on
+        self.assertEqual(whole_letters(page, (55, 55, 98, 124), []), (55, 55, 98, 131))
+        self.assertEqual(whole_letters(page, (55, 55, 98, 124), [(50, 126, 100, 160)]), (55, 55, 98, 126))
+        self.assertEqual(whole_letters(page, (55, 55, 98, 95), []), (55, 55, 98, 95))
 
     def test_a_reading_seen_over_more_than_the_word_keeps_its_marks(self) -> None:
         given, plain = "｜沢辺《さわべ》｜有司《ゆうじ》", lambda text: text
@@ -1268,6 +1284,20 @@ class TestNotes(unittest.TestCase):
         api.set_lines(0, [{"s": "a", "box": None, "note": "dong 1\ndong 2"}])
         self.assertIn("a\n  → dong 1\n    dong 2", chapter.export_text(True))
 
+    def test_grouped_lines_are_kept_and_written_line_by_line(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        Image.new("L", (8, 8), 0).save(root / "1.png")
+        api = Api(Library(root / "data"), mock.Mock(furigana=False, sfx=False))
+        api.open_paths([str(root / "1.png")])
+        lines = [{"s": "a", "box": [0, 0, 5, 5], "group": 1}, {"s": "b", "box": [5, 5, 9, 9], "note": "cau", "group": 1}, {"s": "c", "box": None}]
+        api.set_lines(0, lines)
+        self.assertEqual(api._chapter.pages[0], lines)
+        self.assertIn("a\nb\n  → cau\nc", api._chapter.export_text(True))
+        again = Api(Library(root / "data"), mock.Mock(furigana=False, sfx=False))
+        again.open_paths([str(root / "1.png")])
+        self.assertEqual(again._chapter.pages[0], lines)
+
 
 class TestMovedChapters(unittest.TestCase):
     def setUp(self):
@@ -1593,6 +1623,44 @@ assert.strictEqual(ed.undo(), false);
 // Undo stack caps at 100 steps even across repeated F6 reloads
 for (let k = 0; k < 105; k++) ed.replaceFromOcr([{s: 'r' + k, box: null}], {keepUndo: true});
 assert.strictEqual(ed.undoCount, 100);
+        """)
+
+    def test_no_two_scripts_of_the_page_declare_the_same_name(self) -> None:
+        web = Path(__file__).resolve().parents[1] / "src" / "mofu" / "web"
+        names = re.findall(r'<script src="([^"]+)"', (web / "index.html").read_text(encoding="utf-8"))
+        self.assertIn("lines.js", names)
+        whole = "\n".join((web / n).read_text(encoding="utf-8") for n in names)           # they share one scope
+        done = subprocess.run(["node", "--check", "-"], input=whole, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr[-600:])
+
+    def test_grouped_lines_are_one_item(self) -> None:
+        self._run("""
+const ed = EDITOR.create(), texts = () => ed.lines.map(l => l.s + (l.group != null ? '*' : '')).join(' ');
+const open = () => {ed.loadPage(['a', 'b', 'c', 'd', 'e'].map(s => ({s, box: null})).concat({s: 'x', box: null, sfx: true})); ed.select(1)};
+open();
+assert.strictEqual(ed.groupAction(), '');                       // one line alone
+ed.setNote(1, 'note'); ed.togglePick(3);
+assert.strictEqual(ed.toggleGroup(), 'group');                  // lines apart come together at the first
+assert.strictEqual(texts(), 'a b* d* c e x');
+assert.deepStrictEqual([ed.lines[1].note, ed.lines[2].note], [undefined, 'note']);
+assert.strictEqual(ed.countItems(false), 4);
+assert.strictEqual(ed.serialize()[1].group, ed.serialize()[2].group);
+ed.select(2);
+assert.deepStrictEqual([...ed.pickedRows], [1, 2]);             // either line picks both
+assert.ok(ed.isOneItem());
+ed.moveLines(1); assert.strictEqual(texts(), 'a c b* d* e x');
+ed.select(1); ed.moveLines(1); assert.strictEqual(texts(), 'a b* d* c e x');       // over the group, never into it
+ed.dragToIndex([4], 4, 1, true); assert.strictEqual(texts(), 'a b* d* e c x');
+ed.select(1); ed.addLine(); assert.strictEqual(ed.lines[3].s, '');
+ed.undo(); ed.select(1);
+assert.strictEqual(ed.groupAction(), 'ungroup');
+ed.toggleGroup(); assert.strictEqual(texts(), 'a b d e c x');
+ed.undo(); assert.strictEqual(texts(), 'a b* d* e c x');
+ed.select(2); ed.toggleSfx(); assert.strictEqual(texts(), 'a e c x b* d*');
+ed.toggleSfx(); assert.strictEqual(texts(), 'a b* d* e c x');
+ed.joinWithPrevious(2); assert.strictEqual(texts(), 'a bd e c x');                 // one line is no group
+ed.undo(); ed.select(1); ed.removeLines(); assert.strictEqual(texts(), 'a e c x');
+open(); ed.selectRange(5); assert.strictEqual(ed.groupAction(), '');               // dialogue and an effect
         """)
 
     def test_folding_sfx_drops_hidden_sfx_from_selection(self) -> None:

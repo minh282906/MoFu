@@ -32,7 +32,7 @@ THUMB_HEIGHT = 340
 
 
 def _line(text: str, box, sfx, manual: bool = False, conf: float | None = None,
-          note: str = "", quad=None, hand: bool = False) -> dict:
+          note: str = "", quad=None, hand: bool = False, group: int | None = None) -> dict:
     """A line as it is kept; only sound effects, hand-marked boxes and noted lines carry extra fields."""
     item: dict = {"s": text, "box": box}
     if quad and len(quad) == 4:
@@ -47,6 +47,8 @@ def _line(text: str, box, sfx, manual: bool = False, conf: float | None = None,
         item["hand"] = True
     if conf is not None:
         item["conf"] = round(float(conf), 2)
+    if group is not None:                       # lines the user put together as one item share a number
+        item["group"] = int(group)
     return item
 
 
@@ -420,6 +422,7 @@ class Api:
                     str(x.get("note") or ""),
                     quad=x.get("quad"),
                     hand=bool(x.get("hand")),
+                    group=x.get("group"),
                 )
                 for x in lines
             ]

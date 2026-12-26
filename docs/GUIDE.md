@@ -40,6 +40,7 @@ Furigana format in files: `漢字《かんじ》`; when a reading covers several
 | <kbd>Enter</kbd> (or click text / double-click) | Edit in place (shows `《》`); while editing: <kbd>Enter</kbd> saves & exits, <kbd>Esc</kbd> discards |
 | <kbd>Shift</kbd>+<kbd>Enter</kbd> | Insert a line break inside the current row (dialogue or note) |
 | <kbd>Backspace</kbd> (at start of line) | Merge with the previous row |
+| <kbd>G</kbd> (with several rows selected) | Group the rows into one item while their boxes stay apart on the page; press again to ungroup |
 | <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Add a new line |
 | <kbd>Ctrl</kbd>+<kbd>↑</kbd> / <kbd>Ctrl</kbd>+<kbd>↓</kbd> or drag number column | Reorder selected row / selection group |
 | <kbd>Delete</kbd> / <kbd>Ctrl</kbd>+<kbd>Delete</kbd> | Delete selected row or selection group |

@@ -78,8 +78,8 @@ function paintStatus(){
   if (used) m.dataset.tipText = deviceDetail(used); else delete m.dataset.tipText;
   m.classList.toggle('error', model.state === 'error');
   m.classList.toggle('missing', model.state === 'missing');
-  const effects = editor.lines.filter(l => l.sfx).length;
-  $('#count').textContent = chapter ? w.count(editor.lines.length - effects) + (effects ? ` · ${effects} SFX` : '') : '';
+  const effects = editor.countItems(true);
+  $('#count').textContent = chapter ? w.count(editor.countItems(false)) + (effects ? ` · ${effects} SFX` : '') : '';
   $('#dims').textContent = chapter ? `${size[0]} × ${size[1]}` : '';
   const name = chapter ? (chapter.labels[index] || '') : '';
   const fn = $('#filename');
