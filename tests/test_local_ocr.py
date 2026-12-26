@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from mofu.core import panels as layout
 from mofu.core import ruby
@@ -1162,6 +1162,13 @@ class TestV020Upgrades(unittest.TestCase):
             ocr._cut_under(page, line, pool, found)
         self.assertEqual(found, [("!?", (110, 70, 170, 130), True), ("ドン", (110, 20, 170, 130), True),
                                  ("はっ!?", (300, 20, 360, 130), True)])
+
+        ImageDraw.Draw(page).rectangle((130, 55, 140, 110), fill=0)            # the ! starts above the cut
+        ImageDraw.Draw(page).line((112, 20, 112, 129), fill=0, width=2)        # an outline from the top is no letter
+        with ThreadPoolExecutor(1) as pool:
+            found = [("はっ!?", (110, 20, 170, 130), True)]
+            ocr._cut_under(page, line, pool, found)
+        self.assertEqual(found, [("!?", (110, 54, 170, 130), True)])
 
     def test_is_blush_hatching_detects_parallel_diagonals_and_ignores_ha(self) -> None:
         import cv2

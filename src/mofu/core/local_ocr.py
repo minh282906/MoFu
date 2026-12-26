@@ -2333,7 +2333,11 @@ class LocalOcr:
             picture = self._close_crop(image, rest)
             mine = self._read_text(picture)
             if mine and mine != text and text.endswith(mine) and mine == pool.submit(self._vlm_text, picture).result():
-                found[i] = (mine, rest, True)
+                ink = np.asarray(image.convert("L").crop(box)) < 128           # letters the cut ran through stay whole
+                _, _, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), 8)
+                cut = rest[1] - box[1]
+                tops = [y - 1 for x, y, w, h, _ in stats[1:] if 0 < y < cut < y + h and x > 0 and x + w < ink.shape[1]]
+                found[i] = (mine, (box[0], box[1] + min([cut, *tops]), box[2], box[3]), True)
 
     @staticmethod
     def _close_crop(image: Image.Image, box: tuple) -> Image.Image:
