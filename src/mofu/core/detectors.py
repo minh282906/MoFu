@@ -287,6 +287,7 @@ RUN_ON = 0.6                   # ink going on past a cut end for this much of th
 DARK_BORDER = 0.55             # border pixels darker than 128 needed to treat a block as white-on-dark
 DARK_PATCH = 0.45              # minimum overall dark fraction so white frames with thick black borders stay light
 INTERIOR_DARK_MAX = 0.08       # black letters inside white halos/ribbons form isolated dark interior blobs >= 10%
+LEADER_DOTS = 8                # fewer dots in a row are an ellipsis
 BLANK_RANGE = 40               # paper and the noise of a JPEG stay within so many levels of grey
 FAINT_INK_SHARE = 0.035        # below this fraction of <128 pixels, leave detector box untouched
 
@@ -329,6 +330,37 @@ def is_dark_ground(gray: Any, box: tuple | None = None) -> bool:
     interior = sum(int(area) for x, y, w, h, area in stats[1:count]
                    if area >= 8 and x > 0 and y > 0 and x + w < pw and y + h < ph)
     return interior / (ph * pw) < INTERIOR_DARK_MAX
+
+
+def leader_end(gray: Any, box: tuple) -> tuple | None:
+    """Where the page number stands that a row of dots leads to from a line of a table of contents (第壱話 ……… 3)."""
+    height, width = gray.shape
+    x1, y1, x2, y2 = (int(v) for v in box[:4])
+    tall = y2 - y1
+    if tall < 10 or x2 - x1 < 1.5 * tall:
+        return None
+    top, middle = max(0, y1 - tall // 4), (x1 + x2) // 2
+    ink = (gray[top:min(height, y2 + tall // 4), middle:] < 160).astype(np.uint8)
+    _, _, stats, _ = cv2.connectedComponentsWithStats(ink, 8)
+    marks = sorted((x, y, x + w, y + h) for x, y, w, h, size in stats[1:] if size >= 2)
+    dots: list[tuple] = []
+    for m in (m for m in marks if max(m[2] - m[0], m[3] - m[1]) <= max(4, 0.2 * tall)):
+        level = dots and abs(m[1] + m[3] - dots[-1][1] - dots[-1][3]) <= max(2, 0.1 * tall)
+        if level and 0 < m[0] - dots[-1][0] <= max(8, 0.5 * tall):
+            dots.append(m)
+        elif len(dots) < LEADER_DOTS:
+            dots = [m]
+    if len(dots) < LEADER_DOTS or middle + dots[0][0] > x2 + tall:
+        return None
+    end, row = dots[-1], []
+    for m in marks:                                             # the digits after them, close together
+        if m[0] > end[2] and m[3] - m[1] >= 0.25 * tall and m[1] < end[3] < m[3] + 0.3 * tall:
+            if m[0] - (row[-1][2] if row else end[2]) > (0.4 if row else 1.0) * tall:
+                break
+            row.append(m)
+    if not row or row[-1][2] - row[0][0] > 2.5 * tall:
+        return None
+    return (middle + row[0][0], top + min(m[1] for m in row), middle + row[-1][2], top + max(m[3] for m in row))
 
 
 def is_blank(image: Any, box: tuple) -> bool:

@@ -20,6 +20,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from functools import lru_cache, partial
+from itertools import permutations
 from pathlib import Path
 from typing import Any, Callable
 
@@ -60,6 +61,7 @@ from mofu.core.detectors import (
     is_blank,
     is_blush_hatching,
     is_dark_ground,
+    leader_end,
     leaning_column,
     letterbox,
     recommended,
@@ -127,6 +129,8 @@ LOOK_GAP = 0.3
 DOTTED = 0.65          # how well a picture must match itself one dot further on to be a ground of printed dots
 _LETTER = re.compile(r"[ぁ-ヺ一-鿿A-Za-z0-9]")
 _DIGIT = re.compile(r"[0-9]")
+_REPEATED = re.compile(r"(.{1,3})\1+")
+_SHOUT = re.compile(r"!+\?+|\?+!+")     # a balloon with nothing else in it
 _LATIN = re.compile(r"(?=(?:.*[A-Za-z]){4})[\x20-\x7e]+")
 GUESSED_LINES, LINES_LETTERS = 0.35, 10  # so are this many letters read less surely than this on the whole (tiny notes)
 GUESSED_MARKS = 0.2                    # marks alone (...) read less surely than this are a guess at lettering it cannot read
@@ -152,6 +156,7 @@ PART_AGAIN = (0.15, 0.2)         # the same two inside a passage already parted 
 OTHER_LETTERING = 1.2            # letters this much larger than those beside them are another passage
 MOJI_SURE_EFFECT = 0.5         # Moji surer than this of an effect, against those who see writing there
 OUTVOTE_FLOOR = 0.5            # Moji this sure of a block, two other readers may overrule the first (われ, わわ, わわ)
+WORDS_FLOOR = 0.7              # Moji this sure of one block over several pieces of writing filed as effects
 JOIN_FLOOR = 0.4               # a detector this sure that speech and the effect beside it are one block
 HALF_EFFECT_FLOOR = 0.05       # next to a ッ on its own, whose first letters must be somewhere (ト...ッ, seen at 0.08)
 MOJI_FIT_FLOOR = 0.3           # of a box that only has to agree with one already found
@@ -1581,6 +1586,25 @@ class LocalOcr:
         )
 
     @staticmethod
+    def _cut_line(image: Image.Image, box: tuple, taken: list[tuple]) -> tuple | None:
+        """The first detector's box of the beginning of one upright line, where the second (box) saw all of it: letters
+        go on below its end no further apart than inside it, and as wide."""
+        over = [t for t in taken if overlap_area(box, t) >= 0.3 * min(area(box), area(t))]
+        if box[4] < 0.70 or len(over) != 1:
+            return None
+        x1, y1, x2, y2 = (int(v) for v in over[0][:4])
+        wide, bottom = x2 - x1, min(int(box[3]), image.height)
+        if wide < 0.5 * (box[2] - box[0]) or min(y2 - y1, bottom - y2) < 4 * wide:
+            return None
+        ink = np.asarray(image.crop((x1, y1, x2, bottom)).convert("L")) < 128
+        rows, cut = np.flatnonzero(ink.any(axis=1)), y2 - y1
+        near = rows[(rows > cut - 3 * wide) & (rows < cut + 3 * wide)]
+        if len(near) < 2 or near[-1] < cut + 2 * wide or np.diff(near).max() > 0.4 * wide:
+            return None
+        across = [np.ptp(np.flatnonzero(part.any(axis=0))) if part.any() else 0 for part in (ink[:cut], ink[cut:])]
+        return over[0] if min(across) >= 0.7 * max(across) else None
+
+    @staticmethod
     def _trim_ogkalu_box(box: tuple, taken: list[tuple]) -> tuple | None:
         """Trim a large high-confidence ogkalu box around small overlapping primary boxes instead of dropping it."""
         if box[4] < 0.70 or sum(overlap_area(box, t) for t in taken) >= 0.30 * area(box):
@@ -1727,6 +1751,11 @@ class LocalOcr:
             if all(overlap_area(box, t) < 0.3 * min(area(box), area(t)) for t in taken):
                 # its own threshold has been applied; make sure the first detector's does not drop it again
                 first.append((*box[:4], max(box[4], used.conf + 0.001), box[5]))
+            elif (upper := self._cut_line(image, box, taken)) is not None:
+                longer = (min(upper[0], box[0] + 4), upper[1], max(upper[2], box[2] - 4), max(upper[3], box[3]), box[4], upper[5])
+                first = [longer if b[5] == TEXT_CLASS and b[:4] == upper[:4] else b for b in first]
+                taken = [longer if t[:4] == upper[:4] else t for t in taken]
+                self._skip_tighten = [s for s in self._skip_tighten if s != upper[:4]]
             else:
                 trimmed = self._trim_ogkalu_box(box, taken)
                 if trimmed is not None and not is_blank(image, trimmed):
@@ -1971,6 +2000,9 @@ class LocalOcr:
             raw_text = self._read_checked(picture)
             vlm_text = opinion.result() if opinion else ""
             text = effect_choice(raw_text, vlm_text) if opinion else raw_text
+            if opinion and _SHOUT.fullmatch(raw_text) and raw_text == vlm_text == self._third_reading(shown, box):
+                found.append((raw_text, box, True))
+                continue
             if opinion and raw_text != vlm_text:
                 third = self._third_reading(shown, box)
                 text = referee(text, raw_text, vlm_text, third)
@@ -2010,6 +2042,7 @@ class LocalOcr:
             self._drop_label_letters(image, read_from, pool, found)
             self._place_labels(found, lambda new: page_order(
                 boxes + new, detected_panels, xy_panels, *gray.shape[:2], doubtful_panels)[0])
+            self._page_numbers(image, gray, pool, found)
             self._file_effects(found)                  # last, or the first detector's view would file them back
         return self._join_rows(image, self._join_spread(image, self._join_letters(image, [tuple(entry) for entry in found])))
 
@@ -2134,6 +2167,23 @@ class LocalOcr:
     def _effect_there(self, box: tuple) -> bool:
         return self._kind_there(box, ("sfx",), (1,)) > 0
 
+    def _page_numbers(self, image: Image.Image, gray: np.ndarray, pool: ThreadPoolExecutor, found: list) -> None:
+        """A line of a table of contents takes in the page number its dots lead to, once both readers agree on it."""
+        for i, entry in enumerate(found):
+            if entry[2] or entry[1] in self._row_quads or not (there := leader_end(gray, entry[1])):
+                continue
+            if any(e is not entry and overlap_area(e[1], there) >= 0.3 * min(area(e[1]), area(there)) for e in found):
+                continue
+            margin = max(4, (there[3] - there[1]) // 3)
+            picture = image.crop((there[0] - margin, there[1] - margin, there[2] + margin, there[3] + margin))
+            number = self._read_text(picture)
+            if not (number.isascii() and number.isdigit()) or number not in (
+                    pool.submit(self._vlm_text, picture).result(), self._third_reading(image, there)):
+                continue
+            title = re.sub(rf"[\s.…‥・]*({number})?[\s.…‥・]*$", "", entry[0])
+            box = (*(min(entry[1][k], there[k]) for k in (0, 1)), *(max(entry[1][k], there[k]) for k in (2, 3)))
+            found[i] = type(entry)((f"{title}......{number}", box, entry[2]))
+
     def _file_effects(self, found: list) -> None:
         """Lettering outside balloons read as speech is an effect where Moji is surer of that than either detector is
         of plain writing (カチカチ): 21 of 23 on the graded pages, the others outcries."""
@@ -2152,8 +2202,8 @@ class LocalOcr:
                         and overlap_area(c, box) >= 0.6 * max(area(c), area(box))), default=0.0)
 
         labels = {e[1]: e[0] for e in found if isinstance(e, tuple) and e[2]
-                  and len(_LETTER.findall(e[0])) >= 2
-                  and (e[0].isdigit() or seen(e[1], True) > max(0.1, seen(e[1], False)) or not self._effect_there(e[1])
+                  and (_SHOUT.fullmatch(e[0]) or len(_LETTER.findall(e[0])) >= 2)
+                  and (_SHOUT.fullmatch(e[0]) or e[0].isdigit() or seen(e[1], True) > max(0.1, seen(e[1], False)) or not self._effect_there(e[1])
                        and (ruby.KANJI.search(e[0]) or len(_LETTER.findall(e[0])) >= 4))}      # ルヘ is a drawing
         if not labels:
             return
@@ -2187,6 +2237,8 @@ class LocalOcr:
         def read(picture: Image.Image, line: bool, number: bool = False) -> tuple[float, str]:
             text, probs = self._read_scored(picture)
             mean = sum(probs) / len(probs) if probs else 0.0
+            if _SHOUT.fullmatch(text) and mean >= 0.95 and not line:
+                return (mean, text) if pool.submit(self._vlm_text, picture).result() == text else (0.0, "")
             wanted = (number and text.isascii() and text.isdigit() and mean >= 0.75) or net_word(text, mean, line)
             if not wanted or not same_reading(text, pool.submit(self._vlm_text, picture).result()):
                 return 0.0, ""
@@ -2194,6 +2246,7 @@ class LocalOcr:
 
         seen = self._moji_seen = moji.detect(image, MOJI_FLOOR) if moji else []
         self._join_split(image, [*seen, *self._seen_first], pool, found)
+        self._join_pieces(image, seen, pool, found)
         sure = {tuple(int(v) for v in b[:4]) for b in seen if b[4] >= OUTVOTE_FLOOR}
         blocks = [tuple(int(v) for v in b[:4]) for b in seen]
         blocks = sorted((b for b in blocks if area(b) > 0 and is_new(b, 0.5)), key=area, reverse=True)
@@ -2245,10 +2298,18 @@ class LocalOcr:
         # one dropped for being a lone letter the detector doubted (ス, お) may come back, read this surely
         taken = [tuple(b[:4]) for b in [*ordered_boxes, *(entry[1] for entry in found)]]
         for _, box in sorted(weak, reverse=True):
-            if area(box) > 0 and is_new(box, 0.5):
-                mean, text = read(self._close_crop(image, box), False)
+            if area(box) > 0 and is_new(box, 0.6):                  # up to 0.6 for a whole line over a balloon
+                mean, text = read(self._close_crop(image, box), False) if is_new(box, 0.5) else (0.0, "")
+                if not text:                                         # the reader miscounts a laugh: わっはっはっは
+                    mine = self._read_text(self._close_crop(image, box))
+                    once = _REPEATED.sub(r"\1", "".join(_LETTER.findall(mine)))
+                    if len(once) >= 3 and _REPEATED.search(mine):
+                        theirs = pool.submit(self._vlm_text, self._close_crop(image, box)).result()
+                        if once == _REPEATED.sub(r"\1", "".join(_LETTER.findall(theirs))):
+                            mean, text = 1.0, theirs
                 part = any(overlap_area(box, e[1]) and _MARKS.sub("", text) in _MARKS.sub("", e[0]) for e in found)
                 if mean >= WEAK_EFFECT_SURE and not part:            # the end of a leaning line already read (よ!)
+                    self._cut_under(image, box, pool, found)
                     found.append((text, box, True))
                     taken.append(box)
         ends = [e[1] for e in found if e[2] and re.fullmatch("[ッっ]+[!?.]*", e[0])]
@@ -2261,6 +2322,18 @@ class LocalOcr:
                 if mean >= WEAK_EFFECT_SURE:
                     found.append((text, box, True))
                     taken.append(box)
+
+    def _cut_under(self, image: Image.Image, line: tuple, pool: ThreadPoolExecutor, found: list) -> None:
+        """An effect that took in letters of the line written over its top (わっはっは! over a balloon with !?) is read
+        again without them; it is cut only where both readers see just the end of what was read."""
+        for i, (text, box, sfx) in enumerate(found):
+            if not sfx or not line[1] < box[1] < line[3] < box[3] or box[0] < line[0] or box[2] > line[2]:
+                continue
+            rest = (box[0], line[3], box[2], box[3])
+            picture = self._close_crop(image, rest)
+            mine = self._read_text(picture)
+            if mine and mine != text and text.endswith(mine) and mine == pool.submit(self._vlm_text, picture).result():
+                found[i] = (mine, rest, True)
 
     @staticmethod
     def _close_crop(image: Image.Image, box: tuple) -> Image.Image:
@@ -2289,6 +2362,23 @@ class LocalOcr:
                 found[next(i for i, e in enumerate(found) if e is speech)] = joined
                 found[:] = [e for e in found if e is not effect]
                 speech = joined
+
+    def _join_pieces(self, image: Image.Image, seen: list[tuple], pool: ThreadPoolExecutor, found: list) -> None:
+        """Hand lettering in two or three lines (ゴメン, ちょっと…) comes as so many effects. They are one where Moji is sure
+        of one block over them and it is read as just those pieces, or alike by both readers. Words only: ニヤ ニヤ may be one effect or two."""
+        for whole in sorted((s for s in seen if s[4] >= WORDS_FLOOR), key=lambda s: -s[4]):
+            parts = [e for e in found if e[2] and overlap_area(whole, e[1]) >= 0.8 * area(e[1])]
+            sizes = sorted(len(_LETTER.findall(e[0])) for e in parts)
+            if (len(sizes) < 2 or sizes[-2] < 3 or len({e[0] for e in parts}) < len(parts)
+                    or any(not e[2] and overlap_area(whole, e[1]) > 0.1 * min(area(whole), area(e[1])) for e in found)):
+                continue
+            both = tuple(f(e[1][k] for e in parts) for f, k in ((min, 0), (min, 1), (max, 2), (max, 3)))
+            picture = self._close_crop(image, both)
+            text = self._read_text(picture)
+            if (area(whole) <= 1.6 * area(both) and len(_LETTER.findall(text)) >= 0.8 * sum(sizes)
+                    and (any(same_reading(text, "".join(order)) for order in permutations(e[0] for e in parts[:4]))
+                         or same_reading(text, pool.submit(self._vlm_text, picture).result()))):
+                found[:] = [e for e in found if not any(e is p for p in parts)] + [(text, both, True)]
 
     def _line_crop(self, image: Image.Image, corners: list[tuple[float, float]]) -> Image.Image:
         """One line set straight, with a little of the paper round it."""

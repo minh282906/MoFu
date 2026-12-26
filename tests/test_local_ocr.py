@@ -1108,6 +1108,61 @@ class TestV020Upgrades(unittest.TestCase):
         self.assertTrue(is_blank(Image.fromarray(page), (0.0, 0.0, 50.0, 50.0, 0.7, 0)))
         self.assertFalse(is_blank(Image.fromarray(page), (50.0, 50.0, 100.0, 100.0, 0.7, 0)))
 
+    def test_a_line_cut_in_two_by_the_detectors_is_one_again(self) -> None:
+        page = Image.new("RGB", (200, 1000), (255, 255, 255))
+        for y in range(20, 900, 30):
+            page.paste((0, 0, 0), (100, y, 126, y + 26))
+        whole = (90.0, 10.0, 136.0, 910.0, 0.9, 0)
+        start = (99.0, 18.0, 128.0, 436.0, 0.44, 0)
+        self.assertEqual(LocalOcr._cut_line(page, whole, [start]), start)
+        page.paste((255, 255, 255), (90, 436, 136, 520))            # a clear gap: a title and what stands under it
+        self.assertIsNone(LocalOcr._cut_line(page, whole, [start]))
+
+    def test_dots_of_a_contents_page_lead_to_its_number_and_an_ellipsis_to_nothing(self) -> None:
+        from mofu.core.detectors import leader_end
+
+        def page(dots: int) -> np.ndarray:
+            gray = np.full((60, 600), 255, dtype=np.uint8)
+            gray[15:45, 20:200:2] = 0                               # the title
+            for k in range(dots):
+                gray[29:32, 212 + 10 * k:215 + 10 * k] = 0
+            left = 212 + 10 * dots + 8
+            gray[18:42, left:left + 12] = gray[18:42, left + 16:left + 28] = 0
+            return gray
+
+        there = leader_end(page(20), (20, 12, 202, 46))
+        self.assertIsNotNone(there)
+        self.assertEqual((there[0], there[2]), (420, 448))
+        self.assertIsNone(leader_end(page(5), (20, 12, 202, 46)))
+
+    def test_pieces_of_one_note_are_joined_and_repeated_effects_are_not(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        ocr = LocalOcr()
+        ocr._close_crop = lambda image, box: image.crop(box)
+        ocr._vlm_text = lambda _im: ""
+        ocr._read_text = lambda _im: "ゴメンちょっと..."
+        page, seen = Image.new("RGB", (200, 200), (255, 255, 255)), [(8, 8, 62, 92, 0.72, "free")]
+        with ThreadPoolExecutor(1) as pool:
+            found = [("ゴメン", (40, 10, 60, 60), True), ("ちょっと...", (10, 30, 30, 90), True)]
+            ocr._join_pieces(page, seen, pool, found)
+            self.assertEqual(found, [("ゴメンちょっと...", (10, 10, 60, 90), True)])
+            found = twice = [("ニヤ", (40, 10, 60, 60), True), ("ニヤ", (10, 30, 30, 90), True)]
+            ocr._join_pieces(page, seen, pool, found)
+            self.assertEqual(found, twice)
+
+    def test_a_line_over_the_top_of_a_balloon_is_cut_off_what_is_in_it(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        ocr = LocalOcr()
+        ocr._read_text = ocr._vlm_text = lambda _im: "!?"
+        page, line = Image.new("RGB", (400, 300), (255, 255, 255)), (40, 10, 240, 70)
+        with ThreadPoolExecutor(1) as pool:
+            found = [("はっ!?", (110, 20, 170, 130), True), ("ドン", (110, 20, 170, 130), True), ("はっ!?", (300, 20, 360, 130), True)]
+            ocr._cut_under(page, line, pool, found)
+        self.assertEqual(found, [("!?", (110, 70, 170, 130), True), ("ドン", (110, 20, 170, 130), True),
+                                 ("はっ!?", (300, 20, 360, 130), True)])
+
     def test_is_blush_hatching_detects_parallel_diagonals_and_ignores_ha(self) -> None:
         import cv2
 
