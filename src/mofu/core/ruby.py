@@ -1106,22 +1106,22 @@ def ones_not_dashes(marked: str) -> str:
     return re.sub(r"([一-鿿々》])([―ー—一]*[―ー—][―ー—一]*)｜([一-鿿々]+)《([ぁ-ゖー]+)》", mended, marked)
 
 
-_SELF = {"俺": ("おれ",), "僕": ("ぼく",), "私": ("わたし", "わたくし", "あたし")}
+_SELF = {"俺": ("おれ",), "僕": ("ぼく",), "私": ("わたし", "わたくし", "あたし"), "彼女": ("かのじょ",)}
 
 
 def part_pronouns(marked: str) -> str:
-    """marked, with 俺, 僕 and 私 said as the speaker taken out of a mark that also covers the word beside them:
+    """marked, with 俺, 僕, 私 and 彼女 said as the person taken out of a mark that also covers the word beside them:
     日俺《ひおれ》 of あの日 俺の心に is two words."""
     def parted(m: re.Match) -> str:
         base, said = m[1], m[2]
         if len(base) < 2 or f"\n{base} {said}\n" in _words():
             return m[0]
-        for mine in _SELF.get(base[-1], ()):
-            if said.endswith(mine) and len(said) > len(mine):
-                return f"｜{base[:-1]}《{said[:-len(mine)]}》｜{base[-1]}《{mine}》"
-        for mine in _SELF.get(base[0], ()):
-            if said.startswith(mine) and len(said) > len(mine) and base[1] != "達":
-                return f"｜{base[0]}《{mine}》｜{base[1:]}《{said[len(mine):]}》"
+        for who, ways in _SELF.items():
+            for mine in ways if len(base) > len(who) else ():
+                if base.endswith(who) and said.endswith(mine) and len(said) > len(mine):
+                    return f"｜{base[:-len(who)]}《{said[:-len(mine)]}》｜{who}《{mine}》"
+                if base.startswith(who) and said.startswith(mine) and len(said) > len(mine) and base[len(who)] != "達":
+                    return f"｜{who}《{mine}》｜{base[len(who):]}《{said[len(mine):]}》"
         return m[0]
 
     return MARKED.sub(parted, marked)

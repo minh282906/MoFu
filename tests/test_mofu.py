@@ -573,7 +573,7 @@ class TestListedFurigana(unittest.TestCase):
 
     def test_the_speaker_is_a_word_of_its_own(self) -> None:
         for given, wanted in (("あの｜日俺《ひおれ》の", "あの｜日《ひ》｜俺《おれ》の"), ("｜私怖《わたしこわ》い", "｜私《わたし》｜怖《こわ》い"),
-                              ("｜私達《わたしたち》", "｜私達《わたしたち》"), ("｜私立《しりつ》", "｜私立《しりつ》"), ("｜俺《おれ》", "｜俺《おれ》")):
+                              ("｜私達《わたしたち》", "｜私達《わたしたち》"), ("｜私立《しりつ》", "｜私立《しりつ》"), ("ある｜日彼女《ひかのじょ》", "ある｜日《ひ》｜彼女《かのじょ》"), ("｜彼女達《かのじょたち》", "｜彼女達《かのじょたち》"), ("｜俺《おれ》", "｜俺《おれ》")):
             self.assertEqual(ruby.part_pronouns(given), wanted)
 
     def test_furigana_seam_does_not_cut_a_word(self) -> None:

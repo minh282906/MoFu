@@ -1657,6 +1657,44 @@ class TestSafetyNet(unittest.TestCase):
         self.assertEqual(reads(("理史原案監修", [0.2]), ("理央", [0.3]), "【理央】", small), "理央原案・監修")
         self.assertEqual(reads(("理史原案監修", [0.2]), ("理央", [0.3]), "理吏", small), "")
         self.assertEqual(reads(("理史原案監修", [0.9]), ("理央", [0.9]), "", small), "")
+        self.assertEqual(reads(("会ったーーいや", [0.5]), ("会ったー", [0.9]), "", ("いや", [0.9])), "")      # one dash, however long
+
+    def test_lettering_read_as_guessed_dots_is_read_line_by_line(self) -> None:
+        engine, crop = LocalOcr(), Image.new("RGB", (300, 80), "white")
+        for sure, lines, wanted in ((0.1, "いつのまに仲良く", "いつのまに仲良く"), (0.1, "RAPANA", ""), (0.1, "......", ""),
+                                    (0.6, "いつのまに仲良く", "...")):
+            engine._read_scored = lambda c, sure=sure: ("...", [sure])
+            engine._read_checked_fallback = lambda c, read=None, lines=lines: lines
+            self.assertEqual(engine._read_sure(crop, (10, 10, 290, 70)), wanted)
+
+    def test_a_long_note_read_as_a_guess_is_read_line_by_line(self) -> None:
+        engine, crop = LocalOcr(), Image.new("RGB", (300, 80), "white")
+        for sure, lines, wanted in ((0.29, "タートルが海亀だよね", "タートルが海亀だよね"), (0.29, "", "タートルは海賊だよね"),
+                                    (0.65, "タートルが海亀だよね", "タートルは海賊だよね")):
+            engine._read_scored = lambda c, sure=sure: ("タートルは海賊だよね", [sure])
+            engine._read_checked_fallback = lambda c, read=None, lines=lines: lines
+            self.assertEqual(engine._read_sure(crop, (10, 10, 290, 70)), wanted)
+
+    def test_a_line_takes_the_reading_most_like_the_others(self) -> None:
+        from types import SimpleNamespace
+        engine, line = LocalOcr(), Image.new("RGB", (100, 20), "white")
+        for mine, vlm, third, wanted in (("で", "でお・うち炊飯器", "で希、うち炊飯番", "でお・うち炊飯器"), ("仲良く......!?", "仲良く...!?", "仲良く…!?", "仲良く......!?"),
+                                         ("ないからパンオワー", "ないからパンさりー", "ないからパンオテー", "ないからパンオワー"), ("", "", "", "")):
+            engine._read_text, engine._vlm_text = lambda c, t=mine: t, lambda c, t=vlm: t
+            engine._line_helper = lambda t=third: SimpleNamespace(read=lambda c: t)
+            self.assertEqual(engine._read_line_by_three(line), wanted)
+
+    def test_lines_read_one_by_one_leave_the_furigana_out(self) -> None:
+        from types import SimpleNamespace
+        engine = LocalOcr()
+        rows = {(10, 10, 60, 18): "あんごうぶん", (10, 20, 280, 40): "暗号文の位置", (10, 44, 100, 64): "ところで",
+                (285, 30, 298, 40): "注"}
+        quads = [([(a, b), (c, b), (c, d), (a, d)], 1.0, 0) for a, b, c, d in rows]
+        engine._ppocr_detector = lambda: SimpleNamespace(detect_quads=lambda *a, **k: quads)
+        engine._deskew_quad = lambda image, pts: (*pts[0], *pts[2])
+        engine._read_text = lambda box: rows[box]
+        self.assertEqual(engine._read_checked_fallback(Image.new("RGB", (300, 80), "white")), "暗号文の位置ところで注")
+        self.assertEqual(engine._read_checked_fallback(Image.new("RGB", (298, 80), "white"), engine._read_text), "暗号文の位置ところで")
 
     def test_a_closer_look_another_reader_confirms(self) -> None:
         from mofu.core.reading_checks import seen_closer
@@ -1725,6 +1763,23 @@ class TestSafetyNet(unittest.TestCase):
         with ThreadPoolExecutor(1) as pool:
             ocr._safety_net(Image.new("RGB", (600, 200), "white"), [(10, 10, 60, 110)], [], pool, found)
         self.assertEqual(found[1:], [("渋谷", (200, 10, 260, 110), True)])
+
+    def test_net_looks_for_the_first_letters_of_a_lone_small_tsu(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+        from types import SimpleNamespace
+        for lone, at, sure, wanted in (("ッ", (300, 10, 360, 110), 0.9, ["ト"]), ("ドッ", (300, 10, 360, 110), 0.9, []),
+                                       ("ッ", (500, 10, 560, 110), 0.9, []), ("ッ", (300, 10, 360, 110), 0.7, [])):
+            ocr = LocalOcr(use_gpu=False)
+            ocr._row_quads, ocr._seen_first = {}, []
+            ocr._moji_detector = lambda at=at: SimpleNamespace(
+                detect=lambda image, floor: [(*at, 0.08, "sfx")] if floor <= 0.08 else [])
+            ocr._ppocr_detector = lambda: None
+            ocr._read_scored = lambda picture, sure=sure: ("ト", [sure])
+            ocr._vlm_text = lambda picture: "ト"
+            found: list = [(lone, (200, 120, 240, 160), True)]
+            with ThreadPoolExecutor(1) as pool:
+                ocr._safety_net(Image.new("RGB", (600, 200), "white"), [], [], pool, found)
+            self.assertEqual([entry[0] for entry in found[1:]], wanted)
 
     def test_net_takes_doubtful_effects_read_surely_and_blocks_two_others_agree_on(self) -> None:
         from concurrent.futures import ThreadPoolExecutor
