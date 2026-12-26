@@ -76,25 +76,29 @@ def swaps(mine: str, theirs: str) -> dict[int, str]:
 
 def _recounted(mine: str, line: str, second: Callable[[], str]) -> str:
     """mine, where two other readers agree letter for letter on a text one to three letters longer or shorter: letters
-    put in that it missed (りす, りすか), one of a pair it doubled (いいっぱい), a Latin word spelt anew (Vtuleeri).
-    Nothing else is taken out, for they skip letters too (するなん, すなん), nor is a cry recounted (ははははは)."""
+    put in that it missed (りす, りすか), one of a pair it doubled (いいっぱい) or one too many in a cry (ははははは,
+    いやいやいや), a Latin word spelt anew (Vtuleeri). Nothing else is taken out, for they skip letters too (するなん, すなん)."""
     at = [i for i, c in enumerate(mine) if _WRITTEN.match(c)]
-    a, b = "".join(mine[i] for i in at), "".join(_WRITTEN.findall(line))
+    a = "".join(mine[i] for i in at)
+
+    def letters(text: str) -> str:                 # they take エ for ェ: a small vowel mine has only large stays large
+        return "".join(_LARGE[c] if c in "ぁぃぅぇぉァィゥェォ" and c not in a and _LARGE[c] in a else c for c in _WRITTEN.findall(text))
+
+    b = letters(line)
     if a == b or min(len(a), len(b)) < 3 or abs(len(a) - len(b)) > 3:
         return mine
     changes = [c for c in SequenceMatcher(None, a, b, False).get_opcodes() if c[0] != "equal"]
     latin = all((a[i:j] + b[x:y]).isascii() for _, i, j, x, y in changes)
     if (len(changes) > 2 and not latin) or 2 * sum(max(j - i, y - x) for _, i, j, x, y in changes) >= len(a):
         return mine
-    for kind, i, j, x, y in changes:
+    for kind, i, j, _, _ in changes:
         old = a[i:j]
-        if re.search(r"(.{1,2})\1\1", a[max(0, i - 4):j + 4]) or re.search(r"(.{1,2})\1\1", b[max(0, x - 4):y + 4]):
-            return mine
-        if kind == "delete" and not (latin and re.search("[A-Za-z]", a[max(0, i - 1):i] + a[j:j + 1])) and not (len(old) == 1 and old in (a[i - 1:i], a[j:j + 1])):
+        if kind == "delete" and not (latin and re.search("[A-Za-z]", a[max(0, i - 1):i] + a[j:j + 1])) and not (
+                len(old) <= 3 and old in (a[max(0, i - len(old)):i], a[j:j + len(old)])):
             return mine
         if kind == "replace" and not latin:
             return mine
-    if b != "".join(_WRITTEN.findall(second())):
+    if b != letters(second()):
         return mine
     out = list(mine) + [""]
     for _, i, j, x, y in changes:
@@ -132,9 +136,39 @@ def _paired(mine: str, line: str, second: Callable[[], str]) -> str:
     return "".join(out)
 
 
+def _cry_start(mine: str, line: str, second: Callable[[], str]) -> str:
+    """A cry of one letter (エエエエエ) whose first one two other readers see as another, the same (ぐエエエエ)."""
+    cry = re.match(r"([ぁ-ゖァ-ヺ])\1{2,}(?!\w)", mine)
+    if not cry or len(set(_WRITTEN.findall(mine))) > 1:
+        return mine
+    first = set(_WRITTEN.findall(line)) - {cry[1]}
+    if len(first) != 1 or not re.fullmatch(f"{(start := first.pop())}{cry[1]}+", "".join(_WRITTEN.findall(second()))):
+        return mine
+    return start + mine[1:]
+
+
+def vowels_kept_small(mine: str, voted: str, looks: Iterable[str]) -> str:
+    """voted, with a small vowel of mine (なぁ) it made large put back, unless mine's own reader sees it large in one
+    of its closer looks (めんどくせぇ, めんどくせえ): the other two see small vowels large."""
+    if len(mine) != len(voted):
+        return voted
+    grown = [i for i, (a, b) in enumerate(zip(mine, voted)) if a != b and a in "ぁぃぅぇぉァィゥェォ" and _LARGE[a] == b]
+    if not grown or any(voted[max(0, i - 1):i + 1] in look for look in looks for i in grown):
+        return voted
+    return "".join(mine[i] if i in grown else c for i, c in enumerate(voted))
+
+
+def _shared(a: str, b: str) -> float:
+    a, b = "".join(_WRITTEN.findall(a)), "".join(_WRITTEN.findall(b))
+    return sum(m.size for m in SequenceMatcher(None, a, b, False).get_matching_blocks()) / max(1, len(a), len(b))
+
+
 def outvoted(mine: str, line: str, second: Callable[[], str]) -> str:
-    """mine, with the letters (_changed) and brackets (_paired) two other readers agree on."""
-    return _paired(_changed(mine, line, second), line, second)
+    """mine, with the letters (_changed, _cry_start) and brackets (_paired) two other readers agree on. Where it is far
+    from both (コレや) and they are close to each other (っしゃ, コしゃ), it is the line reader's text."""
+    if len(_WRITTEN.findall(line)) >= 3 and _shared(mine, line) <= 0.35 and _shared(mine, second()) <= 0.35 and _shared(line, second()) >= 0.6:
+        return line.replace("…", "...")
+    return _paired(_cry_start(_changed(mine, line, second), line, second), line, second)
 
 
 def _changed(mine: str, line: str, second: Callable[[], str]) -> str:
@@ -143,6 +177,9 @@ def _changed(mine: str, line: str, second: Callable[[], str]) -> str:
     a vowel only where a small one is written, after the same vowel (うぅ) or closing the word (おぇっ). Where all three
     see another kanji (観面, 覿面, 覧面) the line reader's is taken: it is the one that knows the rare ones."""
     first = swaps(mine, line)
+    if (short := re.match(r"([ぁ-ゖ])([あいうえお])(?!\w)", mine)) and line.startswith(short[1] + _SMALL[short[2]]):
+        first = {1: _SMALL[short[2]]}                  # はあ: too short for swaps, but はぁ is written so
+        return mine[0] + first[1] + mine[2:] if second().startswith(short[1] + first[1]) else mine
     if not first:
         return _recounted(mine, line, second)
     other = second()

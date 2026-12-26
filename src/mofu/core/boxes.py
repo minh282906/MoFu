@@ -3,6 +3,8 @@ read. Plain geometry on (x1, y1, x2, y2, ...) tuples: no models needed."""
 
 from __future__ import annotations
 
+from difflib import SequenceMatcher
+
 from mofu.core import panels as layout
 
 NESTED_SHARE = 0.8             # a box lying this much inside a larger one is the same text again
@@ -58,7 +60,35 @@ def drop_nested(found: list[tuple]) -> list[tuple]:
             if i in gone or j in gone or overlap_area(big, small) < NESTED_SHARE * area(small):
                 continue
             gone.add(i if big[4] < WEAK_SHARE * small[4] else j)
-    return [box[:4] for k, box in enumerate(boxes) if k not in gone]
+    return parted_columns([box[:4] for k, box in enumerate(boxes) if k not in gone])
+
+
+def parted_columns(boxes: list[tuple]) -> list[tuple]:
+    """boxes, where two that share a column have it once: two pieces of one column become one box, and a box that
+    reaches over half of the upright block beside it, which has its own box, stops short of that."""
+    out = list(boxes)
+    for i in range(len(out)):
+        for j in range(len(out)):
+            a, b = out[i], out[j]
+            if i == j or not a or not b or overlap_area(a, b) < 0.5 * area(b):
+                continue
+            wide, tall = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+            if all(c[3] - c[1] >= 2.5 * (c[2] - c[0]) and wide >= 0.75 * (c[2] - c[0]) for c in (a, b)):
+                out[i], out[j] = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])), ()
+            elif b[3] - b[1] >= 1.5 * (b[2] - b[0]) and tall >= 0.9 * (b[3] - b[1]) and wide <= 0.4 * (a[2] - a[0]):
+                if b[0] < a[0]:
+                    out[i] = (b[2], *a[1:])
+                elif b[2] > a[2]:
+                    out[i] = (*a[:2], b[0], a[3])
+    return [b for b in out if b]
+
+
+def same_row(box: tuple, text: str, other: tuple, seen: str) -> bool:
+    """One row of a table read twice: level with it, inside it and mostly the same letters."""
+    level = min(box[3], other[3]) - max(box[1], other[1]) >= 0.8 * max(box[3] - box[1], other[3] - other[1])
+    shared = sum(m.size for m in SequenceMatcher(None, text, seen, False).get_matching_blocks())
+    return (level and overlap_area(box, other) >= NESTED_SHARE * min(area(box), area(other))
+            and shared >= 0.7 * min(len(text), len(seen)))
 
 
 def drop_lumps(first: list[tuple], second: list[tuple]) -> list[tuple]:

@@ -10,7 +10,7 @@ from PIL import Image
 
 from mofu.core import panels as layout
 from mofu.core import ruby
-from mofu.core.boxes import contact_padded, drop_nested, label_candidates, reading_order
+from mofu.core.boxes import contact_padded, drop_nested, label_candidates, parted_columns, reading_order, same_row
 from mofu.core.detectors import (
     DETECTOR_LABELS,
     DetectSettings,
@@ -20,7 +20,7 @@ from mofu.core.detectors import (
     tighten_to_ink,
 )
 from mofu.core.local_ocr import LocalOcr
-from mofu.core.reading_checks import latin_choice, outvoted, region_choice, unshared_choice
+from mofu.core.reading_checks import latin_choice, outvoted, region_choice, unshared_choice, vowels_kept_small
 
 HUGE = (1016, 13, 1445, 1297)
 TIGHT = (1106, 657, 1196, 837)
@@ -1595,8 +1595,7 @@ class TestSafetyNet(unittest.TestCase):
         self.assertEqual(vote("さんともいいっぱいお話し...", "さんともいっぱいお話し"), "さんともいっぱいお話し...")
         self.assertEqual(vote("Vtuleeriの方ですね。ゲームを", "Vtuberの方ですねゲームを"), "Vtuberの方ですね。ゲームを")
         self.assertEqual(vote("ちゃんとおお祈りしなきゃ", "ちゃんとお祈りしなきゃ", "ちゃんとおお祈りしなきゃ"), "ちゃんとおお祈りしなきゃ")
-        for right, theirs in (("漫画で興奮するなんて", "漫画で興奮すなんて"), ("そよが言っちゃった!", "そよが言っちゃた!"), ("うわああああああ", "うわああああ"),
-                              ("ジョボボボボボ", "ジョボボボボ"), ("そうねぇ\u3099...", "そうねぇ"), ('X"発言は「嘘」', "発言は「嘘」"), ("俺がそうだとすれば", "億が一そうだとすれば")):
+        for right, theirs in (("漫画で興奮するなんて", "漫画で興奮すなんて"), ("そよが言っちゃった!", "そよが言っちゃた!"), ("そうねぇ\u3099...", "そうねぇ"), ('X"発言は「嘘」', "発言は「嘘」"), ("俺がそうだとすれば", "億が一そうだとすれば")):
             self.assertEqual(vote(right, theirs), right)
 
     def test_an_effect_no_other_reader_sees_a_letter_of(self) -> None:
@@ -1708,6 +1707,56 @@ class TestSafetyNet(unittest.TestCase):
         for given, seen in (("試さずにはいられない", "試さずにはいられな"), ("だいじょうぶ?", "だいじょうぶ?既読18"), ("一歩踏み出して", "歩踏み出して"),
                             ("漫画で興奮するなんて", "漫画で興奮すなんて"), ("迫られませんか?", "迫られませんかっ"), ("ーなぁ親", "ーなあ親"), ("俺がそれを言っ", "俺がそれを言ったせっかくオシャレしてる")):
             self.assertEqual(seen_closer(given, [seen], lambda seen=seen: seen), given)
+
+    def test_a_column_two_boxes_share_is_read_once(self) -> None:
+        self.assertEqual(parted_columns([(161, 979, 313, 1504), (168, 780, 287, 1418)]), [(161, 780, 313, 1504)])
+        self.assertEqual(parted_columns([(742, 765, 853, 945), (724, 827, 775, 937)]), [(775, 765, 853, 945), (724, 827, 775, 937)])
+        beside = [(100, 100, 200, 300), (190, 100, 260, 300)]
+        self.assertEqual(parted_columns(beside), beside)
+        self.assertTrue(same_row((114, 518, 413, 563), "銭の三 全員悪玉53", (114, 519, 727, 564), "銭の三 全員悪玉53 051"))
+        self.assertFalse(same_row((630, 271, 791, 305), "・告白されたことがある?yes/no", (256, 261, 779, 346), "・メール ・告白したことがある?yes/no"))
+
+    def test_effects_and_writing_are_filed_as_the_detectors_see_them(self) -> None:
+        ocr = LocalOcr()
+        ocr._row_quads = {}
+        box, sign = (4, 512, 91, 733), (300, 300, 380, 330)
+        ocr._moji_seen, ocr._seen_first = [(*box, 0.86, "sfx")], [(*box, 0.41, 0.0), (*box, 0.28, 1.0)]
+        found = [["カチカチ", box, False], ("続き柄", sign, True)]
+        ocr._place_labels(found, list)
+        ocr._file_effects(found)
+        self.assertEqual(found, [("続き柄", sign, False), ("カチカチ", box, True)])       # nobody sees an effect there
+        for moji in ([(*box, 0.86, "bubble")], [(*box, 0.45, "sfx")], [(*box, 0.86, "sfx"), (*box, 0.9, "free")]):
+            ocr._moji_seen, found = moji, [["カチカチ", box, False]]
+            ocr._file_effects(found)
+            self.assertEqual(found, [["カチカチ", box, False]])
+
+    def test_a_reading_far_from_two_that_agree_gives_way(self) -> None:
+        self.assertEqual(outvoted("コレや!!", "っしゃ!!", lambda: "コしゃ!!"), "っしゃ!!")
+        self.assertEqual(outvoted("コレや!!", "っしゃ!!", lambda: "コレゃ!!"), "コレや!!")
+        self.assertEqual(outvoted("聞こえないフリ", "聞こえないつり", lambda: "聞こえないつり")[:5], "聞こえない")
+
+    def test_a_made_up_reading_is_the_same_all_over_the_page(self) -> None:
+        whole = "これが｜暮明《クラガリ》の"
+        self.assertEqual(ruby.as_beside([whole, "｜所詮《しょせん》暮｜明《クワガリ》という"]), [whole, "｜所詮《しょせん》｜暮明《クラガリ》という"])
+        for other in ("暮｜明《あけ》という", "｜明《クワガリ》という", "｜暮明《クワガリ》という"):
+            self.assertEqual(ruby.as_beside([whole, other]), [whole, other])
+
+    def test_a_small_vowel_is_made_large_only_when_its_own_reader_sees_it_so(self) -> None:
+        self.assertEqual(vowels_kept_small("ーなぁ親父", "ーなあ親父", ["ーなぁ親父", "なぁ親父"]), "ーなぁ親父")
+        self.assertEqual(vowels_kept_small("めんどくせぇ", "めんどくせえ", ["めんどくせぇ", "めんどくせえ"]), "めんどくせえ")
+        self.assertEqual(vowels_kept_small("パンチ", "バンチ", []), "バンチ")
+        self.assertEqual(outvoted("はあ...", "はぁ…", lambda: "はぁ…"), "はぁ...")
+        self.assertEqual(outvoted("はあ...", "はぁ…", lambda: "はあ…"), "はあ...")
+
+    def test_a_cry_is_counted_as_two_other_readers_do(self) -> None:
+        for mine, right in (("......ははははは", "......はははは"), ("いやいやいやいやいや", "いやいやいやいや"), ("そそそそそんなわけ", "そそそそんなわけ"),
+                            ("ジョボボボボボボ", "ジョボボボボボ"), ("ふふふ", "ふふふふ")):
+            self.assertEqual(outvoted(mine, right, lambda right=right: right), right)
+            self.assertEqual(outvoted(mine, right, lambda mine=mine: mine), mine)
+        self.assertEqual(outvoted("するなんて", "すなんて", lambda: "すなんて"), "するなんて")
+        self.assertEqual(outvoted("やれエエエエエ!!", "やれェエエエ!!", lambda: "やれェエエエ!!"), "やれエエエエ!!")
+        self.assertEqual(outvoted("エエエエエ!!", "エエぐエエ!!", lambda: "ぐエエエ!!"), "ぐエエエエ!!")
+        self.assertEqual(outvoted("エエエエエ!!", "エエぐエエ!!", lambda: "エエエエ!!"), "エエエエエ!!")
 
     def test_letters_two_closer_looks_share_and_brackets_without_a_partner(self) -> None:
         from mofu.core.reading_checks import balanced, seen_closer

@@ -43,6 +43,7 @@ from mofu.core.boxes import (
     overlap_area,
     page_order,
     reading_order,
+    same_row,
     to_box_2d,
 )
 from mofu.core.detectors import (
@@ -88,6 +89,7 @@ from mofu.core.reading_checks import (
     seen_closer,
     swaps,
     unshared_choice,
+    vowels_kept_small,
     weak_effect,
 )
 
@@ -134,6 +136,7 @@ DOUBTFUL_READ = 0.6            # a block with a character less sure than this is
 LEANING_SURE = 0.9             # mean probability every column of a leaning block must be read with
 WEAK_EFFECT_FLOOR = 0.1        # the first detector's own doubtful effects (ばーん in white on a dark tone, seen at 0.20)
 WEAK_EFFECT_SURE = 0.85        # and how surely they must be read: marks of movement pass for フフフ at 0.80
+MOJI_SURE_EFFECT = 0.5         # Moji surer than this of an effect, against those who see writing there
 OUTVOTE_FLOOR = 0.5            # Moji this sure of a block, two other readers may overrule the first (われ, わわ, わわ)
 JOIN_FLOOR = 0.4               # a detector this sure that speech and the effect beside it are one block
 HALF_EFFECT_FLOOR = 0.05       # next to a ッ on its own, whose first letters must be somewhere (ト...ッ, seen at 0.08)
@@ -214,6 +217,7 @@ class LocalOcr:
         self._moji: MojiDetector | None = None
         self._seen_first: list[tuple] = []               # every guess of the first detector on that page
         self._moji_boxes: list[tuple] | None = None      # what it sees on the page being read
+        self._moji_seen: list[tuple] = []                # the same with its names, for _file_effects
         self._line_reader: LineReader | None = None
         self._furi = FuriganaModel(self.folder)
         self._furi_last = 0.0
@@ -472,6 +476,8 @@ class LocalOcr:
         if x2 - x1 < 1.5 * (y2 - y1):
             line = ruby.by_columns(image, gray, (x1, y1, x2, y2), helper.read)
             voted = outvoted(text, line, second)
+            if voted != text and self._reader is not None:
+                voted = vowels_kept_small(text, voted, (self._read_scored(cut(pad))[0] for pad in (0, 20)))
             if voted != text or same_reading(text, line):
                 return voted
         if self._reader is None:
@@ -1815,6 +1821,8 @@ class LocalOcr:
             if area(box) >= TABLE_AREA * image.width * image.height and (table := self._read_table(crop)):
                 for row_text, corners in table:        # no furigana pass: it cannot take in a whole table
                     row_box, on_page = self._row(corners, crop_box[0], crop_box[1])
+                    if any(same_row(row_box, row_text, other[1], other[0]) for other in found if other[1] in self._row_quads):
+                        continue                       # two boxes on one table
                     self._row_quads[row_box] = on_page
                     found.append([row_text, row_box, False])
                 return
@@ -1957,11 +1965,15 @@ class LocalOcr:
                 entry[1] = ruby.box_with_furigana(gray, entry[1], entry[0], [b for b in ordered_boxes if b != entry[1]])
         if pending and not region_check:
             pool.submit(self._fill_bare, image, gray, found).result()
+        spoken = [e for e in found if isinstance(e, list)]
+        for entry, text in zip(spoken, ruby.as_beside([e[0] for e in spoken])):
+            entry[0] = text
         if self.sfx and not region_check and pool:
             self._safety_net(image, ordered_boxes, effects, pool, found)
             self._drop_label_letters(image, read_from, pool, found)
             self._place_labels(found, lambda new: page_order(
                 boxes + new, detected_panels, xy_panels, *gray.shape[:2], doubtful_panels)[0])
+            self._file_effects(found)                  # last, or the first detector's view would file them back
         return self._join_rows(image, self._join_spread(image, self._join_letters(image, [tuple(entry) for entry in found])))
 
     def _fill_bare(self, image: Image.Image, gray: np.ndarray, found: list) -> None:
@@ -2041,6 +2053,25 @@ class LocalOcr:
             self._moji = MojiDetector(self._onnx_session(path)[0])
         return self._moji
 
+    def _kind_there(self, box: tuple, names: tuple[str, ...], classes: tuple[int, ...]) -> float:
+        """How sure Moji (names) or the first detector (classes) is of such lettering in this box."""
+        there = [c for c in [*(b for b in self._moji_seen if b[5] in names), *(c for c in self._seen_first if int(c[5]) in classes)]
+                 if overlap_area(c, box) >= 0.5 * max(1, min(area(c), area(box))) and area(c) < 4 * area(box)]
+        return max((float(c[4]) for c in there), default=0.0)
+
+    def _effect_there(self, box: tuple) -> bool:
+        return self._kind_there(box, ("sfx",), (1,)) > 0
+
+    def _file_effects(self, found: list) -> None:
+        """Lettering outside balloons read as speech is an effect where Moji is surer of that than either detector is
+        of plain writing (カチカチ): 21 of 23 on the graded pages, the others outcries."""
+        for entry in [e for e in found if isinstance(e, list) and e[1] not in self._row_quads and len(e[0]) <= 12]:
+            box = entry[1]
+            if (self._kind_there(box, ("sfx",), ()) > max(MOJI_SURE_EFFECT, self._kind_there(box, ("free",), (TEXT_CLASS,)))
+                    and self._kind_there(box, ("bubble",), ()) < 0.3):
+                found.remove(entry)
+                found.append((ruby.MARKED.sub(r"\1", entry[0]), box, True))
+
     def _place_labels(self, found: list, order: Callable[[list[tuple]], list[tuple]]) -> None:
         """What the net found (tuples in found, all as effects) is plain writing, a sign or a label, where the first
         detector saw writing there rather than an effect, only faintly; a bare number always is. It then takes its turn in the reading order."""
@@ -2050,7 +2081,8 @@ class LocalOcr:
 
         labels = {e[1]: e[0] for e in found if isinstance(e, tuple) and e[2]
                   and len(_LETTER.findall(e[0])) >= 2
-                  and (e[0].isdigit() or seen(e[1], True) > max(0.1, seen(e[1], False)))}
+                  and (e[0].isdigit() or seen(e[1], True) > max(0.1, seen(e[1], False)) or not self._effect_there(e[1])
+                       and (ruby.KANJI.search(e[0]) or len(_LETTER.findall(e[0])) >= 4))}      # ルヘ is a drawing
         if not labels:
             return
         found[:] = [e for e in found if not (isinstance(e, tuple) and e[1] in labels)]
@@ -2088,7 +2120,7 @@ class LocalOcr:
                 return 0.0, ""
             return mean, text
 
-        seen = moji.detect(image, MOJI_FLOOR) if moji else []
+        seen = self._moji_seen = moji.detect(image, MOJI_FLOOR) if moji else []
         self._join_split(image, [*seen, *self._seen_first], pool, found)
         sure = {tuple(int(v) for v in b[:4]) for b in seen if b[4] >= OUTVOTE_FLOOR}
         blocks = [tuple(int(v) for v in b[:4]) for b in seen]

@@ -1327,6 +1327,25 @@ def bare_runs(marked: str) -> list[tuple[int, int]]:
     return [m.span() for m in KANJI.finditer(MARKED.sub(r"\1", marked)) if not on & set(range(*m.span()))]
 
 
+def as_beside(texts: list[str]) -> list[str]:
+    """The marked texts of a page, where a word one block says in katakana (暮明《クラガリ》) is said one letter off on part
+    of it in another (暮｜明《クワガリ》): a made-up reading is the same all over the page, and the whole one is right."""
+    said = {word: reading for t in texts for word, reading in MARKED.findall(t)
+            if len(word) >= 2 and KANJI.fullmatch(word) and len(reading) >= 3 and KATAKANA.fullmatch(reading)}
+
+    def mended(text: str) -> str:
+        for word, reading in said.items():
+            for m in MARKED.finditer(text):
+                before, after = word[:word.find(m[1])], word[word.find(m[1]) + len(m[1]):]
+                if (m[1] != word and m[1] in word and len(m[2]) == len(reading) and sum(a != b for a, b in zip(m[2], reading)) <= 1
+                        and text[:m.start()].endswith(before) and text[m.end():].startswith(after)):
+                    text = f"{text[:m.start() - len(before)]}｜{word}《{reading}》{text[m.end() + len(after):]}"
+                    break
+        return text
+
+    return [mended(t) for t in texts]
+
+
 def seen_twice(marked: str, first: list[str], second: list[str], elsewhere: set[str]) -> str:
     """marked, with the runs of kanji it left bare read as two more looks at the block both list them. A run is filled
     whole or not at all. A name the dictionary cannot read (董野《すみれの》) takes the one reading that is listed when
