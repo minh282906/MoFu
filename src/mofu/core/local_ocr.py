@@ -66,6 +66,8 @@ from mofu.core.detectors import (
     letterbox,
     recommended,
     split_dot_columns,
+    split_spaced_column,
+    split_wide_gap,
     tighten_to_ink,
     upright_quad,
     whole_letters,
@@ -1853,6 +1855,10 @@ class LocalOcr:
             if len(split) <= 1 and not region_check:
                 split = [q for p in self._two_letterings(image, box)
                          for q in self._two_letterings(image, p, *PART_AGAIN) or [p]]
+            if len(split) <= 1 and not region_check:
+                split = split_wide_gap(gray, box)
+            if len(split) <= 1 and not region_check:
+                split = split_spaced_column(gray, box)
             if len(split) > 1:
                 c = conf_by_box.get(box, 1.0)
                 for p in split:

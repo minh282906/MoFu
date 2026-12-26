@@ -1170,6 +1170,36 @@ class TestV020Upgrades(unittest.TestCase):
             ocr._cut_under(page, line, pool, found)
         self.assertEqual(found, [("!?", (110, 54, 170, 130), True)])
 
+    def test_two_passages_far_apart_in_one_box_are_parted(self) -> None:
+        from mofu.core.detectors import split_wide_gap
+
+        def page(lefts: tuple) -> np.ndarray:
+            gray = np.full((200, 300), 255, dtype=np.uint8)
+            for x in lefts:
+                for y in range(20, 140, 24):
+                    gray[y:y + 18, x:x + 18] = 0
+            return gray
+
+        apart = page((20, 47, 74, 120, 147))                                    # gaps of 9, one of 28
+        self.assertEqual(split_wide_gap(apart, (15, 15, 170, 145)), [(120, 20, 165, 134), (20, 20, 92, 134)])
+        for lefts in ((20, 47, 74, 101, 128), (20, 40, 60, 106, 126), (20, 66, 93, 120)):   # even; a level line; one column
+            self.assertEqual(split_wide_gap(page(lefts), (15, 15, 150, 145)), [(15, 15, 150, 145)])
+
+    def test_two_passages_far_apart_in_one_column_are_parted(self) -> None:
+        from mofu.core.detectors import split_spaced_column
+
+        def page(tops: tuple) -> np.ndarray:
+            gray = np.full((240, 100), 255, dtype=np.uint8)
+            for y in tops:
+                gray[y:y + 18, 30:48] = 0
+            gray[20:26, 53:58] = 0                                               # furigana
+            return gray
+
+        box = (28, 18, 60, 220)
+        self.assertEqual(split_spaced_column(page((20, 42, 64, 106, 128, 150)), box), [(30, 20, 58, 82), (30, 106, 48, 168)])
+        for tops in ((20, 42, 64, 100, 122, 144), (20, 60, 100, 140, 180), (20, 42, 64, 86, 128)):   # a space; loose letters; one letter
+            self.assertEqual(split_spaced_column(page(tops), box), [box])
+
     def test_is_blush_hatching_detects_parallel_diagonals_and_ignores_ha(self) -> None:
         import cv2
 

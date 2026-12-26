@@ -287,6 +287,8 @@ RUN_ON = 0.6                   # ink going on past a cut end for this much of th
 DARK_BORDER = 0.55             # border pixels darker than 128 needed to treat a block as white-on-dark
 DARK_PATCH = 0.45              # minimum overall dark fraction so white frames with thick black borders stay light
 INTERIOR_DARK_MAX = 0.08       # black letters inside white halos/ribbons form isolated dark interior blobs >= 10%
+WIDE_GAP = 1.15                 # of a letter: a gap between columns that parts two passages
+WIDE_SPACE = 1.1                # of a letter: the same inside one upright column
 LEADER_DOTS = 8                # fewer dots in a row are an ellipsis
 BLANK_RANGE = 40               # paper and the noise of a JPEG stay within so many levels of grey
 FAINT_INK_SHARE = 0.035        # below this fraction of <128 pixels, leave detector box untouched
@@ -494,6 +496,82 @@ def dot_line(gray: Any, box: tuple) -> tuple[int, tuple] | None:
         return None
     return len(best), (int(left + min(d[4][0] for d in best)), int(top + min(d[4][1] for d in best)),
                        int(left + max(d[4][2] for d in best)), int(top + max(d[4][3] for d in best)))
+
+
+def split_wide_gap(gray: Any, box: tuple) -> list[tuple]:
+    """Two passages of upright columns side by side in one box, right one first; [box] unless one gap between the
+    columns is wider than a letter and at least twice as wide as any other."""
+    x1, y1, x2, y2 = (int(v) for v in box[:4])
+    patch = gray[y1:y2, x1:x2]
+    if min(patch.shape) < 24 or patch.shape[1] > 1.6 * patch.shape[0]:
+        return [box]
+    ink = (patch >= 128) if is_dark_ground(gray, (x1, y1, x2, y2)) else (patch < 128)
+    _, _, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), 8)
+    marks = [(int(x), int(y), int(x + w), int(y + h)) for x, y, w, h, size in stats[1:]
+             if size >= 4 and w <= 0.45 * patch.shape[1]]              # not the outline round them
+    columns: list[list[int]] = []
+    for left, _, right, _ in sorted(marks):
+        if columns and left <= columns[-1][1]:
+            columns[-1][1] = max(columns[-1][1], right)
+        else:
+            columns.append([left, right])
+    if len(columns) < 4:
+        return [box]
+    gaps = [b[0] - a[1] for a, b in zip(columns, columns[1:], strict=False)]
+    widest = max(b - a for a, b in columns)
+    letter = float(np.median([b - a for a, b in columns if b - a >= 0.5 * widest]))
+    at = int(np.argmax(gaps))
+    if min(sum(b - a >= 0.5 * widest for a, b in side) for side in (columns[:at + 1], columns[at + 1:])) < 2:
+        return [box]                                                   # two columns each: no furigana, no loose stroke
+    others = gaps[:at] + gaps[at + 1:]
+    if min(others) < 0.3 * letter or gaps[at] < max(WIDE_GAP * letter, 2 * max(others)):
+        return [box]                                                   # letters of a level line stand closer than columns
+    parts = []
+    for side in ([m for m in marks if m[0] >= columns[at + 1][0]], [m for m in marks if m[2] <= columns[at][1]]):
+        parts.append((x1 + min(m[0] for m in side), y1 + min(m[1] for m in side),
+                      x1 + max(m[2] for m in side), y1 + max(m[3] for m in side)))
+    return parts if all(p[3] - p[1] >= 2 * letter for p in parts) else [box]
+
+
+def split_spaced_column(gray: Any, box: tuple) -> list[tuple]:
+    """Two passages one under the other in a lone upright column, upper one first; [box] unless one gap in it is
+    wider than a letter and twice as wide as any other. A plain space between words is narrower."""
+    x1, y1, x2, y2 = (int(v) for v in box[:4])
+    patch = gray[y1:y2, x1:x2]
+    if min(patch.shape) < 12 or patch.shape[0] < 2.5 * patch.shape[1]:
+        return [box]
+    ink = (patch >= 128) if is_dark_ground(gray, (x1, y1, x2, y2)) else (patch < 128)
+    _, _, stats, _ = cv2.connectedComponentsWithStats(ink.astype(np.uint8), 8)
+    marks = sorted((int(y), int(x), int(y + h), int(x + w)) for x, y, w, h, size in stats[1:] if size >= 4)
+    columns: list[list[int]] = []
+    for _, left, _, right in sorted(marks, key=lambda m: m[1]):
+        if columns and left <= columns[-1][1]:
+            columns[-1][1] = max(columns[-1][1], right)
+        else:
+            columns.append([left, right])
+    if not columns:
+        return [box]
+    main = max(columns, key=lambda c: c[1] - c[0])
+    letter = main[1] - main[0]
+    if sum(b - a >= 0.6 * letter for a, b in columns) > 1:
+        return [box]
+    gaps, end = [], None                                               # (height, top of the gap)
+    for top, left, bottom, _ in marks:
+        if main[0] <= left < main[1]:                                  # not its furigana
+            if end is not None and top > end:
+                gaps.append((top - end, end))
+            end = bottom if end is None else max(end, bottom)
+    gaps.sort(reverse=True)
+    if not gaps or gaps[0][0] < WIDE_SPACE * letter or len(gaps) > 1 and gaps[0][0] < 2 * gaps[1][0]:
+        return [box]
+    cut = gaps[0][1] + gaps[0][0] / 2
+    parts = []
+    for side in ([m for m in marks if m[0] + m[2] < 2 * cut], [m for m in marks if m[0] + m[2] >= 2 * cut]):
+        parts.append((x1 + min(m[1] for m in side), y1 + min(m[0] for m in side),
+                      x1 + max(m[3] for m in side), y1 + max(m[2] for m in side)))
+    if parts[0][3] > parts[1][1] or min(p[3] - p[1] for p in parts) < 1.6 * letter:
+        return [box]                                                   # other columns run past the gap
+    return parts
 
 
 def split_dot_columns(gray: Any, box: tuple) -> list[tuple]:
