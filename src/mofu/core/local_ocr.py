@@ -57,6 +57,7 @@ from mofu.core.detectors import (
     border_dark_share,
     decode_detections,
     dot_line,
+    is_blank,
     is_blush_hatching,
     is_dark_ground,
     leaning_column,
@@ -1728,7 +1729,7 @@ class LocalOcr:
                 first.append((*box[:4], max(box[4], used.conf + 0.001), box[5]))
             else:
                 trimmed = self._trim_ogkalu_box(box, taken)
-                if trimmed is not None:
+                if trimmed is not None and not is_blank(image, trimmed):
                     first.append((*trimmed[:4], max(trimmed[4], used.conf + 0.001), trimmed[5]))
         all_taken = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
         dark_rescued = self._rescue_dark_ogkalu(image, og_all, all_taken, used)

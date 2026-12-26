@@ -1099,6 +1099,15 @@ class TestV020Upgrades(unittest.TestCase):
         self.assertGreaterEqual(trimmed[1], 224.0)
         self.assertGreater(trimmed[3] - trimmed[1], 1100.0)
 
+    def test_a_box_of_bare_paper_is_blank_and_one_with_faint_letters_is_not(self) -> None:
+        from mofu.core.detectors import is_blank
+
+        page = np.full((100, 100), 250, dtype=np.uint8)
+        page[10:20, 10:20] = 238                                    # the noise of a JPEG
+        page[60:80, 60:64] = 180                                    # a faint stroke
+        self.assertTrue(is_blank(Image.fromarray(page), (0.0, 0.0, 50.0, 50.0, 0.7, 0)))
+        self.assertFalse(is_blank(Image.fromarray(page), (50.0, 50.0, 100.0, 100.0, 0.7, 0)))
+
     def test_is_blush_hatching_detects_parallel_diagonals_and_ignores_ha(self) -> None:
         import cv2
 
@@ -2347,6 +2356,7 @@ class TestV025Fixes(unittest.TestCase):
     def test_ogkalu_covering_small_title_still_trims_instead_of_dropping(self) -> None:
         ocr = LocalOcr()
         page = Image.new("RGB", (600, 1000), (255, 255, 255))
+        page.paste((0, 0, 0), (515, 200, 545, 800))                 # the synopsis; bare paper would not be kept
         # YOLO found only the small title at top; ogkalu found title + huge synopsis below
         ocr._yolo = lambda _im, _fl, _u: [(500, 60, 560, 130, 0.90, 0)]
         ocr._other = lambda _n, _im, _fl, _u: [(495, 55, 565, 880, 0.92, 0)]

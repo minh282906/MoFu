@@ -287,6 +287,7 @@ RUN_ON = 0.6                   # ink going on past a cut end for this much of th
 DARK_BORDER = 0.55             # border pixels darker than 128 needed to treat a block as white-on-dark
 DARK_PATCH = 0.45              # minimum overall dark fraction so white frames with thick black borders stay light
 INTERIOR_DARK_MAX = 0.08       # black letters inside white halos/ribbons form isolated dark interior blobs >= 10%
+BLANK_RANGE = 40               # paper and the noise of a JPEG stay within so many levels of grey
 FAINT_INK_SHARE = 0.035        # below this fraction of <128 pixels, leave detector box untouched
 
 
@@ -328,6 +329,12 @@ def is_dark_ground(gray: Any, box: tuple | None = None) -> bool:
     interior = sum(int(area) for x, y, w, h, area in stats[1:count]
                    if area >= 8 and x > 0 and y > 0 and x + w < pw and y + h < ph)
     return interior / (ph * pw) < INTERIOR_DARK_MAX
+
+
+def is_blank(image: Any, box: tuple) -> bool:
+    """Whether a box holds nothing but one even tone, with no stroke in it, however faint."""
+    low, high = image.crop(tuple(int(v) for v in box[:4])).convert("L").getextrema()
+    return high - low < BLANK_RANGE
 
 
 def ink_of(gray: Any, across: slice, down: slice, thr: int = 128, dark: bool | None = None) -> Any:
