@@ -105,7 +105,39 @@ def _recounted(mine: str, line: str, second: Callable[[], str]) -> str:
     return "".join(out)
 
 
+_PAIRS = dict(zip("「『(〈《【[“", "」』)〉》】]”"))
+_BRACKET = re.compile("[" + re.escape("".join(_PAIRS) + "".join(_PAIRS.values())) + "]")
+
+
+def balanced(text: str) -> bool:
+    """Every bracket opened is closed by its own kind."""
+    wait: list[str] = []
+    for c in _BRACKET.findall(unicodedata.normalize("NFKC", text)):
+        if c in _PAIRS:
+            wait.append(_PAIRS[c])
+        elif not wait or wait.pop() != c:
+            return False
+    return not wait
+
+
+def _paired(mine: str, line: str, second: Callable[[], str]) -> str:
+    """mine, where a bracket has no partner (〈砦”), with the brackets two other readers both see there (〈砦〉)."""
+    at = [m.start() for m in _BRACKET.finditer(mine)]
+    seen = _BRACKET.findall(unicodedata.normalize("NFKC", line))
+    if balanced(mine) or len(seen) != len(at) or not balanced(line) or seen != _BRACKET.findall(unicodedata.normalize("NFKC", second())):
+        return mine
+    out = list(mine)
+    for i, c in zip(at, seen):
+        out[i] = c
+    return "".join(out)
+
+
 def outvoted(mine: str, line: str, second: Callable[[], str]) -> str:
+    """mine, with the letters (_changed) and brackets (_paired) two other readers agree on."""
+    return _paired(_changed(mine, line, second), line, second)
+
+
+def _changed(mine: str, line: str, second: Callable[[], str]) -> str:
     """mine, with a character changed where two other readers both see the same other one there (バン, パン, パン). The
     second of them is asked only when the first differs. Both tend to take a large kana for a small one: never つ, and
     a vowel only where a small one is written, after the same vowel (うぅ) or closing the word (おぇっ). Where all three
@@ -127,16 +159,24 @@ def outvoted(mine: str, line: str, second: Callable[[], str]) -> str:
     return "".join(out)
 
 
-def seen_closer(mine: str, looks: Iterable[str], second: Callable[[], str]) -> str:
+def seen_closer(mine: str, looks: Iterable[str], second: Callable[[], str], third: Callable[[], str] = str) -> str:
     """mine, or what the same reader makes of the block cut closer to the print, where another reader sees letter for
-    letter the same as that (役宮さんともいっぱい for 役居さんともいいっぱい). A closer look that agrees with mine ends it."""
+    letter the same as that (役宮さんともいっぱい for 役居さんともいいっぱい). A closer look that agrees with mine ends it.
+    Where the ends differ (美花ちゃん, 花ちゃん cut off), only the letters both see in place of mine are changed, unless
+    the third reader sees mine there more often than the other (ナニワ, ナミワ)."""
     def letters(text: str) -> str:
         return "".join(_WRITTEN.findall(unicodedata.normalize("NFKC", text)))
+
+    def exchanged(theirs: str) -> list[set[tuple[int, str]]]:
+        """For each run of letters seen as another one, (place in a, letter) of those that changed."""
+        return [{(i + k, theirs[x + k]) for k in range(j - i) if a[i + k].translate(_TO_LARGE) != theirs[x + k].translate(_TO_LARGE)}
+                for kind, i, j, x, y in SequenceMatcher(None, a, theirs, False).get_opcodes() if kind == "replace" and j - i == y - x]
 
     a = letters(mine)
     if len(a) < 3:
         return mine
-    other = None
+    other, written = None, mine
+    at = [i for i, c in enumerate(mine) if _WRITTEN.match(c)]
     for again in looks:
         b = letters(again)
         if b == a:
@@ -146,16 +186,32 @@ def seen_closer(mine: str, looks: Iterable[str], second: Callable[[], str]) -> s
             other = letters(seen)
             if a == other and not re.search("[.…‥・]", seen) and "..." not in again:
                 return re.sub(r"(?<=\w)\.\.\.(?=\w)", "", mine)              # dots nobody else sees inside a line
+        theirs = set().union(*exchanged(other))
+        same = set().union(*exchanged(b)) & theirs
+        whole = set().union(*(run for run in exchanged(b) if run <= theirs))
+        if same and 2 * len(same) < len(a) and len(same) <= 2 and len(at) == len(a) and written == mine:
+            line = letters(third())
+            put = {}
+            for i, c in same:
+                before, after = a[max(0, i - 1):i], a[i + 1:i + 2]
+                old, new = line.count(before + a[i] + after), line.count(before + c + after)
+                if (i, c) not in whole:       # わけで for ゆたら is no vote for わ, but 七夢 and 七号 for 1話 with 第七 are three
+                    sure = not old and any(len(s) == 2 and s in line for s in (before + c, c + after))
+                else:
+                    sure = old <= new
+                if sure:
+                    put[at[i]] = c
+            written = "".join(put.get(i, c) for i, c in enumerate(mine))
         if b == other and SequenceMatcher(None, a, b, False).ratio() >= 0.6:
             if a.startswith(b) or len(b) >= len(a) + 2 and (b.startswith(a) or b.endswith(a)):
-                return mine                       # its end lay outside the cut, or a neighbour's text came into it
+                return written                    # its end lay outside the cut, or a neighbour's text came into it
             lost = [(i, a[i:j]) for kind, i, j, _, _ in SequenceMatcher(None, a, b, False).get_opcodes() if kind == "delete"]
             if len(b) <= len(a) and any(not s.isascii() and not (len(s) == 1 and s in (a[i - 1:i], a[i + 1:i + 2])) for i, s in lost) or any(
                     m in mine and m not in unicodedata.normalize("NFKC", again) for m in "?!"):
-                return mine                       # a letter or mark at the edge cut off, or skipped by both (するなん, すなん)
+                return written                    # a letter or mark at the edge cut off, or skipped by both (するなん, すなん)
             large = [c.translate(_TO_LARGE) for c in (a, b)]
             return mine if large[0] == large[1] else again                # only the size of a kana: neither is sure of it
-    return mine
+    return written
 
 
 def net_word(text: str, mean_prob: float, line: bool) -> bool:

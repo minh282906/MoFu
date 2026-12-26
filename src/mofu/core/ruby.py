@@ -835,11 +835,28 @@ def _marks_doubted(base: str, reading: str) -> bool:
     return False
 
 
+# Kanji outside the common table that manga writes verbs with. They only tell an odd reading (囁《さきゃ》) from a right one.
+RARE_KANJI = (
+    "囁:ささや しょう じょう; 呟:つぶや げん; 聳:そび しょう; 睨:にら げい; 呻:うめ しん; "
+    "蹲:うずくま つくば そん; 蠢:うごめ しゅん; 齧:かじ げつ; 囓:かじ か ごう; 嚙:か; 舐:な ねぶ し; "
+    "啜:すす てつ せつ; 掴:つか かく; 攫:さら つか かく; 跪:ひざまず き; 躓:つまず ち; "
+    "騙:だま かた へん; 煽:あお おだ せん; 燻:くすぶ いぶ くゆ くん; 炙:あぶ しゃ; 痺:しび ひ; "
+    "疼:うず とう; 瞠:みは どう; 覗:のぞ し; 縋:すが つい; 縺:もつ れん; 蕩:とろ とう; "
+    "蝕:むしば しょく; 憑:つ ひょう; 怯:ひる おび きょう; 拗:す こじ ねじ よう; 捏:こ つく ねつ でつ; "
+    "擽:くすぐ; 攣:つ ひきつ れん; 滲:にじ し しん; 漲:みなぎ ちょう; 爛:ただ らん; 竦:すく しょう; "
+    "翳:かざ かげ かす えい; 茹:ゆ う; 躱:かわ た; 轢:ひ れき; 靡:なび び; 頷:うなず がん; "
+    "驕:おご きょう; 齎:もたら せい; 蠱:こ まじ; 躊:ためら ちゅう; 躇:ためら ちょ; 嗤:わら し; "
+    "哭:な こく; 啼:な てい; 屠:ほふ と; 斃:たお へい; 毟:むし; 眩:まぶ くら まばゆ めまい げん; "
+    "罹:かか り; 膿:う うみ のう; 蹂:じゅう; 躙:にじ りん"
+)
+
+
 @lru_cache(maxsize=1)
 def _dictionary() -> dict[str, list[str]]:
     """How common kanji are read: the table the window also uses (web/readings.js, from KANJIDIC2)."""
     script = (Path(__file__).resolve().parents[1] / "web" / "readings.js").read_text(encoding="utf-8")
     table = json.loads(script[script.index("const READINGS = ") + len("const READINGS = "):].rstrip().rstrip(";"))
+    table = {**dict(entry.split(":") for entry in RARE_KANJI.split("; ")), **table}
     out = {kanji: [_loose(r) for r in readings.split()] for kanji, readings in table.items()}
     # some verbs are there as nouns only (昂: たかぶり), while the page has the stem: 昂《たかぶ》って
     return {kanji: list(dict.fromkeys([*ways, *(r[:-1] for r in ways if len(r) > 3 and r[-1] in "りみきし")])) for kanji, ways in out.items()}
@@ -1296,6 +1313,12 @@ def read_again(marked: str, nearer: str) -> str:
     for (x, y), reading in sorted(marks, reverse=True):
         text = f"{text[:x]}｜{text[x:y]}《{reading}》{text[y:]}"
     return text
+
+
+def not_said_twice(marked: str) -> str:
+    """marked without a reading over Latin letters that is itself a line of the text (ヤングチャンピオン above COMICS)."""
+    plain = MARKED.sub(r"\1", marked)
+    return MARKED.sub(lambda m: m[1] if m[1].isascii() and len(m[2]) >= 4 and m[2] in plain else m[0], marked)
 
 
 def bare_runs(marked: str) -> list[tuple[int, int]]:

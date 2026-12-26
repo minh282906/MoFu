@@ -75,6 +75,7 @@ from mofu.core.reading_checks import (
     REGION_VLM_MIN_PROB,
     agreed,
     alone,
+    balanced,
     effect_choice,
     gibberish,
     latin_choice,
@@ -85,6 +86,7 @@ from mofu.core.reading_checks import (
     region_choice,
     same_reading,
     seen_closer,
+    swaps,
     unshared_choice,
     weak_effect,
 )
@@ -426,6 +428,15 @@ class LocalOcr:
             if size > 1:
                 look = look.resize((size * look.width, size * look.height), Image.Resampling.LANCZOS)
             attached = ruby.read_again(attached, ruby.attach(text, self._furi.readings(look), lambda: text, None, lambda: []))
+        # or its column alone (囁《さきゃ》 in the block, ささや by itself)
+        columns = ruby.strips(gray, box)[0] if bh > bw and ruby.unread_words(attached) else []
+        for n, column in enumerate(columns if len(columns) > 1 else ()):
+            if not ruby.unread_words(attached):
+                break
+            edge = columns[n - 1][0] if n else crop_x2
+            look = image.crop((max(0, int(column[0]) - 2), max(0, y1 - top_pad), min(image.width, int(edge)), min(image.height, y2 + pad)))
+            attached = ruby.read_again(attached, ruby.attach(text, self._furi.readings(look), lambda: text, None, lambda: []))
+        attached = ruby.not_said_twice(attached)
         if self._line_helper() is not None:
             attached = ruby.settle(attached, lambda t: by_strips(t, True), lambda t: by_strips(t, False))
 
@@ -449,7 +460,15 @@ class LocalOcr:
         def cut(pad: int) -> Image.Image:
             return image.crop((max(0, x1 - pad), max(0, y1 - pad), min(image.width, x2 + pad), min(image.height, y2 + pad)))
 
+        def rows() -> str:
+            """What the line reader sees through a slot as high as a letter, moved down a level block. No detector: this
+            runs beside the page's own thread, and two threads on one graphics card end the program."""
+            high = max(8, round(math.sqrt((x2 - x1) * (y2 - y1) / len(text))))
+            return "".join(helper.read(image.crop((max(0, x1 - 4), y, min(image.width, x2 + 4), min(image.height, y + high))))
+                           for y in range(max(0, y1 - high // 4), max(y1 + 1, y2 - high // 2), max(2, high // 3)))
+
         second = lru_cache(maxsize=1)(lambda: self._furi.text(cut(8)))
+        line = None
         if x2 - x1 < 1.5 * (y2 - y1):
             line = ruby.by_columns(image, gray, (x1, y1, x2, y2), helper.read)
             voted = outvoted(text, line, second)
@@ -457,7 +476,8 @@ class LocalOcr:
                 return voted
         if self._reader is None:
             return text
-        return seen_closer(text, (self._read_scored(cut(pad))[0] for pad in (8, 20)), second)
+        return seen_closer(text, (self._read_scored(cut(pad))[0] for pad in (8, 20)), second,
+                           rows if line is None else lambda: line)
 
     def _kanji_by_line_reader(self, image: Image.Image, gray: np.ndarray, box: tuple, marked: str) -> str:
         """marked, with a kanji that cannot be said the way it is printed (董野《すみれの》) as the line reader sees it,
@@ -1911,6 +1931,9 @@ class LocalOcr:
                 text = referee(text, raw_text, vlm_text, third)
                 if alone(text, vlm_text + third):
                     text = unshared_choice(text, pool.submit(self._vlm_text, self._close_crop(shown, box)).result(), third)
+            elif opinion and swaps(text, third := self._third_reading(shown, box)):
+                again = self._read_text(self._close_crop(shown, box))      # cut closer it may be ぐったり, not ぐったい
+                text = again if same_reading(again, third) else text
             if wide and re.search(r"(.)\1", text):
                 text = agreed(text, [self._read_text(picture.resize((max(1, picture.width // 2), picture.height))),
                                      self._read_text(picture.convert("L").point(lambda v: 0 if v < 100 else 255))])
@@ -1939,7 +1962,7 @@ class LocalOcr:
             self._drop_label_letters(image, read_from, pool, found)
             self._place_labels(found, lambda new: page_order(
                 boxes + new, detected_panels, xy_panels, *gray.shape[:2], doubtful_panels)[0])
-        return self._join_rows(self._join_spread(image, self._join_letters(image, [tuple(entry) for entry in found])))
+        return self._join_rows(image, self._join_spread(image, self._join_letters(image, [tuple(entry) for entry in found])))
 
     def _fill_bare(self, image: Image.Image, gray: np.ndarray, found: list) -> None:
         """On a page where most blocks with kanji have furigana, look twice more, with wider margins, at each block that
@@ -2261,10 +2284,9 @@ class LocalOcr:
                 return rest[:at] + [(line, both, False)] + rest[at:]
         return found
 
-    @staticmethod
-    def _join_rows(found: list[tuple]) -> list[tuple]:
+    def _join_rows(self, image: Image.Image, found: list[tuple]) -> list[tuple]:
         """A line of a list (the rows of a table of contents, which start under each other) sometimes comes in two boxes,
-        cut at a space in it."""
+        cut at a space in it. Brackets lost at the cut (狐」) are taken from the whole line."""
         flat = [e for e in found if not e[2] and e[1][2] - e[1][0] >= 1.5 * (e[1][3] - e[1][1])]
         for first in flat:
             x1, y1, x2, y2 = first[1]
@@ -2279,7 +2301,11 @@ class LocalOcr:
                          and min(y2, e[1][3]) - max(y1, e[1][1]) >= 0.7 * min(tall, e[1][3] - e[1][1])), None)
             if rest:
                 there = rest[1]
-                whole = (first[0] + rest[0], (x1, min(y1, there[1]), there[2], max(y2, there[3])), False)
+                box, text = (x1, min(y1, there[1]), there[2], max(y2, there[3])), first[0] + rest[0]
+                again = self._read_text(self._close_crop(image, box))
+                if again.count("「") > text.count("「") and balanced(again) and same_reading(again, text):
+                    text = re.sub(r"(?<=」)(?=\d+$)", " ", again)
+                whole = (text, box, False)
                 found = [whole if e is first else e for e in found if e is not rest]
         return found
 

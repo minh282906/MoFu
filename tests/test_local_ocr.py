@@ -1709,17 +1709,44 @@ class TestSafetyNet(unittest.TestCase):
                             ("漫画で興奮するなんて", "漫画で興奮すなんて"), ("迫られませんか?", "迫られませんかっ"), ("ーなぁ親", "ーなあ親"), ("俺がそれを言っ", "俺がそれを言ったせっかくオシャレしてる")):
             self.assertEqual(seen_closer(given, [seen], lambda seen=seen: seen), given)
 
+    def test_letters_two_closer_looks_share_and_brackets_without_a_partner(self) -> None:
+        from mofu.core.reading_checks import balanced, seen_closer
+        mine, vlm = "美花ちゃん!ご正花さん", "花ちゃん!で立花さん"
+        self.assertEqual(seen_closer(mine, [vlm, "ミ花ちゃん!で立花さん"], lambda: vlm), "美花ちゃん!で立花さん")
+        self.assertEqual(seen_closer(mine, ["花ちゃん!で立花さん"], lambda: "花ちゃん!こ正花さん"), mine)
+        bank, other = "中条長官。ナニワ銀行", "中条長官。ナミワ銀行"
+        self.assertEqual(seen_closer(bank, [other], lambda: "中糸長官。ナミワ銀行", lambda: "長官。ナミワ銀行長官。ナニワ銀行ナニワ銀行"), bank)
+        self.assertEqual(seen_closer(bank, [other], lambda: "中糸長官。ナミワ銀行", lambda: "長官"), other)
+        chapter = ("第1話「最後に解く者", ["第七夢「最後に解く者"], lambda: "第七号「最後に解く者")
+        self.assertEqual(seen_closer(*chapter, lambda: "第七号「最後に解く"), "第七話「最後に解く者")
+        self.assertEqual(seen_closer(*chapter), "第1話「最後に解く者")
+        egg = "3の声タマゴかけてしょうゆたらすのよ"       # a run read as something else altogether is no vote for one letter
+        self.assertEqual(seen_closer(egg, ["この声タマゴかけてしようわけですのよ"], lambda: "そのたタマゴかけてしょうわたらすのよ"), egg)
+        self.assertEqual(seen_closer("ヤンクチャンピオンCOMICS", ["ヤングチャンピオン"], lambda: "ヤングチャンピオンCOMICS"), "ヤングチャンピオンCOMICS")
+        right = "威容から〈日本最後の砦〉とさえ"
+        self.assertEqual(outvoted("威容から〈日本最後の砦”とさえ", right, lambda: right), right)
+        self.assertEqual(outvoted("威容から〈日本最後の砦”とさえ", right, lambda: "威容から日本最後の砦とさえ"), "威容から〈日本最後の砦”とさえ")
+        self.assertEqual([balanced(t) for t in ("「あ『い』」", "狐」", "「(あ」)", "あ")], [True, False, False, True])
+        self.assertEqual(ruby.not_said_twice("ヤングコミックス｜COMICS《ヤングコミックス》と｜LED《エルイーディー》"), "ヤングコミックスCOMICSと｜LED《エルイーディー》")
+
+    def test_a_rare_kanji_read_oddly_is_noticed(self) -> None:
+        self.assertEqual([r for _, r in ruby.unread_words("｜鬼《おに》の｜囁《さきゃ》き、｜呟《つぶや》き")], ["さきゃ"])
+        self.assertEqual(ruby.read_again("｜鬼《おに》の｜囁《さきゃ》き", "鬼の｜囁《ささや》き"), "｜鬼《おに》の｜囁《ささや》き")
+
     def test_two_boxes_of_one_row_of_a_list_are_joined(self) -> None:
+        engine, page = LocalOcr(), Image.new("RGB", (1000, 400), "white")
+        engine._read_text = lambda crop: "184着目横並び「狐」 035"
         rows = [(f"{n}着目横並び", (300, 100 + 60 * k, 480, 140 + 60 * k), False) for k, n in enumerate((184, 185, 186, 187))]
         rest, far = ("兆し", (510, 280, 560, 320), False), ("043", (900, 160, 940, 200), False)
-        joined = LocalOcr._join_rows([*rows, rest, far])
+        joined = engine._join_rows(page, [*rows, rest, far])
         self.assertEqual(joined[3], ("187着目横並び兆し", (300, 100 + 180, 560, 320), False))
         self.assertEqual(len(joined), 5)
-        self.assertEqual(len(LocalOcr._join_rows([*rows[1:], rest])), 4)         # three lines are no list
+        self.assertEqual(len(engine._join_rows(page, [*rows[1:], rest])), 4)         # three lines are no list
         # the chapters' numbers and, further off, their titles in a column of their own; a lone line there is something else
         titles = [(f"「題{k}」", (580, 100 + 60 * k, 700, 140 + 60 * k), False) for k in range(4)]
-        self.assertEqual([e[0] for e in LocalOcr._join_rows([*rows, *titles])], [f"{n}着目横並び「題{k}」" for k, n in enumerate((184, 185, 186, 187))])
-        self.assertEqual(len(LocalOcr._join_rows([*rows, titles[0]])), 5)
+        self.assertEqual([e[0] for e in engine._join_rows(page, [*rows, *titles])], [f"{n}着目横並び「題{k}」" for k, n in enumerate((184, 185, 186, 187))])
+        self.assertEqual(len(engine._join_rows(page, [*rows, titles[0]])), 5)
+        self.assertEqual(engine._join_rows(page, [*rows, ("狐」 035", (510, 100, 560, 140), False)])[0][0], "184着目横並び「狐」 035")
 
     def test_net_word(self) -> None:
         from mofu.core.reading_checks import net_word, same_reading
