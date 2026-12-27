@@ -2,6 +2,7 @@
 
 import unittest
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -1185,6 +1186,29 @@ class TestV020Upgrades(unittest.TestCase):
         for lefts in ((20, 47, 74, 101, 128), (20, 40, 60, 106, 126), (20, 66, 93, 120)):   # even; a level line; one column
             self.assertEqual(split_wide_gap(page(lefts), (15, 15, 150, 145)), [(15, 15, 150, 145)])
 
+    def test_a_drawing_read_as_one_letter_is_left_out(self) -> None:
+        engine, page = LocalOcr(), Image.new("L", (100, 100), 255)
+        engine._row_quads = {}
+        with ThreadPoolExecutor(1) as pool:
+            for text, seen, drawing in (("ハ", "", True), ("え", "え", False), ("はい", "", False)):
+                engine._vlm_text = lambda crop, seen=seen: seen
+                self.assertEqual(engine._drawing_as_letter(page, [text, (20, 20, 40, 40), False], pool), drawing)
+
+    def test_the_number_of_the_page_is_no_line(self) -> None:
+        from mofu.core.local_ocr import is_folio
+
+        panels, paper = [(50, 50, 700, 900)], np.full((1000, 750), 255, dtype=np.uint8)
+        paper[0:910, 40:710] = 0
+        for text in ("128", "(205)", "138-"):
+            self.assertTrue(is_folio(text, (350, 950, 390, 965), panels, paper))
+        self.assertFalse(is_folio("128", (350, 850, 390, 890), panels, paper))         # in a panel
+        self.assertFalse(is_folio("128", (710, 500, 750, 520), panels, paper))         # beside them: a table of contents
+        self.assertFalse(is_folio("128", (350, 950, 390, 965), [], paper))
+        self.assertTrue(is_folio("128", (350, 950, 390, 965), [(0, 0, 750, 1000)], paper))
+        paper[940:980, 100:200] = 0
+        self.assertFalse(is_folio("128", (350, 950, 390, 965), [(0, 0, 750, 1000)], paper))   # a panel with a drawing
+        self.assertFalse(is_folio("第3話", (350, 950, 390, 965), panels, paper))
+
     def test_two_passages_far_apart_in_one_column_are_parted(self) -> None:
         from mofu.core.detectors import split_spaced_column
 
@@ -1939,6 +1963,7 @@ class TestSafetyNet(unittest.TestCase):
         self.assertEqual(ask("どこだよいい", ["どこだよ"] * 3, ["どこだよ", "どこだよ…"]), "どこだよ...")
         self.assertEqual(ask("金田一一探偵", ["金田一探偵"] * 3, ["金田一探偵"] * 2), "金田一一探偵")
         self.assertEqual(ask("すッすみません", ["すッすみません"] * 3, ["", "すッすみませんでしたァ~ッ!!"], True), "すッすみませんでしたァ〜ッ!!")
+        self.assertEqual(ask("すみません", ["すみません", "すみませんでしたァ〜ッ", "すみません"], ["", "すみませんでしたァ~ッ!!"], True), "すみませんでしたァ〜ッ!!")
         self.assertEqual(ask("はやく来い", ["はやく来い"] * 3, ["", "はやく来いよな早く"]), "はやく来い")
 
     def test_a_cry_is_counted_as_two_other_readers_do(self) -> None:

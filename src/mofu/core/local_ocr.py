@@ -43,6 +43,7 @@ from mofu.core.boxes import (
     next_to,
     overlap_area,
     page_order,
+    part_lumps,
     reading_order,
     same_row,
     seen_twice,
@@ -219,6 +220,21 @@ def models_dir() -> Path:
 # ---------------------------------------------------------------- the models
 
 
+def is_folio(text: str, box: tuple, panels: list[tuple], gray: np.ndarray) -> bool:
+    """The number of the page itself: a bare number at the top or foot of the page, outside every panel or alone on
+    bare paper from one side to the other."""
+    x, y, height = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, gray.shape[0]
+    return (bool(re.fullmatch(r"[(（ー\-–—]?\s?[0-9]{1,3}\s?[)）ー\-–—]?", text)) and not 0.07 * height < y < 0.93 * height
+            and bool(panels) and (not any(p[0] < x < p[2] and p[1] < y < p[3] for p in panels)
+                                  or _alone_across(gray, box)))
+
+
+def _alone_across(gray: np.ndarray, box: tuple) -> bool:
+    x1, y1, x2, y2 = (int(v) for v in box[:4])
+    band = gray[max(0, y1 - 4):y2 + 4]
+    return not (np.hstack((band[:, :max(0, x1 - 6)], band[:, x2 + 6:])) < 200).any()
+
+
 class LocalOcr:
     """Both models, loaded once; every call is served by the same thread, one at a time."""
 
@@ -238,6 +254,7 @@ class LocalOcr:
         self._moji: MojiDetector | None = None
         self._seen_first: list[tuple] = []               # every guess of the first detector on that page
         self._moji_boxes: list[tuple] | None = None      # what it sees on the page being read
+        self._parted: list[tuple] = []                   # boxes cut out of a doubted one round two passages
         self._parts_seen: list[tuple] = []               # its boxes of lettering at every size it looked, for _two_letterings
         self._moji_seen: list[tuple] = []                # the same with its names, for _file_effects
         self._line_reader: LineReader | None = None
@@ -502,7 +519,9 @@ class LocalOcr:
                 voted = agreed_kanji(voted, second, lambda: helper.read(cut(0)))
             if voted != text and self._reader is not None:
                 voted = vowels_kept_small(text, voted, (self._read_scored(cut(pad))[0] for pad in (0, 20)))
-            if voted != text or same_reading(text, line):
+            # beside a passage it was one box with, a cut line may end early for two readers at once (すみません)
+            parted = any(overlap_area(b, box) >= 0.7 * max(area(b), area(box)) for b in self._parted)
+            if voted != text or same_reading(text, line) and not parted:
                 return voted
         if self._reader is None:
             return text
@@ -511,7 +530,7 @@ class LocalOcr:
         if line is None:
             return seen
         return second_thoughts(seen, [partial(look, pad) for pad in (8, 0, 20)], lambda: [line, second()],
-                               shared(seen, line) <= 0.6)
+                               parted or shared(seen, line) <= 0.6)
 
     def _kanji_by_line_reader(self, image: Image.Image, gray: np.ndarray, box: tuple, marked: str) -> str:
         """marked, with a kanji that cannot be said the way it is printed (董野《すみれの》) as the line reader sees it,
@@ -1650,6 +1669,8 @@ class LocalOcr:
         og_all = self._other("ogkalu", image, min(used.conf2, DARK_OGKALU_FLOOR), used)
         second = [b for b in og_all if b[4] >= used.conf2]
         first = drop_lumps(first, second)
+        whole, first = first, part_lumps(first, second)
+        self._parted = [b[:4] for b in first if b not in whole]
         self._skip_tighten = [b[:4] for b in first if b[5] == TEXT_CLASS]
         taken = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
         gray_cache: np.ndarray | None = None
@@ -1808,6 +1829,7 @@ class LocalOcr:
         self._detected_panels = []
         self._doubtful_panels = []
         self._parts_seen = []
+        self._parted = []
         self._row_quads: dict[tuple, list] = {}          # box of a table row -> its corners, which may be tilted
         confident, blockers, effects = self._detect(image) if settings is None else self._detect_with(image, used)
         tight_boxes, self._tight_boxes = self._tight_boxes, []
@@ -2050,6 +2072,8 @@ class LocalOcr:
                 boxes + new, detected_panels, xy_panels, *gray.shape[:2], doubtful_panels)[0])
             self._page_numbers(image, gray, pool, found)
             self._file_effects(found)                  # last, or the first detector's view would file them back
+            found = [e for e in found if e[2] or not is_folio(e[0], e[1], panels, gray)
+                     and not self._drawing_as_letter(image, e, pool)]
         return self._join_rows(image, self._join_spread(image, self._join_letters(image, [tuple(entry) for entry in found])))
 
     def _fill_bare(self, image: Image.Image, gray: np.ndarray, found: list) -> None:
@@ -2189,6 +2213,14 @@ class LocalOcr:
             title = re.sub(rf"[\s.…‥・]*({number})?[\s.…‥・]*$", "", entry[0])
             box = (*(min(entry[1][k], there[k]) for k in (0, 1)), *(max(entry[1][k], there[k]) for k in (2, 3)))
             found[i] = type(entry)((f"{title}......{number}", box, entry[2]))
+
+    def _drawing_as_letter(self, image: Image.Image, entry: Any, pool: ThreadPoolExecutor) -> bool:
+        """A line of one letter that the second reader sees no lettering in: an anger mark read as ハ, a face, the camera
+        of a phone. It read all but 3 of 108 such lines on 727 pages, and those 3 were drawings."""
+        if len(entry[0]) != 1 or entry[1] in self._row_quads:
+            return False
+        x1, y1, x2, y2 = (int(v) for v in entry[1][:4])
+        return not pool.submit(self._vlm_text, image.crop((x1 - 6, y1 - 6, x2 + 6, y2 + 6))).result().strip()
 
     def _file_effects(self, found: list) -> None:
         """Lettering outside balloons read as speech is an effect where Moji is surer of that than either detector is

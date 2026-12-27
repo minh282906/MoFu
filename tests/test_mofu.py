@@ -19,7 +19,7 @@ from PIL import Image
 
 from mofu.app import Api
 from mofu.core import ruby
-from mofu.core.boxes import drop_lumps, merge_effects, seen_twice, split_lumps
+from mofu.core.boxes import drop_lumps, merge_effects, part_lumps, seen_twice, split_lumps
 from mofu.core.detectors import DetectSettings, tighten_to_ink, whole_letters
 from mofu.core.furi_model import pick_device
 from mofu.core.images import find_pages
@@ -363,6 +363,13 @@ class TestLumps(unittest.TestCase):
     def test_a_doubtful_box_over_three_separate_ones_gives_way_to_them(self) -> None:
         lump, other = (5, 5, 205, 185, .36, 0), (300, 5, 340, 90, .9, 0)
         self.assertEqual(split_lumps([lump, other], self.PARTS, 0.35), [other])
+
+    def test_a_doubted_box_round_two_passages_is_parted(self) -> None:
+        pair = [(5, 20, 100, 180, .8, 0), (98, 5, 205, 150, .7, 0)]
+        big, own = (5, 5, 205, 200, .4, 0), (100, 8, 203, 148, .2, 0)
+        self.assertEqual(part_lumps([big, own], pair), [(5, 20, 100, 200, .8, 0), pair[1]])   # one reaches the foot of the whole
+        for first in ([big], [(*big[:4], .7, 0), own]):                                  # one detector's word; a sure box
+            self.assertEqual(part_lumps(first, pair), first)
 
     def test_a_sure_box_or_one_over_two_stays(self) -> None:
         sure, lump = (5, 5, 205, 185, .9, 0), (5, 5, 205, 185, .36, 0)
@@ -2118,6 +2125,28 @@ class BareKanjiTests(unittest.TestCase):
             self.assertEqual(ruby.whole_places(given), whole)
         for right in ("｜洞《ほら》ヶ｜峠《とうげ》さん", "｜鬼《おに》ヶ島", "三ヶ｜月《げつ》", "｜吉備《きび》津", "｜学校《がっこう》長"):
             self.assertEqual(ruby.whole_places(right), right)
+
+    def test_a_look_that_differs_in_a_voicing_mark_alone_counts_for_the_word(self) -> None:
+        from mofu.core import ruby
+
+        for first, second, whole in ((["さぐ"], ["さく"], "｜探《さぐ》る"), (["さぐ"], ["さご"], "探る"), (["さく"], ["ここ"], "探る")):
+            self.assertEqual(ruby.seen_twice("探る", first, second, set()), whole)
+
+    def test_a_listed_reading_covers_a_whole_name_with_a_small_ke(self) -> None:
+        from mofu.core import ruby
+
+        for listed in (["おにがしま"], ["じょうほう", "おに が しま"], ["おに か しま"]):
+            for marked in ("鬼ヶ島の話", "｜鬼《おに》ヶ｜島《しま》の話"):
+                self.assertEqual(ruby.over_small_ke(marked, listed), "｜鬼ヶ島《おにがしま》の話")
+        for marked, listed in (("｜洞《ほら》ヶ｜峠《とうげ》", ["ほら とうげ"]), ("鬼ヶ島", ["おに しま"]), ("｜鬼《おに》ヶ島", ["おに"])):
+            self.assertEqual(ruby.over_small_ke(marked, listed), marked)
+
+    def test_an_own_reading_covers_the_whole_quoted_name(self) -> None:
+        from mofu.core import ruby
+
+        self.assertEqual(ruby.quoted_whole('"塔の｜一派《チャンドラ》"だ'), '"｜塔の一派《チャンドラ》"だ')
+        for right in ("彼の｜精神面《メンタル》に", '"塔の｜一派《イッパ》"だ', '"塔の｜一派《チャンドラ》だ"'):
+            self.assertEqual(ruby.quoted_whole(right), right)
 
     def test_bare_word_takes_the_reading_two_more_looks_agree_on(self) -> None:
         from mofu.core import ruby

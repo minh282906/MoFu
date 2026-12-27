@@ -418,7 +418,8 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
            again: Callable[[], list[str]] | None = None,
            places: Callable[[], list[tuple[int, int]]] | None = None) -> str:
     """_laid, with no word cut between two marks."""
-    return whole_places(mend_seams(part_pronouns(ones_not_dashes(_laid(text, listed, located, again, places)))))
+    marked = whole_places(mend_seams(part_pronouns(ones_not_dashes(_laid(text, listed, located, again, places)))))
+    return quoted_whole(over_small_ke(marked, listed))
 
 
 def _laid(text: str, listed: list[str], located: Callable[[], str],
@@ -1139,6 +1140,8 @@ _SEAM = re.compile(r"｜([一-鿿々]+)《([ぁ-ゖー]+)》｜([一-鿿々]+)�
 
 
 _SMALL_KE = re.compile(r"(?:｜([一-鿿々]+)《([ぁ-ゖー]+)》|([一-鿿々]+))([ヶケ])(?:｜([一-鿿々]+)《([ぁ-ゖー]+)》|([一-鿿々]))")
+_KE_NAME = re.compile(r"(?:｜([一-鿿々]+)《([ぁ-ゖー]+)》|(?<![一-鿿々])([一-鿿々]+))([ヶケ])(?:｜([一-鿿々]+)《([ぁ-ゖー]+)》|([一-鿿々]+)(?!《))")
+_QUOTED = re.compile(r"([\"“〝〟「『])([一-鿿々]+の)｜([一-鿿々]+)《([ァ-ヺー]+)》(?=[\"”〟〝」』])")
 _SHORT = re.compile(r"｜([一-鿿々]{2,})《([ぁ-ゖー]+)》([一-鿿々])")
 
 
@@ -1194,6 +1197,33 @@ def whole_places(marked: str) -> str:
         return f"｜{base}{after}《{said}》"
 
     return _SHORT.sub(on, _SMALL_KE.sub(over_ke, marked))
+
+
+def over_small_ke(marked: str, listed: list[str]) -> str:
+    """marked, with a name written with ヶ under the one reading listed for it, が and all: 鬼ヶ島 bare, or 鬼《おに》ヶ島《しま》,
+    is ｜鬼ヶ島《おにがしま》 when おにがしま or おに が しま is listed."""
+    said = ["".join(words[a:b]) for words in (item.split() for item in listed)
+            for a in range(len(words)) for b in range(a + 1, min(len(words), a + 3) + 1)]
+
+    def on(m: re.Match) -> str:
+        left, right = m[1] or m[3], m[5] or m[7]
+        if bool(m[1]) != bool(m[5]):
+            return m[0]
+        whole = next((s for s in said for k in range(1, len(s) - 1) if s[k] in "がか"
+                      and _can_read(left, _loose(s[:k])) and _can_read(right, _loose(s[k + 1:]))), "")
+        if whole and not re.search(r"[一二三四五六七八九十百千数何]$", left):         # 三ヶ月 is さんかげつ, a name says が
+            k = next(k for k in range(1, len(whole) - 1) if whole[k] in "がか" and _can_read(left, _loose(whole[:k]))
+                     and _can_read(right, _loose(whole[k + 1:])))
+            whole = f"{whole[:k]}が{whole[k + 1:]}"
+        return f"｜{left}{m[4]}{right}《{whole}》" if whole else m[0]
+
+    return _KE_NAME.sub(on, marked)
+
+
+def quoted_whole(marked: str) -> str:
+    """marked, with an author's own reading over the last word of a quoted name laid on all of the name:
+    "塔の｜一派《チャンドラ》" is "｜塔の一派《チャンドラ》"."""
+    return _QUOTED.sub(lambda m: f"{m[1]}｜{m[2]}{m[3]}《{m[4]}》" if not _can_read(m[3], _loose(m[4])) else m[0], marked)
 
 
 def mend_seams(marked: str) -> str:
@@ -1389,6 +1419,15 @@ def seen_twice(marked: str, first: list[str], second: list[str], elsewhere: set[
         return (len(word) > 1 and _unusual(text, span, reading) and _can_read_near(word, said)
                 and not _can_read_bare(word, _bare(said)))
 
+    def voiced(reading: str) -> str:
+        """さく over 探: no way to say it, and さぐ is the only one that differs in ゛ and ゜ alone."""
+        words = [text[a:b] for a, b in bare]
+        if len(reading) < 2 or any(_can_read(w, _loose(reading)) for w in words):
+            return reading
+        near = {said for w in words if len(w) == 1 for said in _dictionary().get(w, []) if _bare(said) == _bare(reading)}
+        return near.pop() if len(near) == 1 else reading
+
+    first, second = ([voiced(r) for r in listed] for listed in (first, second))
     looks = [_marks_in(attach(text, listed, lambda: text, None, lambda: [])) for listed in (first, second)]
     marks = _marks_in(marked)
     for a, b in bare:

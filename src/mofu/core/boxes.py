@@ -133,6 +133,37 @@ def drop_lumps(first: list[tuple], second: list[tuple]) -> list[tuple]:
     return [b for b in first if not lump(b)]
 
 
+LUMP_DOUBT = 0.6               # of 727 pages 5 had two passages in one such box, all rightly parted
+
+
+def part_lumps(first: list[tuple], second: list[tuple]) -> list[tuple]:
+    """first, with a doubted text box round two passages parted: the second detector is sure of a box for each, they
+    fill the doubted one, and the first detector has a box of its own for one of them. A part takes the edge of the
+    whole box where that lies a little further out."""
+    for big in [b for b in first if b[5] == 0 and b[4] < LUMP_DOUBT]:
+        pair = [b for b in second if b[5] == 0 and b[4] > big[4] and overlap_area(big, b) >= 0.75 * area(b)]
+        if (len(pair) != 2 or min(b[4] for b in pair) < LUMP_DOUBT
+                or overlap_area(*pair) > 0.1 * min(area(b) for b in pair)
+                or max(area(b) for b in pair) > 0.85 * area(big)
+                or sum(overlap_area(big, b) for b in pair) < 0.6 * area(big)
+                or not any(a is not big and a[5] == 0 and overlap_area(a, b) >= 0.7 * max(area(a), area(b))
+                           for a in first for b in pair)):
+            continue
+        parts = []
+        for b, other in (pair, pair[::-1]):
+            edges = list(b[:4])
+            for k in range(4):
+                grown = list(b[:4])
+                grown[k] = min(b[k], big[k]) if k < 2 else max(b[k], big[k])
+                if (abs(grown[k] - b[k]) <= 0.25 * (b[k % 2 + 2] - b[k % 2])
+                        and overlap_area(tuple(grown), other) <= overlap_area(b, other)):
+                    edges[k] = grown[k]
+            parts.append((*edges, *b[4:]))
+        first = [a for a in first if a is not big and (a[5] != 0 or all(
+            overlap_area(a, p) < 0.5 * min(area(a), area(p)) for p in parts))] + parts
+    return first
+
+
 def merge_effects(found: list[tuple]) -> list[tuple]:
     """From [(x1, y1, x2, y2, confidence)] of sound effects, one box per effect. A big drawn word often comes
     as several boxes each holding part of it: boxes mostly over one another are joined. A much weaker box on

@@ -175,7 +175,7 @@ def outvoted(mine: str, line: str, second: Callable[[], str]) -> str:
 def second_thoughts(mine: str, looks: list[Callable[[], str]], others: Callable[[], list[str]], doubted: bool = False) -> str:
     """mine, with what two of its reader's three closer looks have in its place and another reader has too (テムメェ, テんメェ).
     A change of size alone (おぉ, おお) takes all three looks. So does leaving letters out (よいい for よ…): no reader may have
-    them, and kanji are never left out. Where mine is doubted and all its looks end early (すみません), another reader's text
+    them, and kanji are never left out. Where mine is doubted and all its looks end there or go on (すみません), another reader's text
     that goes on for 3 letters or more is taken whole."""
     def letters(text: str) -> str:
         return "".join(_WRITTEN.findall(unicodedata.normalize("NFKC", text)))
@@ -187,10 +187,11 @@ def second_thoughts(mine: str, looks: list[Callable[[], str]], others: Callable[
     if len(a) < 3 or len(at) != len(a):
         return mine
     seen = [letters(look()) for look in looks[:2]]
-    if seen == [a, a]:
+    if seen == [a, a] or doubted and all(b.startswith(a) for b in seen):
         texts = others() if doubted else []
         whole = next((t for t in texts if letters(t).startswith(a) and len(letters(t)) >= len(a) + 3), "")
-        return whole.replace("…", "...").replace("~", "〜") or mine
+        if whole or seen == [a, a]:
+            return whole.replace("…", "...").replace("~", "〜") or mine
     seen += [letters(look()) for look in looks[2:]]
     votes = Counter(change for b in seen for change in changes(b))
     if not (votes := {c: n for c, n in votes.items() if n >= 2 and max(c[1] - c[0], len(c[2])) <= 3 and 2 * (c[1] - c[0]) <= len(a)}):
