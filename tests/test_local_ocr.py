@@ -20,7 +20,7 @@ from mofu.core.detectors import (
     split_dot_columns,
     tighten_to_ink,
 )
-from mofu.core.local_ocr import PART_AGAIN, LocalOcr
+from mofu.core.local_ocr import PART_AGAIN, LocalOcr, one_letter_mended
 from mofu.core.reading_checks import (
     agreed_kanji,
     latin_choice,
@@ -1193,6 +1193,49 @@ class TestV020Upgrades(unittest.TestCase):
             for text, seen, drawing in (("ハ", "", True), ("え", "え", False), ("はい", "", False)):
                 engine._vlm_text = lambda crop, seen=seen: seen
                 self.assertEqual(engine._drawing_as_letter(page, [text, (20, 20, 40, 40), False], pool), drawing)
+
+    def test_a_heading_of_one_letter_is_no_heading(self) -> None:
+        for head, wanted in (("ド", "はい、出来て"), ("...", "はい、出来て"), ("第1話", "第1話\nはい、出来て")):
+            engine = LocalOcr()
+            with unittest.mock.patch.object(LocalOcr, "_read_checked", lambda _, part, head=head: head if part.height < 100 else "はい、出来て"):
+                text = engine._read_speech(Image.new("RGB", (120, 300), "white"), np.full((300, 120), 255, dtype=np.uint8),
+                                           (0, 0, 120, 300), heading_split_y=60)
+            self.assertEqual(text, wanted)
+
+    def test_the_number_of_a_chapter_over_its_title_is_a_line_apart(self) -> None:
+        engine = LocalOcr()
+        engine.furigana, engine._row_quads = False, {}
+        engine._ppocr_detector = lambda: None
+        engine._vlm_text = engine._third_reading = lambda *_: ""
+        page = np.full((200, 200), 255, dtype=np.uint8)
+        page[20:60:1, 60:140:4] = page[90:130, 30:170:4] = page[140:180, 30:170:4] = 0
+        image, box = Image.fromarray(page).convert("RGB"), (20, 15, 180, 185)
+        engine._read_text = lambda crop: "第9話" if crop.height < 80 else "第9話こまろ"
+        engine._read_speech = lambda *_: "こまろとせいちょかい"
+        parts = engine._part_chapters(image, page, [("第9話こまろとせいちょかい", box, False)], None)
+        self.assertEqual([p[0] for p in parts], ["第9話", "こまろとせいちょかい"])
+        self.assertLessEqual(parts[0][1][3], parts[1][1][1])
+        engine._read_text = lambda crop: "第9話こまろ"                      # on one row with the title
+        self.assertEqual(len(engine._part_chapters(image, page, [("第9話こまろとせいちょかい", box, False)], None)), 1)
+
+    def test_a_letter_both_readers_see_otherwise_in_its_own_column_is_mended(self) -> None:
+        mend = one_letter_mended
+        self.assertEqual(mend("どーっ変なコト聞かないで", "もー", "も―"), "もーっ変なコト聞かないで")
+        self.assertEqual(mend("どーっ変なコト聞かないで", "もー", "きー"), "どーっ変なコト聞かないで")    # they disagree
+        self.assertEqual(mend("授業サボりすぎて", "授業サボリすぎて", "授業サボリすぎて"), "授業サボりすぎて")    # kind alone
+        self.assertEqual(mend("どーっとどーっ", "もー", "もー"), "どーっとどーっ")                    # which of the two?
+        self.assertEqual(mend("変なコト", "聞かないで", "聞かないで"), "変なコト")
+
+    def test_only_a_letter_the_reader_doubted_is_mended_from_its_column(self) -> None:
+        engine = LocalOcr()
+        quads = [([[x, 5], [x + 20, 5], [x + 20, 95], [x, 95]], 1.0, 1.0) for x in (10, 50)]
+        engine._ppocr_detector = lambda: mock.Mock(detect_quads=lambda _: quads)
+        engine._line_helper = lambda: mock.Mock(read=lambda _: "もー")
+        engine._read_text = lambda _: "もー"
+        crop = Image.new("RGB", (80, 100), "white")
+        for doubt, wanted in ((0.1, "もーっ変なコト"), (0.9, "どーっ変なコト")):
+            engine._reader = mock.Mock(read_lettered=lambda *_, d=doubt: ("とーっ変なコトっ", [d] + [0.9] * 7))
+            self.assertEqual(engine._columns_alone(crop, (6, 6, 74, 94), "どーっ変なコト"), wanted)
 
     def test_a_quoted_cross_is_not_a_letter(self) -> None:
         engine = LocalOcr()

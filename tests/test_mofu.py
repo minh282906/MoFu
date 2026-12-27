@@ -683,7 +683,7 @@ class TestListedFurigana(unittest.TestCase):
     def test_as_many_readings_as_kanji_go_to_each_word_by_its_length(self) -> None:
         never = lambda: self.fail("no need to look for positions")
         self.assertEqual(ruby.attach("第10話成績ピンチ、恋のさが!", ["だい", "わ せい せき こい"], never),
-                         "｜第《だい》10｜話成績《わせいせき》ピンチ、｜恋《こい》のさが!")
+                         "｜第《だい》10｜話《わ》｜成績《せいせき》ピンチ、｜恋《こい》のさが!")
 
     def test_when_the_model_sees_nothing_it_is_shown_the_block_larger(self) -> None:
         ocr = LocalOcr()

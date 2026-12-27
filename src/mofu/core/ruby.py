@@ -419,7 +419,7 @@ def attach(text: str, listed: list[str], located: Callable[[], str],
            places: Callable[[], list[tuple[int, int]]] | None = None) -> str:
     """_laid, with no word cut between two marks."""
     marked = whole_places(mend_seams(part_pronouns(ones_not_dashes(_laid(text, listed, located, again, places)))))
-    return quoted_whole(over_small_ke(marked, listed))
+    return counter_apart(quoted_whole(over_small_ke(marked, listed)))
 
 
 def _laid(text: str, listed: list[str], located: Callable[[], str],
@@ -1224,6 +1224,16 @@ def quoted_whole(marked: str) -> str:
     """marked, with an author's own reading over the last word of a quoted name laid on all of the name:
     "塔の｜一派《チャンドラ》" is "｜塔の一派《チャンドラ》"."""
     return _QUOTED.sub(lambda m: f"{m[1]}｜{m[2]}{m[3]}《{m[4]}》" if not _can_read(m[3], _loose(m[4])) else m[0], marked)
+
+
+_COUNTED = re.compile(r"(第(?:《だい》)?[0-9０-９]+)｜(話|章|回|幕|夜)([一-鿿々]+)《(わ|しょう|かい|まく|や)([ぁ-ゖ]+)》")
+
+
+def counter_apart(marked: str) -> str:
+    """marked, with the counter of a chapter's number apart from the title that follows it: "第2｜話暴力《わぼうりょく》" is
+    "第2｜話《わ》｜暴力《ぼうりょく》"."""
+    return _COUNTED.sub(lambda m: f"{m[1]}｜{m[2]}《{m[4]}》｜{m[3]}《{m[5]}》"
+                        if _can_read(m[2], _loose(m[4])) and _can_read(m[3], _loose(m[5])) else m[0], marked)
 
 
 def mend_seams(marked: str) -> str:

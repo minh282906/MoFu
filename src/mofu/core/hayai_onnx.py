@@ -138,6 +138,12 @@ class HayaiOnnx:
         """Read one block and return (text, per-token greedy probabilities excluding special tokens)."""
         return self._run_batch_scored([image], "auto", max_new_tokens)[0]
 
+    def read_lettered(self, image: Image.Image, max_new_tokens: int = 128) -> Tuple[str, List[float]]:
+        """Read one block and return (text, the probability of each letter: that of the token it came in)."""
+        text, probs = self._run_batch_scored([image], "auto", max_new_tokens, by_letter=True)[0]
+        start = len(text) - len(text.lstrip())
+        return text.strip(), probs[start:start + len(text.strip())]
+
     @lru_cache(maxsize=512)  # noqa: B019 - the reader lives as long as the app, so nothing piles up
     def _pos_embed(self, nh: int, nw: int) -> np.ndarray:
         def _aa_1d(out_sz: int, in_sz: int) -> np.ndarray:
@@ -202,6 +208,7 @@ class HayaiOnnx:
 
     def _run_batch_scored(
         self, images: List[Image.Image], max_patches: Union[int, str], max_new_tokens: int,
+        by_letter: bool = False,
     ) -> List[Tuple[str, List[float]]]:
         b = len(images)
         bos = self.meta["bos_token_id"]
@@ -257,5 +264,11 @@ class HayaiOnnx:
         for seq, probs in zip(sequences, token_probs):
             text = self.tokenizer.decode([t for t in seq if t not in special], skip_special_tokens=True)
             kept_probs = [p for t, p in zip(seq, probs) if t not in special]
+            if by_letter:                       # a letter may take several tokens: it is there when the last of them is
+                kept, letters = [t for t in seq if t not in special], []
+                for n, p in enumerate(kept_probs, 1):
+                    seen = self.tokenizer.decode(kept[:n], skip_special_tokens=True).rstrip("\ufffd")
+                    letters += [p] * (len(seen) - len(letters))
+                kept_probs = letters
             out.append((text, kept_probs))
         return out

@@ -137,6 +137,7 @@ _SHOUT = re.compile(r"!+\?+|\?+!+")     # a balloon with nothing else in it
 _QUOTED = re.compile(r'["“][×○△◎]["”]')  # a mark named in the text: the answer was "×"
 _QUOTE_READ = re.compile(r'["“”][^"“”]?["“”]?|[^"“”]["“”]')  # what the reader makes of one standing alone ("メ)
 _CROSS = re.compile(r'["“”]?[Xx]["“”]')
+_CHAPTER = re.compile(r"第[0-9０-９一二三四五六七八九十百壱弐参]+[話章回幕夜]")
 _LATIN = re.compile(r"(?=(?:.*[A-Za-z]){4})[\x20-\x7e]+")
 GUESSED_LINES, LINES_LETTERS = 0.35, 10  # so are this many letters read less surely than this on the whole (tiny notes)
 GUESSED_MARKS = 0.2                    # marks alone (...) read less surely than this are a guess at lettering it cannot read
@@ -152,6 +153,7 @@ SPREAD_GAP = 2.5               # letters of one heading stand no further apart t
 LONE_MARK = "\u3099"
 LATIN_SURE = 0.75              # Latin lettering read less surely than this on the mean is shown to the other reader
 DOUBTFUL_READ = 0.6            # a block with a character less sure than this is read again closer to the text
+DOUBTFUL_LETTER = 0.5         # a letter the reader is less sure of than this is looked at again in its own column
 LEANING_SURE = 0.9             # mean probability every column of a leaning block must be read with
 WEAK_EFFECT_FLOOR = 0.1        # the first detector's own doubtful effects (ばーん in white on a dark tone, seen at 0.20)
 WEAK_EFFECT_SURE = 0.85        # and how surely they must be read: marks of movement pass for フフフ at 0.80
@@ -236,6 +238,30 @@ def _alone_across(gray: np.ndarray, box: tuple) -> bool:
     x1, y1, x2, y2 = (int(v) for v in box[:4])
     band = gray[max(0, y1 - 4):y2 + 4]
     return not (np.hstack((band[:, :max(0, x1 - 6)], band[:, x2 + 6:])) < 200).any()
+
+
+_LARGE = str.maketrans("ぁぃぅぇぉっゃゅょゎゕゖ", "あいうえおつやゆよわかけ")
+
+
+def as_large_hiragana(letter: str) -> str:
+    return (chr(ord(letter) - 0x60) if "ァ" <= letter <= "ヶ" else letter).translate(_LARGE)
+
+
+def one_letter_mended(text: str, column: str, second: str) -> str:
+    """text, with the one letter changed in which a column of it, as two readers both see it, differs. Kana that differ
+    in size or kind alone (り, リ) are left: a column by itself says less about those."""
+    column, second = (re.sub(r"[―—]", "ー", t) for t in (column, second))
+    if column != second or len(column) < 2 or column in text:
+        return text
+    places = [(i, off[0]) for i in range(len(text) - len(column) + 1)
+              if len(off := [n for n, letter in enumerate(column) if letter != text[i + n]]) == 1]
+    if len(places) != 1:
+        return text
+    at, n = places[0]
+    old, letter = text[at + n], column[n]
+    if not _LETTER.match(old) or not _LETTER.match(letter) or as_large_hiragana(old) == as_large_hiragana(letter):
+        return text
+    return text[:at + n] + letter + text[at + n + 1:]
 
 
 def _alone(text: str) -> bool:
@@ -1248,9 +1274,39 @@ class LocalOcr:
                     or looped(again) or again.count("...") < text.count("...")  # dots at the edge, cut off up close
                     or len(_LETTER.findall(again)) < len(_LETTER.findall(text))
                     or len(_DIGIT.findall(again)) < len(_DIGIT.findall(text))):
-                return text
+                closer = text
+                break
             closer = again
-        return closer
+        return self._columns_alone(crop, inner, closer) if min(probs) < DOUBTFUL_LETTER else closer
+
+    def _columns_alone(self, crop: Image.Image, inner: tuple, text: str) -> str:
+        """text, with a letter mended that both readers see otherwise when its column is all they are shown: a も leaning
+        away from the columns beside it was ど in the whole balloon, and も (0.99) in its own column."""
+        helper, lines = self._line_helper(), self._ppocr_detector()
+        if helper is None or lines is None or not hasattr(self._reader, "read_lettered"):
+            return text
+        near = crop.crop((max(0, int(inner[0]) - 6), max(0, int(inner[1]) - 6),
+                          min(crop.width, int(inner[2]) + 6), min(crop.height, int(inner[3]) + 6)))
+        whole, sure = self._reader.read_lettered(near.convert("RGB"), MAX_NEW_TOKENS)
+        if len(sure) != len(whole):
+            return text
+        doubted = {a + n for kind, a, b, c, d in difflib.SequenceMatcher(None, text, whole, autojunk=False).get_opcodes()
+                   if b - a == d - c for n in range(b - a) if sure[c + n] < DOUBTFUL_LETTER}
+        page = np.asarray(near.convert("RGB"))
+        quads = [np.array(q[0], dtype=np.float32) for q in lines.detect_quads(near)]
+        quads = [q for q in quads if np.ptp(q[:, 1]) > 1.3 * np.ptp(q[:, 0])]
+        for quad in quads if len(quads) > 1 else []:
+            away = quad - quad.mean(axis=0)
+            quad = quad + 3 * np.sign(away)
+            mask = np.zeros(page.shape[:2], np.uint8)
+            cv2.fillPoly(mask, [quad.astype(np.int32)], 1)
+            shown = np.where(mask[..., None] == 1, page, np.median(page.reshape(-1, 3), axis=0)).astype(np.uint8)
+            (x1, y1), (x2, y2) = np.maximum(quad.min(axis=0), 0).astype(int), quad.max(axis=0).astype(int) + 1
+            column = Image.fromarray(shown[y1:y2, x1:x2])
+            mended = one_letter_mended(text, self._read_text(column), helper.read(column))
+            if any(mended[n] != text[n] for n in doubted):
+                text = mended
+        return text
 
     def _read_unseen(self, crop: Image.Image) -> str:
         """Lettering that read whole is only guessed at (small print, a slanted note): its lines one by one, or
@@ -1395,7 +1451,7 @@ class LocalOcr:
             body_img = crop.crop((0, max(0, heading_split_y - 4), crop.width, crop.height))
             head_t = read_part(head_img)
             body_t = read_part(body_img)
-            if head_t and body_t:
+            if len(_LETTER.findall(head_t)) >= 2 and body_t:         # less is hair over the text (ド), and no heading
                 return f"{head_t}\n{body_t}"
         if inner is not None and (cut := ruby.sizes_apart(gray, box)) and (apart := self._read_two_sizes(crop, inner, cut - int(box[0]))):
             return apart
@@ -2083,6 +2139,8 @@ class LocalOcr:
             self._file_effects(found)                  # last, or the first detector's view would file them back
             found = [e for e in found if e[2] or not is_folio(e[0], e[1], panels, gray)
                      and not self._drawing_as_letter(image, e, pool)]
+        if not region_check:
+            found = self._part_chapters(image, gray, found, pool)
         return self._join_rows(image, self._join_spread(image, self._join_letters(image, [tuple(entry) for entry in found])))
 
     def _fill_bare(self, image: Image.Image, gray: np.ndarray, found: list) -> None:
@@ -2232,6 +2290,52 @@ class LocalOcr:
             title = re.sub(rf"[\s.…‥・]*({number})?[\s.…‥・]*$", "", entry[0])
             box = (*(min(entry[1][k], there[k]) for k in (0, 1)), *(max(entry[1][k], there[k]) for k in (2, 3)))
             found[i] = type(entry)((f"{title}......{number}", box, entry[2]))
+
+    def _part_chapters(self, image: Image.Image, gray: np.ndarray, found: list, pool: ThreadPoolExecutor | None) -> list:
+        """The number of a chapter on a row of its own (第9話 over こまろとせいちょかい) is a line apart from the title."""
+        def run(job: Callable, *args: Any) -> Any:
+            return pool.submit(job, *args).result() if pool else job(*args)
+
+        out: list = []
+        for entry in found:
+            plain = ruby.MARKED.sub(r"\1", entry[0]).replace("\n", "")
+            number = _CHAPTER.search(plain)
+            x1, y1, x2, y2 = (int(v) for v in entry[1][:4])
+            if (entry[2] or entry[1] in self._row_quads or not number or number.start() > 1
+                    or len(_LETTER.findall(plain[number.end():])) < 2 or y2 - y1 < 40 or x2 - x1 < 0.8 * (y2 - y1)):
+                out.append(entry)
+                continue
+            strokes = np.abs(np.diff(gray[y1:y2, x1:x2].astype(int), axis=1)).mean(axis=1)
+            strokes = np.convolve(strokes, np.ones(3) / 3, "same")
+            high = len(strokes)
+            rows = [y for y in range(int(0.15 * high), int(0.8 * high))
+                    if strokes[y] <= 0.6 * np.median(strokes) and strokes[y] == strokes[max(0, y - 6):y + 7].min()]
+            rows = [y for n, y in enumerate(rows) if not n or y - rows[n - 1] > 1]
+            for y in rows:
+                top = image.crop((x1, y1, x2, y1 + y + 1))
+                head = self._read_text(top)
+                if _CHAPTER.fullmatch(head):
+                    break
+            else:
+                out.append(entry)
+                continue
+            seen = run(self._vlm_text, top)
+            if seen != head and _CHAPTER.fullmatch(seen) and seen == self._third_reading(image, (x1, y1 + 8, x2, y1 + y - 8)):
+                head = seen
+            lines = self._ppocr_detector()
+            spans = [tuple(f(v) for f in (min, max) for v in zip(*q[0])) for q in (lines.detect_quads(top) if lines else [])]
+            left, over, right, under = max(spans, key=area, default=(0, 0, x2 - x1, y))
+            over = min([over - 0.5 * (under - over), *(s[1] for s in spans)])      # room for its furigana, seen or not
+            left, right = min([left, *(s[0] for s in spans)]), max([right, *(s[2] for s in spans)])
+            upper = (max(x1, int(x1 + left - 3)), max(y1, int(y1 + over)), min(x2, int(x1 + right + 3)), y1 + y)
+            lower = tighten_to_ink(gray, (x1, y1 + y + 1, x2, y2))
+            rest = self._read_speech(image.crop((max(0, x1 - 6), y1 + y + 1, x2 + 6, y2 + 6)), gray, lower)
+            if len(_LETTER.findall(rest)) < 2:
+                out.append(entry)
+                continue
+            for text, box in ((head, upper), (rest, lower)):
+                out.append((run(self._furigana, image, gray, box, text) if self.furigana else text, box, False))
+        return out
 
     def _quoted_mark(self, image: Image.Image, text: str, box: tuple, pool: ThreadPoolExecutor) -> str:
         """text, with the "×" its reader took for "X" or "メ as the second reader sees it, from a crop with room for the
