@@ -1194,6 +1194,17 @@ class TestV020Upgrades(unittest.TestCase):
                 engine._vlm_text = lambda crop, seen=seen: seen
                 self.assertEqual(engine._drawing_as_letter(page, [text, (20, 20, 40, 40), False], pool), drawing)
 
+    def test_a_quoted_cross_is_not_a_letter(self) -> None:
+        engine = LocalOcr()
+        page = Image.new("RGB", (200, 200), "white")
+        with ThreadPoolExecutor(1) as pool:
+            for text, seen, wanted in (('"メ', '"×"', '"×"'), ('X"...発言は', '"×"...発言は', '"×"...発言は'),
+                                       ('"メ', "メ", '"メ'), ('"X"だ', '"X"だ', '"X"だ')):
+                engine._vlm_text = lambda crop, seen=seen: seen
+                self.assertEqual(engine._quoted_mark(page, text, (50, 50, 80, 90), pool), wanted)
+            engine._vlm_text = lambda crop: self.fail("asked")
+            self.assertEqual(engine._quoted_mark(page, "「はい」", (50, 50, 80, 90), pool), "「はい」")
+
     def test_the_number_of_the_page_is_no_line(self) -> None:
         from mofu.core.local_ocr import is_folio
 

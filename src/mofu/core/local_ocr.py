@@ -134,6 +134,9 @@ _LETTER = re.compile(r"[ぁ-ヺ一-鿿A-Za-z0-9]")
 _DIGIT = re.compile(r"[0-9]")
 _REPEATED = re.compile(r"(.{1,3})\1+")
 _SHOUT = re.compile(r"!+\?+|\?+!+")     # a balloon with nothing else in it
+_QUOTED = re.compile(r'["“][×○△◎]["”]')  # a mark named in the text: the answer was "×"
+_QUOTE_READ = re.compile(r'["“”][^"“”]?["“”]?|[^"“”]["“”]')  # what the reader makes of one standing alone ("メ)
+_CROSS = re.compile(r'["“”]?[Xx]["“”]')
 _LATIN = re.compile(r"(?=(?:.*[A-Za-z]){4})[\x20-\x7e]+")
 GUESSED_LINES, LINES_LETTERS = 0.35, 10  # so are this many letters read less surely than this on the whole (tiny notes)
 GUESSED_MARKS = 0.2                    # marks alone (...) read less surely than this are a guess at lettering it cannot read
@@ -233,6 +236,11 @@ def _alone_across(gray: np.ndarray, box: tuple) -> bool:
     x1, y1, x2, y2 = (int(v) for v in box[:4])
     band = gray[max(0, y1 - 4):y2 + 4]
     return not (np.hstack((band[:, :max(0, x1 - 6)], band[:, x2 + 6:])) < 200).any()
+
+
+def _alone(text: str) -> bool:
+    """Whether text is one of the marks that make a line by themselves: !? or "×"."""
+    return bool(_SHOUT.fullmatch(text) or _QUOTED.fullmatch(text))
 
 
 class LocalOcr:
@@ -2067,6 +2075,7 @@ class LocalOcr:
             entry[0] = text
         if self.sfx and not region_check and pool:
             self._safety_net(image, ordered_boxes, effects, pool, found)
+            found = [type(e)((self._quoted_mark(image, e[0], e[1], pool), *e[1:])) for e in found]
             self._drop_label_letters(image, read_from, pool, found)
             self._place_labels(found, lambda new: page_order(
                 boxes + new, detected_panels, xy_panels, *gray.shape[:2], doubtful_panels)[0])
@@ -2096,6 +2105,16 @@ class LocalOcr:
                 looks.append(look)
                 if len(looks) == 2 and looks[0] == looks[1] or not ruby.bare_runs(entry[0]):
                     break
+            # Something is printed there that fits no word (さそ over 競): two looks at three times the size must agree.
+            used = "".join(r for _, r in ruby.MARKED.findall(entry[0]))
+            large = min(3.0, 1600 / (max(x2 - x1, y2 - y1) + 36))
+            if large >= 2 and ruby.bare_runs(entry[0]) and any(r not in used for line in looks[-1] for r in line.split()):
+                looks = []
+                for pad in (10, 18):
+                    crop = image.crop((max(0, x1 - pad), max(0, y1 - pad), min(image.width, x2 + pad), min(image.height, y2 + pad)))
+                    looks.append(self._furi.readings(crop.resize((round(crop.width * large), round(crop.height * large)),
+                                                                 Image.Resampling.LANCZOS)))
+                entry[0] = ruby.seen_twice(entry[0], *looks, elsewhere)
             entry[0] = self._kanji_by_line_reader(image, gray, entry[1], entry[0])
         self._furigana_used()
 
@@ -2214,6 +2233,21 @@ class LocalOcr:
             box = (*(min(entry[1][k], there[k]) for k in (0, 1)), *(max(entry[1][k], there[k]) for k in (2, 3)))
             found[i] = type(entry)((f"{title}......{number}", box, entry[2]))
 
+    def _quoted_mark(self, image: Image.Image, text: str, box: tuple, pool: ThreadPoolExecutor) -> str:
+        """text, with the "×" its reader took for "X" or "メ as the second reader sees it, from a crop with room for the
+        small quotes at its ends."""
+        alone = _QUOTE_READ.fullmatch(text)
+        if not alone and not _CROSS.search(text):
+            return text
+        x1, y1, x2, y2 = (int(v) for v in box[:4])
+        pad = max(8, round((0.6 if alone else 1.2) * min(x2 - x1, y2 - y1)))    # its line may be cut before the first quote
+        seen = pool.submit(self._vlm_text, image.crop((max(0, x1 - pad), max(0, y1 - pad),
+                                                       min(image.width, x2 + pad), min(image.height, y2 + pad)))).result()
+        if alone:
+            return seen if _QUOTED.fullmatch(seen) else text
+        mark = _QUOTED.search(seen)
+        return _CROSS.sub(lambda _: mark[0], text, count=1) if mark else text
+
     def _drawing_as_letter(self, image: Image.Image, entry: Any, pool: ThreadPoolExecutor) -> bool:
         """A line of one letter that the second reader sees no lettering in: an anger mark read as ハ, a face, the camera
         of a phone. It read all but 3 of 108 such lines on 727 pages, and those 3 were drawings."""
@@ -2240,8 +2274,8 @@ class LocalOcr:
                         and overlap_area(c, box) >= 0.6 * max(area(c), area(box))), default=0.0)
 
         labels = {e[1]: e[0] for e in found if isinstance(e, tuple) and e[2]
-                  and (_SHOUT.fullmatch(e[0]) or len(_LETTER.findall(e[0])) >= 2)
-                  and (_SHOUT.fullmatch(e[0]) or e[0].isdigit() or seen(e[1], True) > max(0.1, seen(e[1], False)) or not self._effect_there(e[1])
+                  and (_alone(e[0]) or len(_LETTER.findall(e[0])) >= 2)
+                  and (_alone(e[0]) or e[0].isdigit() or seen(e[1], True) > max(0.1, seen(e[1], False)) or not self._effect_there(e[1])
                        and (ruby.KANJI.search(e[0]) or len(_LETTER.findall(e[0])) >= 4))}      # ルヘ is a drawing
         if not labels:
             return
@@ -2277,6 +2311,9 @@ class LocalOcr:
             mean = sum(probs) / len(probs) if probs else 0.0
             if _SHOUT.fullmatch(text) and mean >= 0.95 and not line:
                 return (mean, text) if pool.submit(self._vlm_text, picture).result() == text else (0.0, "")
+            if not line and _QUOTE_READ.fullmatch(text.replace(" ", "")):
+                mark = pool.submit(self._vlm_text, picture).result()
+                return (1.0, mark) if _QUOTED.fullmatch(mark) else (0.0, "")
             wanted = (number and text.isascii() and text.isdigit() and mean >= 0.75) or net_word(text, mean, line)
             if not wanted or not same_reading(text, pool.submit(self._vlm_text, picture).result()):
                 return 0.0, ""
