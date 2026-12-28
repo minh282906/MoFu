@@ -159,9 +159,85 @@ def vowels_kept_small(mine: str, voted: str, looks: Iterable[str]) -> str:
     return "".join(mine[i] if i in grown else c for i, c in enumerate(voted))
 
 
+def cry_vowels_small(text: str, looks: Iterable[Callable[[], str]], second: Callable[[], str]) -> str:
+    """text, a cry of two to six kana (はあ...), with a vowel after its first letter made small (はぁ...) where all but one
+    of the closer looks see it so and the other reader too, which is not asked about a letter said twice (うぅ)."""
+    kana = [i for i, c in enumerate(text) if "ぁ" <= c <= "ヺ"]
+    if not 2 <= len(kana) <= 6 or any(c.isalnum() and c != "ー" and i not in kana for i, c in enumerate(text)):
+        return text
+    large = {i for i in kana[1:] if text[i] in "あいうえおアイウエオ"}
+    against = dict.fromkeys(large, 0)
+    for look in looks if large else ():
+        seen = [c for c in look() if "ぁ" <= c <= "ヺ"][:len(kana)]
+        same = "".join(seen).translate(_TO_LARGE) == "".join(text[i] for i in kana).translate(_TO_LARGE)
+        for i, c in zip(kana, seen if same else text[kana[0]] * len(kana)):
+            if i in against:
+                against[i] += c not in "ぁぃぅぇぉァィゥェォ"
+        if min(against.values()) > 1:
+            return text
+    small = {i for i in against if against[i] < 2}
+    if any(text[i - 1] != text[i] for i in small):
+        seen = [c for c in second() if "ぁ" <= c <= "ヺ"]
+        small = {i for i in small if text[i - 1] == text[i] or seen[kana.index(i):kana.index(i) + 1] == [_SMALL[text[i]]]}
+    return "".join(_SMALL[c] if i in small else c for i, c in enumerate(text))
+
+
+def same_but_code(mine: str, theirs: str) -> str:
+    """theirs, where it is mine but for Latin letters, digits and dashes (喜べDIO!!, 喜べD-01!!); else mine."""
+    def japanese(text: str) -> str:
+        return re.sub("[^ぁ-ゖァ-ヺ一-鿿]", "", text)
+
+    def code(text: str) -> str:
+        return "".join(re.findall("[A-Za-z0-9-]", unicodedata.normalize("NFKC", text)))
+    if japanese(mine) != japanese(theirs) or not re.search("[0-9]", code(theirs)) or code(mine) == code(theirs):
+        return mine
+    return theirs.replace("…", "...")
+
+
+def letter_put_back(mine: str, theirs: str, looks: Iterable[Callable[[], str]]) -> str:
+    """theirs, where it has one or two letters more inside mine (っちゃん, っちゃもん) and mine's own reader sees it so at
+    one of its closer looks: a slanted line loses a letter by where it is cut. A long text may have lost more (the date
+    before 12時-15時); then a look that has all but the ends of it will do."""
+    def letters(text: str) -> str:
+        return "".join(_WRITTEN.findall(unicodedata.normalize("NFKC", text)))
+    a, b = letters(mine), letters(theirs)
+    if len(a) < 5 or len(b) <= len(a) or a[0] != b[0] or a[-1] != b[-1]:
+        return mine
+    kinds = [k for k, *_ in SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if k != "equal"]
+    long = len(a) >= 10 and len(b) - len(a) >= 3 and "replace" not in kinds
+    if not long and (kinds != ["insert"] or len(b) - len(a) > 2):
+        return mine
+    if not any(seen == b or long and len(seen) >= 0.9 * len(b) and seen in b for seen in map(letters, (look() for look in looks))):
+        return mine
+    return theirs.replace("…", "...")
+
+
+PLUSES = re.compile(r"[+＋十\s]{2,}")
+
+
+def no_sound(text: str) -> bool:
+    """Whether an effect is nothing but small tsu (っつっ, ーっ): strokes of surprise. With dots or ! it can be a gasp (ッ!!)."""
+    return bool(re.fullmatch("[ーっッつツ]{2,}", text) and re.search("[っッ]", text))
+
+
+def same_letter(a: str, b: str) -> bool:
+    """Whether two readings have a letter in common, whatever its size and kana."""
+    a, b = ({chr(ord(c) - 96) if "ァ" <= c <= "ヶ" else c for c in "".join(_WRITTEN.findall(t)).translate(_TO_LARGE)} - {"ー"}
+            for t in (a, b))
+    return bool(a & b)
+
+
 def shared(a: str, b: str) -> float:
     a, b = "".join(_WRITTEN.findall(a)), "".join(_WRITTEN.findall(b))
     return sum(m.size for m in SequenceMatcher(None, a, b, False).get_matching_blocks()) / max(1, len(a), len(b))
+
+
+def new_reading(seen: str, text: str) -> bool:
+    """Whether seen is part of text read otherwise (コミコミで in フミコミでヨロシク): two letters or more that do not stand in
+    it so, half of which do. A scream or Latin letters another reader makes something else of (はわん, あざとすぎ) are none."""
+    a, b = ("".join(c for c in unicodedata.normalize("NFKC", t) if c.isalnum()).translate(_TO_LARGE) for t in (seen, text))
+    held = sum(m.size for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks())
+    return len(a) >= 2 and a not in b and 2 * held >= len(a)
 
 
 def outvoted(mine: str, line: str, second: Callable[[], str]) -> str:
@@ -308,6 +384,112 @@ def seen_closer(mine: str, looks: Iterable[str], second: Callable[[], str], thir
     return written
 
 
+_REPEATED_KANA = re.compile(r"([ぁ-ゖァ-ヺ])\1+")
+
+
+def counted(mine: str, line: str, second: Callable[[], str]) -> str:
+    """mine, with a cry drawn out (やれエエエエエ) as long as the two other readers both count it (やれェエエエ):
+    the first reader puts in a letter or two too many. The size of the kana stays as it was read."""
+    def runs(text: str) -> dict[str, list[tuple[int, int]]]:
+        found: dict[str, list[tuple[int, int]]] = {}
+        for m in _REPEATED_KANA.finditer(text.translate(_TO_LARGE)):
+            found.setdefault(m[1], []).append(m.span())
+        return found
+
+    for letter, spans in runs(mine).items():
+        if len(spans) != 1 or spans[0][1] - spans[0][0] < 3:
+            continue
+        others = [runs(t).get(letter, []) for t in (line, second())]
+        if any(len(o) != 1 for o in others):
+            continue
+        (start, end), counts = spans[0], {b - a for (a, b), in others}
+        if len(counts) == 1 and (count := counts.pop()) != end - start:
+            mine = mine[:start] + (mine[start:end] + mine[end - 1] * count)[:count] + mine[end:]
+            break                                                       # places after it have moved
+    return mine
+
+
+def made_level(mine: str, looks: list[tuple[str, str, str]]) -> str:
+    """mine, with one of its lines as it reads once that line is cut alone and made level: letters that lean are taken for
+    others (フミコミ for コミコミ). looks are the readings of the first reader and of two others at several slants. Where
+    the first and another say the same new thing, more often than they say what mine has there, that is the text; which
+    letters of mine the line holds follows from a look that still reads them the old way."""
+    at = [i for i, c in enumerate(mine) if c.isalnum() and c != "ー"]
+    plain = "".join(mine[i] for i in at)
+    read = [["".join(c for c in unicodedata.normalize("NFC", t) if c.isalnum() and c != "ー") for t in look] for look in looks]
+    both = Counter(first for first, *others in read if first in others)
+    if not both:
+        return mine
+    new, times = both.most_common(1)[0]
+    if len(new) < 2 or new in plain:
+        return mine
+
+    def bare(text: str) -> str:
+        return "".join(c for c in unicodedata.normalize("NFD", text) if c not in "\u3099\u309a").translate(_TO_LARGE)
+
+    best = None
+    for old in {t for look in read for t in look if len(t) >= 2 and plain.count(t) == 1}:
+        a = b = 0
+        while a < min(len(old), len(new)) and old[a] == new[a]:
+            a += 1
+        while b < min(len(old), len(new)) - a and old[-1 - b] == new[-1 - b]:
+            b += 1
+        odd = max(len(old), len(new)) - a - b
+        if (len(old) - a - b and 0 <= len(new) - len(old) <= 1 and odd <= len(old) // 3 + 1 and both[old] < times
+                and bare(old) != bare(new) and (best is None or (odd, -len(old)) < best[0])):
+            start = plain.index(old)
+            best = (odd, -len(old)), at[start + a], at[start + len(old) - b - 1] + 1, new[a:len(new) - b]
+    return mine if best is None else mine[:best[1]] + best[3] + mine[best[2]:]
+
+
+def sign_before(mine: str, looks: Iterable[str]) -> str:
+    """The sign (⛋, ◇) that the line reader sees in front of the first letters of mine in most of its looks at them, ""
+    when it does not."""
+    looks = [t.strip() for t in looks]
+    seen = Counter(t[0] for t in looks if len(t) > 2 and unicodedata.category(t[0]) in ("So", "Sm", "Sk")
+                   and t[0] not in "♡♥♪♫~+=<>|" and mine.startswith(t[1:3]))
+    return seen.most_common(1)[0][0] if seen.total() > len(looks) / 2 else ""
+
+
+_OLD_NUMBER = re.compile(r"第([壱弐参肆伍])(?=[話章])")
+
+
+def line_agreed(mine: str, line: str, second: Callable[[], str]) -> str:
+    """mine, one long level line, with the letters inside it that two other readers both see otherwise, when those two
+    read the whole line alike (第肆話 for 第一課話, ブラナハ for ブラナバ). What they lack at either end was cut off, and what
+    they add may be a sign mine has (<, く): both stay as they are. An old numeral only the line reader knows (第弐話, seen as
+    第1話 and 第式話) is taken when the two others do not agree on it."""
+    def letters(text: str) -> tuple[str, list[int]]:
+        text = unicodedata.normalize("NFC", text)
+        at = [i for i, c in enumerate(text) if _WRITTEN.match(unicodedata.normalize("NFKC", c))]
+        return "".join(unicodedata.normalize("NFKC", text[i])[0] for i in at), at
+
+    def apart(text: str) -> set[int]:
+        """Where a blank stands between two kanji: the place of the second among the letters."""
+        return {len(letters(text[:m.start() + 1])[0]) for m in re.finditer(r"(?<=[一-鿿])[ \u3000]+(?=[一-鿿])", text)}
+
+    (a, at), (b, _) = letters(mine), letters(line)
+    if a == b and not apart(line) or len(b) < 4:
+        return mine
+    seen = second()
+    other = letters(seen)[0]
+    if b == other:
+        for kind, i, j, x, y in reversed(SequenceMatcher(None, a, b, False).get_opcodes()):
+            stutter = kind == "delete" and a[i:j] in (a[max(0, 2 * i - j):i], a[j:2 * j - i])      # 奇妙妙な
+            slip = kind == "replace" and (j - i == y - x <= 2 or i and j < len(a) and max(j - i, y - x) <= 2)
+            if slip or stutter and (j - i > 1 or i and j < len(a)):
+                mine = mine[:at[i]] + b[x:y] + mine[at[j - 1] + 1:]
+        again, at = letters(mine)
+        for i in sorted(apart(line) & apart(seen), reverse=True) if again == b else ():             # 変わりゆく心 変わらぬ心
+            if at[i] == at[i - 1] + 1:
+                mine = mine[:at[i]] + " " + mine[at[i]:]
+        return mine
+    number, own, theirs = _OLD_NUMBER.search(b), re.search("第(.)(?=[話章])", a), re.search("第(.)(?=[話章])", other)
+    if number and own and theirs and len({number[1], own[1], theirs[1]}) == 3 and number.start() == own.start():
+        mine = mine[:at[own.start(1)]] + number[1] + mine[at[own.start(1)] + 1:]
+    return mine
+
+
 def net_word(text: str, mean_prob: float, line: bool) -> bool:
     """Whether lettering only the safety net found is worth keeping. Strokes of the art read as one stray kana, so a
     single letter must be sure, and a bare line needs two letters with a kanji or three kana."""
@@ -344,7 +526,7 @@ def referee(kept: str, mine: str, theirs: str, third: str) -> str:
     It drops Latin letters (スウェットA, Bam), so it has no say where one is read, nor over a ッ at the end alone
     (ギャッ, ちっ): readers miss that small mark, or take it for ツ, more often than they make it up."""
     m, t, p = (re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", s)) for s in (mine, theirs, third))
-    if (not p or (p == m) == (p == t) or re.search(r"[A-Za-z]", m + t)
+    if (not p or (p == m) == (p == t) or re.search(r"[A-Za-z]", m + t) or m.isdigit() != t.isdigit()      # ヨロ, 30
             or re.sub("[っッツ]$", "", m) == re.sub("[っッツ]$", "", t)):
         return kept
     return mine if p == m else theirs

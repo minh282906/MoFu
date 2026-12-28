@@ -169,6 +169,7 @@ def merge_effects(found: list[tuple]) -> list[tuple]:
     as several boxes each holding part of it: boxes mostly over one another are joined. A much weaker box on
     a sure one adds nothing, and must not stretch it into the next panel."""
     kept: list[tuple] = []
+    found = [b for b in found if not _spans_two(b, found)]
     for box in sorted(found, key=lambda b: -b[4]):
         while True:
             for other in kept:
@@ -204,6 +205,25 @@ def merge_effects(found: list[tuple]) -> list[tuple]:
             kept.remove(other)                              # join, and see what the larger box now meets
             box = merged
     return [box[:4] for box in kept]
+
+
+def _spans_two(box: tuple, found: list[tuple]) -> bool:
+    """Whether box only runs from one effect to another like it further on (バタ, a stride away バタ): they stand most of
+    their own length apart, and each was seen by two detectors, or is as sure as box itself."""
+    groups: list[list[tuple]] = []
+    for b in found:
+        if b is not box and overlap_area(b, box) >= 0.7 * area(b) and area(b) <= 0.6 * area(box) and b[4] >= 0.3:
+            near = next((g for g in groups if overlap_area(g[0], b) >= 0.5 * min(area(g[0]), area(b))), None)
+            if near is None:
+                groups.append([b])
+            else:
+                near.append(b)
+    if len(groups) != 2 or any(len(g) < 2 and g[0][4] < 0.95 * box[4] for g in groups):
+        return False
+    a, b = (max(g, key=lambda x: x[4]) for g in groups)
+    # ピ and タ... down a slant are one word: two words of their own fill a good part of the box
+    return area(a) + area(b) >= 0.3 * area(box) and max(area(a), area(b)) <= 2 * min(area(a), area(b)) and any(
+        max(a[i], b[i]) - min(a[i + 2], b[i + 2]) >= 0.7 * min(a[i + 2] - a[i], b[i + 2] - b[i]) for i in (0, 1))
 
 
 def split_lumps(first: list[tuple], second: list[tuple], threshold: float) -> list[tuple]:
@@ -284,7 +304,11 @@ def page_order(boxes: list[tuple], detected: list[tuple], cut: list[tuple], heig
         panels = layout.fill_cut_with_detected(cut, detected, texts, height, width)
     else:
         panels = cut
-    ordered = reading_order(texts, panels)
+    beside = _beside_strip(texts, frames)
+    upright = [b[1] for b in beside if b[2] - b[0] < 1.5 * (b[3] - b[1])]
+    names = [b for b in beside if b[2] - b[0] >= 1.5 * (b[3] - b[1]) and b[3] <= min(upright, default=0)]   # the strip's title
+    ordered = (sorted(names, key=lambda b: b[1]) + reading_order([b for b in texts if b not in beside], panels)
+               + reading_order([b for b in beside if b not in names], []))
     for title in sorted(titles, key=lambda b: (b[1], -b[0])):
         first = titles[title]
         # before the row of panels it stands over; a column of its own (four-panel strips) is a row of one
@@ -305,6 +329,19 @@ def page_order(boxes: list[tuple], detected: list[tuple], cut: list[tuple], heig
             at -= 1
         ordered.insert(at, foot)
     return ordered, panels
+
+
+def _beside_strip(texts: list[tuple], frames: list[tuple]) -> list[tuple]:
+    """What stands left of the only four-panel strip of a page (four or more frames of one size, one under another):
+    a drawing in the margin, which is read after the whole strip."""
+    if len(frames) < 4:
+        return []
+    wide, tall = frames[0][2] - frames[0][0], frames[0][3] - frames[0][1]
+    if any(abs(f[0] - frames[0][0]) > 0.06 * wide or abs(f[2] - frames[0][2]) > 0.06 * wide
+           or abs(f[3] - f[1] - tall) > 0.12 * tall for f in frames):
+        return []
+    edge = min(f[0] for f in frames) + 0.06 * wide
+    return [b for b in texts if b[2] <= edge]
 
 
 def _flipped(box: tuple) -> tuple:
@@ -403,6 +440,13 @@ def _block_order(blocks: list[tuple], height: float, ch: float) -> list[int]:
                 and any(min(c[2], b[2]) - max(c[0], b[0]) >= 0.5 * min(c[2] - c[0], b[2] - b[0]) for c in over)
                 and any(c[2] <= d[0] and abs(c[1] - d[1]) < 2 * ch for c in over for d in over))
 
+    def pair_below(a: tuple, b: tuple) -> bool:
+        """a hangs close at the lower left of one bubble (c), and b opens a like pair with a block (d) on its own left, both wholly
+        below, with nothing across the line between: the upper two are read before the lower two."""
+        return all(e[3] <= b[1] or e[1] >= b[1] for e in group) and any(
+            0 <= c[0] - a[2] <= 1.5 * ch and c[1] + c[3] <= 2 * a[1] and a[1] < c[3] <= b[1] for c in group) and any(
+            a[2] <= d[0] and d[2] <= b[0] and b[1] <= d[1] < b[3] for d in group)
+
     def beside_an_earlier(a: tuple, b: tuple) -> bool:
         """b stands level with a block on its left that is itself read before a."""
         return any(c is not a and c is not b and b[0] >= c[2] and b[1] < c[3] and b[3] > c[1]
@@ -423,7 +467,7 @@ def _block_order(blocks: list[tuple], height: float, ch: float) -> list[int]:
                 shift = 0                               # an upright column as tall as its neighbour is no aside to it
             if -ch < lower < ch and a[2] - a[0] >= 2 * (a[3] - a[1]) and b[3] - b[1] > b[2] - b[0]:
                 shift = 0                               # a flat label close beside the column it belongs to
-            if (b[0] >= a[2] + shift and not next_row(a, b)
+            if (b[0] >= a[2] + shift and not next_row(a, b) and not (lower > 0 and pair_below(a, b))
                     and (right_first(a, b, lower) or beside_an_earlier(a, b))):
                 after[j].add(i)
                 indeg[i] += 1

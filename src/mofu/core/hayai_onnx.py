@@ -7,8 +7,12 @@ no logging, no downloading. Importing the original package would pull in torch.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import os
+import threading
+import unicodedata
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Tuple, Union
@@ -17,6 +21,18 @@ import numpy as np
 import onnxruntime as ort
 from PIL import Image
 from tokenizers import Tokenizer
+
+
+def joined_marks(text: str, probs: List[float]) -> Tuple[str, List[float]]:
+    """A letter and its voicing mark given one after the other (カ and U+3099) as the one letter they are (ガ), or a search
+    for it finds nothing. A mark on a letter that takes none (マ, あ) stays as it is printed."""
+    for n in range(len(text) - 1, 0, -1):
+        whole = unicodedata.normalize("NFC", text[n - 1:n + 1]) if text[n] in "\u3099\u309a" else ""
+        if len(whole) == 1:
+            if len(probs) == len(text):
+                probs = [*probs[:n - 1], min(probs[n - 1:n + 1]), *probs[n + 1:]]
+            text = text[:n - 1] + whole + text[n + 1:]
+    return text, probs
 
 
 @lru_cache(maxsize=16384)
@@ -130,17 +146,19 @@ class HayaiOnnx:
         suffix = "" if precision == "fp32" else f"_{precision}"
         self.prefill_sess = ort.InferenceSession(str(folder / f"hayai_prefill{suffix}.onnx"), options, providers=providers)
         self.decode_sess = ort.InferenceSession(str(folder / f"hayai_decode{suffix}.onnx"), options, providers=providers)
+        self._room = threading.Semaphore(max(2, (os.cpu_count() or 4) // 8))    # reads at once: more on a larger processor
+        self._seen: Dict[tuple, Tuple[List[int], List[float]]] = {}     # picture -> its tokens: checks share many cuts
 
     def read(self, image: Image.Image, max_new_tokens: int = 128) -> str:
-        return self._run_batch([image], "auto", max_new_tokens)[0]
+        return self._run_scored(image, max_new_tokens)[0]
 
     def read_scored(self, image: Image.Image, max_new_tokens: int = 128) -> Tuple[str, List[float]]:
         """Read one block and return (text, per-token greedy probabilities excluding special tokens)."""
-        return self._run_batch_scored([image], "auto", max_new_tokens)[0]
+        return self._run_scored(image, max_new_tokens)
 
     def read_lettered(self, image: Image.Image, max_new_tokens: int = 128) -> Tuple[str, List[float]]:
         """Read one block and return (text, the probability of each letter: that of the token it came in)."""
-        text, probs = self._run_batch_scored([image], "auto", max_new_tokens, by_letter=True)[0]
+        text, probs = self._run_scored(image, max_new_tokens, by_letter=True)
         start = len(text) - len(text.lstrip())
         return text.strip(), probs[start:start + len(text.strip())]
 
@@ -203,13 +221,30 @@ class HayaiOnnx:
         exp = np.exp(shifted)
         return exp[np.arange(logits.shape[0]), chosen] / np.sum(exp, axis=-1)
 
-    def _run_batch(self, images: List[Image.Image], max_patches: Union[int, str], max_new_tokens: int) -> List[str]:
-        return [text for text, _ in self._run_batch_scored(images, max_patches, max_new_tokens)]
+    def _run_scored(self, image: Image.Image, max_new_tokens: int, by_letter: bool = False) -> Tuple[str, List[float]]:
+        image = image.convert("RGB")
+        key = image.size, max_new_tokens, hashlib.sha256(image.tobytes()).digest()
+        read = self._seen.get(key)
+        if read is None:
+            with self._room:
+                read = self._seen[key] = self._run_batch([image], "auto", max_new_tokens)[0]
+            for old in list(self._seen)[:-256]:
+                self._seen.pop(old, None)
+        special = {self.meta[f"{name}_token_id"] for name in ("bos", "eos", "pad")}
+        kept = [(t, p) for t, p in zip(*read) if t not in special]
+        tokens, probs = [t for t, _ in kept], [p for _, p in kept]
+        text = self.tokenizer.decode(tokens, skip_special_tokens=True)
+        if by_letter:                           # a letter may take several tokens: it is there when the last of them is
+            letters: List[float] = []
+            for n, p in enumerate(probs, 1):
+                seen = self.tokenizer.decode(tokens[:n], skip_special_tokens=True).rstrip("\ufffd")
+                letters += [p] * (len(seen) - len(letters))
+            probs = letters
+        return joined_marks(text, probs)
 
-    def _run_batch_scored(
+    def _run_batch(
         self, images: List[Image.Image], max_patches: Union[int, str], max_new_tokens: int,
-        by_letter: bool = False,
-    ) -> List[Tuple[str, List[float]]]:
+    ) -> List[Tuple[List[int], List[float]]]:
         b = len(images)
         bos = self.meta["bos_token_id"]
         eos = self.meta["eos_token_id"]
@@ -259,16 +294,4 @@ class HayaiOnnx:
                     token_probs[j].append(float(step_probs[j]))
             unfinished &= ~done_now
 
-        special = {bos, eos, pad}
-        out: List[Tuple[str, List[float]]] = []
-        for seq, probs in zip(sequences, token_probs):
-            text = self.tokenizer.decode([t for t in seq if t not in special], skip_special_tokens=True)
-            kept_probs = [p for t, p in zip(seq, probs) if t not in special]
-            if by_letter:                       # a letter may take several tokens: it is there when the last of them is
-                kept, letters = [t for t in seq if t not in special], []
-                for n, p in enumerate(kept_probs, 1):
-                    seen = self.tokenizer.decode(kept[:n], skip_special_tokens=True).rstrip("\ufffd")
-                    letters += [p] * (len(seen) - len(letters))
-                kept_probs = letters
-            out.append((text, kept_probs))
-        return out
+        return list(zip(sequences, token_probs))

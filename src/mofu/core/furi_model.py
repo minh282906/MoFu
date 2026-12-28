@@ -16,6 +16,7 @@ import secrets
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -105,6 +106,7 @@ class FuriganaModel:
         self.device = ""
         self.why_cpu = ""
         self._last_card = ""
+        self._asking = threading.Lock()        # one question at a time: a failed one starts the server anew
         atexit.register(self.close)
 
     @property
@@ -189,6 +191,10 @@ class FuriganaModel:
 
     def ask(self, crop: Image.Image, prompt: str, max_tokens: int) -> str:
         """The model's answer to a prompt about a picture: "OCR:" reads the main text, "OCR2:" the small print."""
+        with self._asking:
+            return self._ask_now(crop, prompt, max_tokens)
+
+    def _ask_now(self, crop: Image.Image, prompt: str, max_tokens: int) -> str:
         img = crop.convert("RGB")
         orig_size = img.size
         scale = min(

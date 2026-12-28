@@ -549,6 +549,12 @@ class TestListedFurigana(unittest.TestCase):
         self.assertEqual(ruby.attach("生徒会にも!", ["にも"], lambda: "生徒会にも!", lambda: ["にも"], lambda: []),
                          "生徒会にも!")
 
+    def test_who_a_name_is_stands_over_the_whole_name(self) -> None:
+        for text, closer, marked in (("のよ...せい子", ["私"], "のよ...｜せい子《私》"), ("のよ...せい子", [], "のよ...せい子"),
+                                     ("私はせい子", ["私"], "私はせい子")):
+            with self.subTest(text=text, closer=closer):
+                self.assertEqual(ruby.attach(text, ["私"], lambda text=text: text, lambda closer=closer: closer, lambda: []), marked)
+
     def test_katakana_gloss_on_multiple_spots_prefers_dictionary_known_word(self) -> None:
         # Chap 41 004.jpeg #8: both 中山 and 吸収 appear in spots, but only 中山 reads ナカヤマ
         text = "そもそもどうやって中山に吸収させれば..."
@@ -1443,6 +1449,7 @@ class TestTables(unittest.TestCase):
 
     def test_a_column_of_short_lines_is_read_line_by_line(self):
         engine = LocalOcr.__new__(LocalOcr)
+        engine._line_helper = lambda: None
         def column(*starts):
             page = np.full((400, 150), 255, np.uint8)
             for k in range(8):
@@ -2126,6 +2133,31 @@ class BareKanjiTests(unittest.TestCase):
         for right in ("｜洞《ほら》ヶ｜峠《とうげ》さん", "｜鬼《おに》ヶ島", "三ヶ｜月《げつ》", "｜吉備《きび》津", "｜学校《がっこう》長"):
             self.assertEqual(ruby.whole_places(right), right)
 
+    def test_rare_kanji_the_first_reader_does_not_know(self):
+        def looks(*texts):
+            return [lambda t=t: t for t in texts]
+        text = "三途｜有太《ゆうた》16"
+        self.assertEqual(ruby.rarer_kanji(text, {2}, looks("三途 宥太16", "三途宥太16")), "三途｜宥太《ゆうた》16")
+        self.assertEqual(ruby.rarer_kanji(text, {2}, looks("三途宥太16", "三途有太16")), text)          # not at every margin
+        self.assertEqual(ruby.rarer_kanji(text, set(), looks("三途宥太16")), text)                     # never in doubt
+        self.assertEqual(ruby.rarer_kanji("｜一瞬《いっしゅん》で", {0}, looks("二瞬で", "二瞬で")), "｜一瞬《いっしゅん》で")
+
+    def test_furigana_read_with_nothing_else_in_sight(self):
+        def says(marked, *looks):
+            run = ruby.runs_in(marked, 0, 99)[0]
+            return ruby.alone_says(marked, run, [lambda t=t: t for t in looks])
+        self.assertEqual(says("｜七月《なつき》を", "ななつき", "ななつき", "ナナツキ"), "｜七月《ななつき》を")
+        self.assertEqual(says("｜李《い》｜美人《びじん》を", "りいびじん", "りびじん", "りびじん"), "｜李《り》｜美人《びじん》を")
+        self.assertEqual(says("｜李《い》｜美人《びじん》を", "りいびじん", "リリびじん", "りびじん", "りいびじん", "りびじん"),
+                         "｜李《り》｜美人《びじん》を")                                       # the second only at its own size
+        for kept, *looks in (("｜七月《なつき》を", "ななつき", "なつき"),                       # one reader sees it as it is
+                             ("｜李《い》｜美人《びじん》を", "りいびじん", "りびじん", "ひしん", "りいびじん", "りびじん"),  # each alone
+                             ("｜学校《がっこう》", "がつこう", "がつこう", "がつこう"),               # size only
+                             ("｜暴言《ぼうげん》", "ほうけん", "ほうけん", "ほうけん"),               # voicing marks only
+                             ("｜演劇部《えんげきぶ》", "えんげき", "えんげき", "えんげき"),           # cut short
+                             ("｜遅刻《ちこく》", "もこく", "もこく", "わこく")):                     # no way to read it
+            self.assertEqual(says(kept, *looks), kept)
+
     def test_a_look_that_differs_in_a_voicing_mark_alone_counts_for_the_word(self) -> None:
         from mofu.core import ruby
 
@@ -2151,6 +2183,11 @@ class BareKanjiTests(unittest.TestCase):
     def test_bare_word_takes_the_reading_two_more_looks_agree_on(self) -> None:
         from mofu.core import ruby
 
+        name = ["きとういちろう"]                                      # the reading beside it again, misread
+        self.assertEqual(ruby.seen_twice("超人/キーパー｜佐藤一郎《さとういちろう》", name, name, set()),
+                         "超人/キーパー｜佐藤一郎《さとういちろう》")
+        wide = ["がっ たい ち か ら"]                                 # set wide: three pieces over one word
+        self.assertEqual(ruby.seen_twice('"｜合体《がったい》"する能力!?', wide, wide, set()), '"｜合体《がったい》"する｜能力《ちから》!?')
         self.assertEqual(ruby.seen_twice("恋マヴで｜葵《あおい》たん", ["こい", "あおい"], ["こい", "あおい"], set()),
                          "｜恋《こい》マヴで｜葵《あおい》たん")
         self.assertEqual(ruby.seen_twice("恋マヴで｜葵《あおい》たん", ["こい", "あおい"], ["あおい"], set()),
