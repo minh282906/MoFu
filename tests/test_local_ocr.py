@@ -1359,6 +1359,7 @@ class TestV020Upgrades(unittest.TestCase):
                                         ("ガタン", ("ガタガタン", "ガタッ"), ("ガタガタン",) * 3, "ガタン"),
                                         ("早乙女ェ", ("早で女ェ",) * 2, ("早で女ェ",) * 3, "早乙女ェ")):
             ocr, vlm, own = LocalOcr(), iter(seen), iter(reads)
+            ocr._unsure_effect = lambda _, text, *a: text              # has a test of its own
             ocr._seen_by_vlm = lambda *_, vlm=vlm: next(vlm)
             ocr._read_scored = lambda _, own=own: (next(own), [0.5])
             self.assertEqual(ocr._effect_closer(Image.new("RGB", (90, 90)), text, (20, 20, 60, 60), True, None), kept)
@@ -1369,6 +1370,7 @@ class TestV020Upgrades(unittest.TestCase):
                                         ("ニケホ", ["ケホ", "ケホ"], ["ニケホ"] * 3, "ケホ"),
                                         ("ドドド", ["ドド", "ドド"], ["ドドド"] * 3, "ドドド")):
             ocr, vlm, own = LocalOcr(), iter(seen), iter(reads)
+            ocr._unsure_effect = lambda _, text, *a: text              # has a test of its own
             ocr._seen_by_vlm = lambda *_, vlm=vlm: next(vlm)
             ocr._read_scored = lambda _, own=own: (next(own), [0.9])
             with self.subTest(text=text, reads=reads):
@@ -1415,6 +1417,35 @@ class TestV020Upgrades(unittest.TestCase):
         self.assertEqual(ocr._above_row((0, 153, 91, 198), found), 1)
         self.assertIsNone(ocr._above_row((5, 5, 9, 9), found))
 
+    def test_effect_the_reader_is_never_sure_of(self) -> None:
+        ocr, page, box = LocalOcr(), Image.new("RGB", (300, 300), "white"), (50, 50, 170, 280)
+        pool = mock.Mock(submit=lambda work, *a: mock.Mock(result=lambda: work(*a)))
+        for text, looks, prob, seen, blurred, kept in (
+                ("あううう", ["あううう", "あううう", "ぬぅっ"], 0.3, ["ぬぅううう"] * 2, "", "ぬぅううう"),
+                ("あううう", ["あううう", "あううう", "ぬぅっ"], 0.6, ["ぬぅううう"] * 2, "", "あううう"),
+                ("ハっ", ["ハ", "ハ", "ハァー"], 0.4, ["ハァー"] * 2, "", "ハっ"),
+                ("ドドド", ["ド"] * 3, 0.3, ["ギッ", ""], "ギュ", "ギュ"),
+                ("ふい", ["フ", "TIM", "ッ"], 0.2, ["", "ふい"], "ぶい", "ふい")):
+            reads, sights = iter(looks), iter(seen)
+            ocr._read_scored = lambda _, reads=reads, prob=prob: (next(reads), [prob])
+            ocr._seen_by_vlm = lambda *_, sights=sights: next(sights)
+            ocr._vlm_text = lambda _, blurred=blurred: blurred
+            with self.subTest(text=text, prob=prob):
+                self.assertEqual(ocr._unsure_effect(page, text, box, pool), kept)
+
+    def test_same_sound_twice_in_two_columns(self) -> None:
+        ocr = LocalOcr()
+        ocr._read_scored = lambda _: ("ハア", [0.9])
+        ocr._seen_by_vlm = lambda *_: "ハァ"
+        ocr._near = lambda image, *_: image
+        for lower, kept in ((30, ["ハァ", "ハァ"]), (0, ["ハアハア"])):          # level columns may be one word
+            page = Image.new("RGB", (200, 200), "white")
+            for x, y in ((21, 21), (55, 21 + lower)):
+                page.paste("black", (x, y, x + 28, y + 56))
+            box = (20, 20, 84, 78 + lower)
+            with self.subTest(lower=lower):
+                self.assertEqual([e[0] for e in ocr._part_breaths(page, [("ハアハア", box, True)], None)], kept)
+
     def test_row_of_one_sound_runs_behind_a_head(self) -> None:
         ocr, page = LocalOcr(), Image.new("RGB", (900, 200))
         entry, longer = ("ゴゴゴ", (110, 8, 340, 78), True), (111, 6, 414, 80)
@@ -1438,6 +1469,86 @@ class TestV020Upgrades(unittest.TestCase):
             ocr._read_scored = lambda _, own=own: (next(own), [0.5])
             with self.subTest(looks=looks, said=said):
                 self.assertEqual(ocr._flat_closer(page, first, box, False, None), kept)
+
+    def test_an_effect_that_starts_with_a_small_tsu_finds_its_first_letter(self) -> None:
+        ocr, page, end = LocalOcr(), Image.new("RGB", (1500, 1700)), ("ッス!", (853, 1108, 1441, 1650), True)
+        ocr._row_quads, ocr.furigana = {}, True
+        ocr._moji_seen = [(0, 753, 446, 1566, 0.47, "sfx")]
+        both = (0, 753, 1441, 1650)
+        for looks, kept in ((["ゴッ", "ゴッ!", "ゴッ"], ("ゴッ!", both, True)), (["ゴッ", "グゴー", "ゴッ"], end)):
+            own = iter(looks)
+            ocr._seen_by_vlm = lambda *_, own=own: next(own)
+            with self.subTest(looks=looks):
+                self.assertEqual(ocr._far_letter(page, end, [end], None), kept)
+        ocr._seen_by_vlm = lambda *_: "ゴッ"
+        self.assertEqual(ocr._far_letter(page, end, [end, ("ド", (0, 753, 440, 1560), True)], None), end)       # it is an effect of its own
+
+    def test_a_leaning_laugh_is_counted_set_straight(self) -> None:
+        ocr, page, laugh = LocalOcr(), Image.new("RGB", (400, 400)), ("アハハ", (220, 127, 292, 309), True)
+        ocr._row_quads, ocr.furigana = {}, True
+        ocr._moji_seen = [(216, 119, 286, 252, 0.69, "sfx")]
+        full = ("アハハハ...", (216, 119, 286, 252), True)
+        for looks, kept in ((["アム", "アハハハ…", "アハハハ…", "アハハハ…", "アハハ"], full), (["アハハ", "アム", "ア", "アハハハ…", "アハハハ…"] * 2, laugh),
+                            (["イヒヒ"] * 10, laugh)):
+            own = iter(looks)
+            ocr._line_helper = lambda own=own: mock.Mock(read=lambda _: next(own))
+            with self.subTest(looks=looks):
+                self.assertEqual(ocr._leaning_laugh(page, laugh), kept)
+        ocr._line_helper = lambda: mock.Mock(read=lambda _: "ドキドキ…")
+        self.assertEqual(ocr._leaning_laugh(page, ("ドキ", laugh[1], True)), ("ドキ", laugh[1], True))
+
+    def test_strokes_no_other_reader_sees_are_no_effect(self) -> None:
+        ocr, page, box = LocalOcr(), Image.new("RGB", (300, 300)), (100, 100, 160, 160)
+        ocr._row_quads, ocr.furigana = {}, True
+        for text, vlm, line, moji, gone in (("ハハ", "ワン", "Dン", 0.5, True), ("ハハ", "ハハ", "Dン", 0.5, False), ("へっ", "ひひひ", "っうっ", 0, True),
+                                            ("ブッ", "ズンッ", "", 0.5, False), ("ナナナ", "ナナナ", "十+十", 0.5, True), ("ナナ", "ナナ", "ナナ", 0.5, False)):
+            ocr._moji_seen = [(*box, moji, "sfx")] if moji else []
+            ocr._read_scored = lambda _: ("ッ", [0.3])
+            ocr._seen_by_vlm = lambda *_, vlm=vlm: vlm
+            ocr._line_helper = lambda line=line: mock.Mock(read=lambda _: line)
+            with self.subTest(text=text):
+                self.assertEqual(ocr._nobody_sees(page, (text, box, True), None), gone)
+
+    def test_faint_lettering_the_first_reader_is_sure_of_stays(self) -> None:
+        ocr, page, entry = LocalOcr(), Image.new("RGB", (300, 300)), ("ヨロ...", (100, 100, 160, 160), True)
+        ocr._row_quads, ocr.furigana, ocr._moji_seen = {}, True, []
+        ocr._line_helper = lambda: mock.Mock(read=lambda _: "30…")
+        for mine, moji, gone in (("ヨロ...", 0.4, False), ("ッ", 0.4, True), ("ヨロ...", 0, True)):
+            ocr._moji_seen = [(*entry[1], moji, "sfx")] if moji else []
+            own = iter(["ヨロ...", "30...", "30..."])
+            ocr._seen_by_vlm = lambda *_, own=own: next(own)
+            ocr._read_scored = lambda _, mine=mine: (mine, [0.9])
+            with self.subTest(mine=mine, moji=moji):
+                self.assertEqual(ocr._nobody_sees(page, entry, None), gone)
+
+    def test_a_letter_under_a_dotted_screen(self) -> None:
+        ocr = LocalOcr()
+        for mine, line, text in (("満", "満", "満"), ("立", "満", ""), ("", "", "")):
+            ocr._read_scored = lambda _, mine=mine: (mine, [0.9])
+            ocr._line_helper = lambda line=line: mock.Mock(read=lambda _: line)
+            with self.subTest(mine=mine):
+                self.assertEqual(ocr._through_screen(Image.new("RGB", (80, 80))), text)
+
+    def test_the_mark_of_a_long_line_is_read_near(self) -> None:
+        ocr, page = LocalOcr(), Image.new("RGB", (1100, 1400))
+        ocr._row_quads, ocr.furigana = {}, True
+        entry = ("●｜灰宮先輩《はいみやせんぱい》のイラストも満載です", (1000, 28, 1045, 1308), False)
+        ocr._line_helper = lambda: mock.Mock(read=lambda _: "")
+        for near, mark in (("◆灰宮先", "◆"), ("◆灰白先", "●"), ("の灰宮先", "●")):
+            ocr._read_scored = lambda _, near=near: (near, [0.9])
+            with self.subTest(near=near):
+                self.assertEqual(ocr._sign_before(page, entry), mark + entry[0][1:])
+
+    def test_the_reading_beside_a_latin_letter(self) -> None:
+        ocr, page, box = LocalOcr(), Image.new("RGB", (1100, 1400)), (1000, 28, 1045, 1308)
+        ocr._row_quads, ocr.furigana = {}, True
+        line = "｜先生公式《せんせいこうしき》X(｜旧《きゅう》ツイッター)はこちら!"
+        for looks, said in (([["きゅう"], ["こうしきエックス きゅう"], ["しきエックス"]], line.replace("X", "｜X《エックス》")), ([["きゅう"]] * 8, line),
+                            ([["しきエンス"], ["しきエックス"], [], []] + [[]] * 4, line)):
+            own = iter(looks)
+            ocr._furi = mock.Mock(readings=lambda _, own=own: next(own))
+            with self.subTest(looks=looks):
+                self.assertEqual(ocr._letter_said(page, box, line), said)
 
     def test_order_of_a_strip_and_of_two_pairs(self) -> None:
         from mofu.core.boxes import page_order, reading_order
@@ -2523,6 +2634,36 @@ class TestV025Fixes(unittest.TestCase):
         beside = (165, 200, 225, 400)
         self.assertEqual(reading_order([upper, beside], page), [beside, upper])   # side by side: right first
 
+    def test_a_panel_seen_too_short_is_taken_from_the_smaller_page(self) -> None:
+        from mofu.core import panels
+        from mofu.core.boxes import page_order
+        left = [(65, 423, 339, 616), (64, 636, 339, 787), (65, 806, 339, 1015)]
+        short, whole, corner = (174, 5, 768, 738), (345, 0, 764, 1090), (63, 0, 384, 407)
+        name, perfect, rich, world = (665, 56, 720, 213), (84, 262, 132, 389), (378, 818, 456, 1038), (82, 822, 131, 999)
+        texts = [name, perfect, rich, world]
+        mended = panels.mend_cut_short([*left, short], [*left, whole, corner], texts)
+        self.assertEqual(mended, [*left, whole])
+        ordered, _ = page_order(texts, mended, [(0, 0, 768, 1092)], 1092, 768, [*left, short, corner])
+        self.assertEqual(ordered, [name, rich, perfect, world])
+        # every text already lies in a panel: nothing is touched
+        self.assertEqual(panels.mend_cut_short([*left, short], [*left, whole, corner], [name, world]), [*left, short])
+
+    def test_looking_at_the_smaller_page_for_panels_changes_nothing_else(self) -> None:
+        from unittest.mock import patch
+        ocr = LocalOcr(Path("missing"))
+        ocr._detected_panels, ocr._doubtful_panels, ocr._parts_seen = [(1, 1, 9, 9)], [(2, 2, 9, 9)], ["part"]
+
+        def look(image, floor, used):
+            self.assertEqual(used.imgsz, 640)
+            ocr._detected_panels, ocr._doubtful_panels = [(0, 0, 50, 50)], []
+            ocr._parts_seen += ["other"]
+            return []
+
+        with patch.object(ocr, "_yolo", look):
+            self.assertEqual(ocr._panels_when_small(Image.new("RGB", (60, 60)), ocr.settings), [(0, 0, 50, 50)])
+        self.assertEqual((ocr._detected_panels, ocr._doubtful_panels, ocr._parts_seen),
+                         ([(1, 1, 9, 9)], [(2, 2, 9, 9)], ["part"]))
+
     def test_sort_detected_panels_slanted_gutter(self) -> None:
         from mofu.core import panels
 
@@ -2726,12 +2867,42 @@ class TestV025Fixes(unittest.TestCase):
             cm.__enter__.return_value = resp
             return cm
 
-        with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        with mock.patch("mofu.core.furi_model._open", side_effect=fake_urlopen):
             big = Image.new("RGB", (3200, 2400), "white")
             self.assertEqual(fm.ask(big, "OCR2:", 100), "ok")
         w, h = captured["size"]
         self.assertLessEqual(max(w, h), 1600)
         self.assertLessEqual(w * h, 1_205_000)
+
+    def test_a_hanging_connection_is_given_up_soon_but_a_slow_answer_is_awaited(self) -> None:
+        import socket
+        import threading
+        import time
+        import urllib.error
+
+        from mofu.core import furi_model
+
+        def answer_late(server: socket.socket) -> None:
+            link, _ = server.accept()
+            link.recv(4096)
+            time.sleep(0.6)
+            link.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+            link.close()
+
+        with mock.patch.object(furi_model, "CONNECT_SECONDS", 0.2):
+            with socket.create_server(("127.0.0.1", 0)) as server:
+                threading.Thread(target=answer_late, args=(server,), daemon=True).start()
+                with furi_model._open(f"http://127.0.0.1:{server.getsockname()[1]}/", timeout=10) as answer:
+                    self.assertEqual(answer.read(), b"ok")
+            waited: list = []
+
+            def hang(address: tuple, timeout: float, *_: object) -> None:
+                waited.append(timeout)
+                raise TimeoutError("timed out")
+
+            with mock.patch("socket.create_connection", hang), self.assertRaises(urllib.error.URLError):
+                furi_model._open("http://127.0.0.1:9/", timeout=10)
+            self.assertEqual(waited, [0.2])
 
     def test_ruby_katakana_base_jukujikun_and_small_tsu_fix(self) -> None:
         from mofu.core import ruby

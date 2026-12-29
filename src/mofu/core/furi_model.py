@@ -8,6 +8,7 @@ from __future__ import annotations
 import atexit
 import base64
 import ctypes
+import http.client
 import io
 import json
 import math
@@ -35,7 +36,8 @@ SERVER = Path("llama") / ("llama-server.exe" if sys.platform == "win32" else "ll
 COMMIT_NEEDED_GB = 3.3          # measured: the server takes about 3.1 GB
 START_SECONDS = 120
 ASK_SECONDS = 120
-MAX_IMAGE_PIXELS = 900_000      # keeps visual tokens safely below -c 4096 on high-res pages
+CONNECT_SECONDS = 3             # on this computer it takes none; now and then Windows leaves one hanging for 21
+MAX_IMAGE_PIXELS = 650_000      # 0.4 GB of graphics memory; 900_000 took 1.1 and, on a full card, 24 s or an error 500
 MAX_IMAGE_SIDE = 1200
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -95,6 +97,26 @@ def _end_with_this_program(process: subprocess.Popen) -> None:
         kernel.CloseHandle(job)
         return
     process._job = job                                              # the handle lives as long as the process object
+
+
+class _QuickConnection(http.client.HTTPConnection):
+    """Gives up soon on a connection that hangs, yet waits as long as asked for the answer."""
+
+    def connect(self) -> None:
+        patience, self.timeout = self.timeout, CONNECT_SECONDS
+        try:
+            super().connect()
+        finally:
+            self.timeout = patience
+        self.sock.settimeout(patience)
+
+
+class _QuickHandler(urllib.request.HTTPHandler):
+    def http_open(self, req: urllib.request.Request) -> http.client.HTTPResponse:
+        return self.do_open(_QuickConnection, req)
+
+
+_open = urllib.request.build_opener(_QuickHandler).open
 
 
 class FuriganaModel:
@@ -186,7 +208,7 @@ class FuriganaModel:
         request = urllib.request.Request(
             self._address + "/v1/chat/completions", json.dumps(body).encode(),
             {"Content-Type": "application/json", "Authorization": f"Bearer {self._key}"})
-        with urllib.request.urlopen(request, timeout=ASK_SECONDS) as answer:
+        with _open(request, timeout=ASK_SECONDS) as answer:
             return json.load(answer)["choices"][0]["message"]["content"]
 
     def ask(self, crop: Image.Image, prompt: str, max_tokens: int) -> str:

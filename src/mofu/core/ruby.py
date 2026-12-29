@@ -13,7 +13,7 @@ import json
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from difflib import SequenceMatcher
 from functools import lru_cache, partial
 from pathlib import Path
@@ -381,7 +381,9 @@ def _listed_words(listed: list[str], text: str, line_nums: bool = False) -> list
             w = w.strip(".,。、・!?！？「」『』()（）")
             if not w:
                 continue
-            if LISTED.match(w) or (LISTED_KANJI.match(w) and len(w) <= 6 and w not in text and KANJI.search(w)):
+            if LATIN.search(text) and (m := re.fullmatch("([ぁ-ゖ]{2,})([ァ-ヺー]{3,})", w)):        # over 先生公式X
+                out += [(p, ln) if line_nums else p for p in m.groups()]
+            elif LISTED.match(w) or (LISTED_KANJI.match(w) and len(w) <= 6 and w not in text and KANJI.search(w)):
                 out.append((w, ln) if line_nums else w)
     return out
 
@@ -1508,6 +1510,30 @@ def as_beside(texts: list[str]) -> list[str]:
         return text
 
     return [mended(t) for t in texts]
+
+
+def name_between(marked: str, looks: Iterable[list[str]]) -> str:
+    """marked, with the one name the dictionary cannot read, left bare or in part (梅《ばい》婕姉), read as what stands in the listed
+    readings between those of the words before and after it, when two looks have the same there."""
+    plain, marks = MARKED.sub(r"\1", marked), _marks_in(marked)
+    on = {i for (a, b), _ in marks for i in range(a, b)}
+    lacking = [m.span() for m in KANJI.finditer(plain) if not set(range(*m.span())) <= on]
+    if len(lacking) != 1 or lacking[0][1] - lacking[0][0] < 2 or len(marks) < 3:
+        return marked
+    start, end = lacking[0]
+    before, after = "".join(r for (_, b), r in marks if b <= start), "".join(r for (a, _), r in marks if a >= end)
+    seen: set[str] = set()
+    for look in looks:
+        all_said = "".join("".join(look).split())
+        said = all_said[len(before):len(all_said) - len(after)]
+        if before + said + after != all_said or not re.fullmatch("[ぁ-ゖー]+", said) or not end - start < len(said) <= 4 * (end - start):
+            continue
+        if said in seen:
+            for (a, b), reading in sorted([*(m for m in marks if m[0][1] <= start or m[0][0] >= end), ((start, end), said)], reverse=True):
+                plain = f"{plain[:a]}｜{plain[a:b]}《{reading}》{plain[b:]}"
+            return plain
+        seen.add(said)
+    return marked
 
 
 def seen_twice(marked: str, first: list[str], second: list[str], elsewhere: set[str]) -> str:

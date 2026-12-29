@@ -18,16 +18,17 @@ import sys
 import threading
 import time
 import unicodedata
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from functools import lru_cache, partial
-from itertools import permutations
+from itertools import groupby, permutations
 from pathlib import Path
 from typing import Any, Callable
 
 import cv2
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 
 from mofu.core import model_packs, ruby
 from mofu.core import panels as layout
@@ -327,6 +328,7 @@ class LocalOcr:
         self._skip_tighten: list[tuple] = []
         self._detected_panels: list[tuple[int, int, int, int]] = []
         self._doubtful_panels: list[tuple[int, int, int, int]] = []
+        self._small_panels: list[tuple[int, int, int, int]] = []       # as seen on the smaller page
 
     @property
     def ready(self) -> bool:
@@ -1649,6 +1651,7 @@ class LocalOcr:
             try:
                 effects += [box[:5] for box in self._yolo(image, used.sfx_conf, replace(used, imgsz=WIDE_VIEW))
                             if box[5] != TEXT_CLASS]
+                self._small_panels = self._detected_panels
             finally:
                 self._detected_panels, self._doubtful_panels = saved_panels
         return [box for box in text if box[4] > used.conf], [box[:4] for box in text], effects
@@ -2012,6 +2015,16 @@ class LocalOcr:
         self._doubtful_panels = layout.dedup_detected_panels(raw, 0.10)
         return [b for b in raw if b[5] in (TEXT_CLASS, 1)]
 
+    def _panels_when_small(self, image: Image.Image, used: DetectSettings) -> list[tuple[int, int, int, int]]:
+        """The panels as seen on the smaller page, leaving everything else found on the page as it was."""
+        saved = self._detected_panels, self._doubtful_panels, self._parts_seen
+        self._parts_seen = []
+        try:
+            self._yolo(image, used.sfx_conf, replace(used, imgsz=WIDE_VIEW))
+            return self._detected_panels
+        finally:
+            self._detected_panels, self._doubtful_panels, self._parts_seen = saved
+
     def _read_blocks(self, image: Image.Image, settings: DetectSettings | None = None,
                      region_check: bool = False) -> list[tuple[str, tuple, bool]]:
         """[(text, box in image pixels, is a sound effect)]: the text in reading order, then the effects."""
@@ -2021,6 +2034,7 @@ class LocalOcr:
         self._heading_splits = {}
         self._detected_panels = []
         self._doubtful_panels = []
+        self._small_panels = []
         self._parts_seen = []
         self._parted = []
         self._page_lines = []
@@ -2060,6 +2074,12 @@ class LocalOcr:
                     refined += parts
             boxes = refined
             blockers += boxes                      # so that a split column's crop stops short of the next
+        if not region_check:
+            small_panels = self._small_panels
+            if (not self.sfx and used.detector.startswith("yolo") and used.imgsz > WIDE_VIEW
+                    and detected_panels and layout.outside_all(boxes, detected_panels)):
+                small_panels = self._panels_when_small(image, used)       # the look for effects was not made
+            detected_panels = layout.mend_cut_short(detected_panels, small_panels, boxes)
         xy_panels = layout.panels_in_reading_order(gray)
         in_order, panels = page_order(boxes, detected_panels, xy_panels, *gray.shape[:2], doubtful_panels)
         ordered_boxes: list[tuple] = []
@@ -2285,6 +2305,10 @@ class LocalOcr:
             self._drop_label_letters(image, read_from, pool, found)
             self._place_labels(found, lambda new: page_order(
                 boxes + new, detected_panels, xy_panels, *gray.shape[:2], doubtful_panels)[0])
+            if self.furigana and any("《" in e[0] for e in found):        # a word the net found has furigana too (殺《ころ》)
+                found = [(pool.submit(self._furigana, image, gray, e[1], e[0]).result(), *e[1:])
+                         if isinstance(e, tuple) and not e[2] and e[1] not in self._row_quads and "《" not in e[0]
+                         and "\n" not in e[0] and ruby.KANJI.search(e[0]) else e for e in found]
             self._page_numbers(image, gray, pool, found)
             self._file_effects(found)                  # last, or the first detector's view would file them back
             found = [e for e in found if (not is_folio(e[0], e[1], panels, gray) and not self._drawing_as_letter(image, e, pool)
@@ -2295,14 +2319,21 @@ class LocalOcr:
                 found = self._part_breaths(image, [(self._flat_closer(image, *e, pool), *e[1:]) for e in found], pool)
             found = self._repeated_by_columns(image, gray, found, pool)
             if pool is not None:
-                found = [self._longer_row(image, e, found, pool) if e[2] else e for e in found]
+                found = [self._far_letter(image, self._longer_row(image, e, found, pool), found, pool) if e[2] else e for e in found]
                 found = [(self._effect_closer(image, *e, pool) if e[2] else e[0], *e[1:]) for e in found]
                 found = [(cry_vowels_small(self._small_tsu_effect(image, e, self._made_level(image, e, pool)),
                                            self._closer_looks(image, e[1]), partial(self._seen_by_vlm, image, e[1], pool)), *e[1:])
                          for e in found]
-                found = [(self._sign_before(image, e), *e[1:]) for e in found]
+                found = [self._leaning_laugh(image, e) if e[2] else e for e in found]
+                found = [(self._sign_before(image, e), *e[1:]) for e in found
+                         if not (e[2] and e[1] not in self._row_quads and (no_sound(e[0]) or self._nobody_sees(image, e, pool)))]
             if self.furigana and pool is not None:
                 found = [self._furigana_alone(image, (self._rarer_kanji(image, e[0], e, pool), *e[1:]), pool) for e in found]
+                found = [e if e[2] or e[1] in self._row_quads else (
+                    pool.submit(self._letter_said, image, e[1], e[0]).result(), *e[1:]) for e in found]
+                found = [e if e[2] or "《" not in e[0] else (ruby.name_between(e[0], (
+                    pool.submit(self._furi.readings, self._near(image, e[1], pad)).result() for pad in (6, 10, 14, 18, 24))), *e[1:])
+                         for e in found]
         return self._join_rows(image, self._join_spread(image, self._join_letters(image, [tuple(entry) for entry in found])))
 
     def _fill_bare(self, image: Image.Image, gray: np.ndarray, found: list) -> None:
@@ -2340,6 +2371,27 @@ class LocalOcr:
             self._bare_made_small(image, gray, entry, found)
             entry[0] = self._kanji_by_line_reader(image, gray, entry[1], entry[0])
         self._furigana_used()
+
+    def _letter_said(self, image: Image.Image, box: tuple, marked: str) -> str:
+        """marked, one long column, with the katakana printed beside a lone Latin letter after a word (公式X, エックス): too small to be
+        listed with the whole line, two of four looks at that stretch alone, at twice the size, must list it."""
+        x1, y1, x2, y2 = (int(v) for v in box[:4])
+        plain = ruby.MARKED.sub(r"\1", marked)
+        if y2 - y1 < 0.6 * len(plain) * (x2 - x1) or "\n" in marked:
+            return marked
+        # the box may run on over a name in small print after the text: then a letter is as high as the column is wide, less its furigana
+        for m, pitch in ((m, p) for m in re.finditer(r"》([A-ZＡ-Ｚ])(?![A-Za-zＡ-Ｚａ-ｚ])", marked)
+                         for p in ((y2 - y1) / len(plain), 0.65 * (x2 - x1))):
+            middle = y1 + (len(ruby.MARKED.sub(r"\1", marked[:m.start(1)])) + 0.5) * pitch
+            said: list[str] = []
+            for reach in (3, 4, 5, 6):
+                crop = image.crop((max(0, x1 - 8), max(0, int(middle - reach * pitch)), min(image.width, x2 + 30), int(middle + 2.5 * pitch)))
+                look = "".join("".join(self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))).split())
+                words = re.findall(r"(?<=[ぁ-ゖ])[ァ-ヺ][ァ-ヺー]+", look)
+                if len(words) == 1 and words[0] in said:
+                    return f"{marked[:m.start(1)]}｜{m[1]}《{words[0]}》{marked[m.end(1):]}"
+                said += words
+        return marked
 
     def _bare_made_small(self, image: Image.Image, gray: np.ndarray, entry: list, found: list) -> None:
         """The furigana of large letters is passed over too (土屋 加奈子 on a card, a caption as high as the page): what two
@@ -2758,6 +2810,13 @@ class LocalOcr:
         text, helper = entry[0], self._line_helper()
         x1, y1, x2, y2 = (int(v) for v in entry[1][:4])
         plain = ruby.MARKED.sub(r"\1", text)
+        if plain[:1] in _LIST_LEAD and not entry[2] and entry[1] not in self._row_quads and len(plain) >= 12 and "\n" not in plain:
+            # in a long line the mark is too small to tell ● from ◆: looked at again with the first letters alone
+            reach = 5 * min(x2 - x1, y2 - y1)
+            end = (x2, y1 + reach) if x2 - x1 < y2 - y1 else (x1 + reach, y2)
+            near = {self._read_scored(image.crop((max(0, x1 - p), max(0, y1 - p), end[0] + p, end[1])))[0][:3] for p in (0, 3, 8)}
+            if len(near) == 1 and (seen := near.pop())[1:] == plain[1:3] and seen[0] in _LIST_LEAD:
+                return text.replace(plain[0], seen[0], 1)
         if (entry[2] or entry[1] in self._row_quads or helper is None or len(plain) < 3 or not plain[0].isalnum() or "\n" in plain
                 or max(x2 - x1, y2 - y1) < 0.55 * len(plain) * min(x2 - x1, y2 - y1)):
             return text
@@ -2834,8 +2893,42 @@ class LocalOcr:
                 if gap >= 0.9 * min(min(p[2] - p[0], p[3] - p[1]) for p in parts) and all(large(t) * 2 == both for t in texts):
                     parted += [(t.replace("…", "..."), p, True) for t, p in zip(texts, parts, strict=True)]
                     continue
+            elif entry[2] and (twins := self._twin_columns(image, entry, large, pool)):
+                out += twins
+                continue
             out.append(entry)
         return out + parted
+
+    def _twin_columns(self, image: Image.Image, entry: Any, large: Callable[[str], str], pool: ThreadPoolExecutor) -> list:
+        """One box over the same sound twice (ハァ ハァ), in two upright columns a step apart in height: both, the right one
+        first, when both readers see the whole sound in either column alone. [] for anything else."""
+        said, (x1, y1, x2, y2) = large(entry[0]), (int(v) for v in entry[1][:4])
+        word, wide = said[:len(said) // 2], x2 - x1
+        if len(word) not in (2, 3) or word * 2 != said or len(set(word)) < 2 or wide < 24 or wide >= 1.6 * (y2 - y1):
+            return []
+        dark = np.asarray(image.crop((x1, y1, x2, y2)).convert("L")) < 110
+        middle = range(int(0.35 * wide), int(0.65 * wide) + 1)
+        cut = min(middle, key=lambda x: int(dark[:, x:x + 2].sum()))
+        sides = []
+        for left, right in ((0, cut), (cut + 1, wide)):
+            inked = [int(n) > 0.12 * wide / 2 for n in dark[:, left:right].sum(axis=1)]      # the longest run: art shows too
+            runs, at = [], 0
+            for on, run in groupby(inked):
+                runs.append((sum(1 for _ in run), at, on))
+                at += runs[-1][0]
+            length, top, _ = max((r for r in runs if r[2]), default=(0, 0, False))
+            if not length:
+                return []
+            sides.append((x1 + left, y1 + top, x1 + right, y1 + top + length))
+        a, b = sides
+        tall = min(s[3] - s[1] for s in sides)
+        if (any(s[3] - s[1] < 1.3 * (s[2] - s[0]) for s in sides) or (a[1] - b[1]) * (a[3] - b[3]) <= 0
+                or min(abs(a[1] - b[1]), abs(a[3] - b[3])) < 0.25 * tall):
+            return []
+        texts = [self._seen_by_vlm(image, s, pool) for s in sides]
+        if any(large(t) != word or large(self._read_scored(self._near(image, s, 2))[0]) != word for t, s in zip(texts, sides, strict=True)):
+            return []
+        return [(texts[1], b, True), (texts[0], a, True)]
 
     def _flat_closer(self, image: Image.Image, text: str, box: tuple, sfx: bool, pool: ThreadPoolExecutor) -> str:
         """A flat line (ライプよかった皿様 on a poster) as two looks of three alike read it, where the manga VLM sides with them
@@ -2876,7 +2969,64 @@ class LocalOcr:
         if len(entry[0]) != 1 or entry[1] in self._row_quads:
             return False
         x1, y1, x2, y2 = (int(v) for v in entry[1][:4])
-        return not pool.submit(self._vlm_text, image.crop((x1 - 6, y1 - 6, x2 + 6, y2 + 6))).result().strip()
+
+        def blank(pad: int) -> bool:
+            return not pool.submit(self._vlm_text, image.crop((x1 - pad, y1 - pad, x2 + pad, y2 + pad))).result().strip()
+        return blank(6) or blank(9) and blank(15) and blank(18)
+
+    def _leaning_laugh(self, image: Image.Image, entry: Any) -> Any:
+        """A laugh on a slant (アハハハ…), whose letters and dots the readers miscount: set straight, in the box Moji has of it,
+        the line reader reads it alike at three angles of five."""
+        text, box, helper = entry[0], entry[1], self._line_helper()
+
+        def once(seen: str) -> str:
+            return re.sub(r"(.)\1+", r"\1", "".join(_LETTER.findall(seen)))
+        if box in self._row_quads or helper is None or not re.fullmatch(r"([ァ-ヺぁ-ゖ])?([ハはヒひフふヘへホほ])\2+[!！?？.…っッ]*", text):
+            return entry
+        own = max((c for c in self._moji_seen if c[5] == "sfx" and c[4] >= 0.5 and overlap_area(c, box) >= 0.8 * area(c)
+                   and area(c) >= 0.4 * area(box)), key=lambda c: c[4], default=None)
+        if own is None or own[3] - own[1] < 1.5 * (own[2] - own[0]):
+            return entry
+        x1, y1, x2, y2 = (int(v) for v in own[:4])
+        letter, cx, cy = (y2 - y1) / max(2, len(text)), (x1 + x2) / 2, (y1 + y2) / 2
+        half = (0.5 * max(letter, 0.6 * (x2 - x1)) + 4, 0.5 * (y2 - y1) + 4)
+        for side in (-1, 1):
+            looks = [helper.read(image.convert("RGB").rotate(side * turn, Image.Resampling.BICUBIC, center=(cx, cy)).crop(
+                (int(cx - half[0]), int(cy - half[1]), int(cx + half[0]), int(cy + half[1])))) for turn in (12, 14, 16, 18, 20)]
+            said, times = Counter(looks).most_common(1)[0]
+            if times >= 3 and once(said) == once(text):
+                return (said.replace("…", "..."), (x1, y1, x2, y2), *entry[2:])
+        return entry
+
+    def _through_screen(self, crop: Image.Image) -> str:
+        """Lettering on a dotted ground (満 on a shirt) that is read only once the dots are smoothed away, by two readers alike."""
+        helper = self._line_helper()
+        if helper is None or min(crop.size) < 20:
+            return ""
+        smooth = crop.convert("RGB").filter(ImageFilter.GaussianBlur(1.2))
+        text = self._read_scored(smooth)[0]
+        letters = "".join(_LETTER.findall(text))
+        return text if letters and _JP_CHAR.search(letters) and letters == "".join(_LETTER.findall(helper.read(smooth))) else ""
+
+    def _nobody_sees(self, image: Image.Image, entry: Any, pool: ThreadPoolExecutor) -> bool:
+        """A short effect in kana that the manga VLM and the line reader, in three looks and two, see no letter of more than
+        once: strokes of surprise (ハハ), little arches over a pot (へっ). None of 293 real effects on 100 pages was such a one."""
+        text, helper = entry[0], self._line_helper()
+        if entry[1] in self._row_quads or helper is None or not self.furigana or not 1 < len(_LETTER.findall(text)) <= 3 or ruby.KANJI.search(text):
+            return False
+        if re.fullmatch("[ナメ]{2,}", text):
+            return PLUSES.fullmatch(helper.read(self._near(image, entry[1], 6))) is not None
+        # any small arch is a っ: where Moji sees nothing either it is no letter the readers have in common
+        seen = self._kind_there(entry[1], ("sfx", "free", "bubble"), ()) > 0
+        said = text if seen else re.sub("[っッ]", "", text) or text
+        alike = 0
+        for look in (*(partial(helper.read, self._near(image, entry[1], pad)) for pad in (3, 6)),
+                     *(partial(self._seen_by_vlm, image, entry[1], pool, pad) for pad in (3, 6, 12))):
+            alike += same_letter(said, look())
+            if alike > 1:
+                return False
+        # seen just once (ヨロ...): lettering all the same if the first reader too says so
+        return not (seen and alike) or not any(same_letter(said, self._read_scored(self._near(image, entry[1], pad))[0]) for pad in (3, 12))
 
     def _effect_is_drawing(self, image: Image.Image, entry: Any) -> bool:
         """Marks drawn round a person (lines of surprise, an arrow, plus signs) that the reader makes a sound of: only
@@ -3135,6 +3285,43 @@ class LocalOcr:
                 return (said, box, True)
         return entry
 
+    def _far_letter(self, image: Image.Image, entry: Any, found: list, pool: ThreadPoolExecutor) -> Any:
+        """An effect running across the picture whose first letter (ジ of ジャラ) stands so far from the rest that it was
+        boxed alone and dropped: as the manga VLM reads the two together, alike at three sizes."""
+        text, box = entry[0], entry[1]
+        if re.match("[っッ]", text) and not no_sound(text):
+            return self._letter_across(image, entry, found, pool)
+        if not re.fullmatch("[ァ-ヺ]{2,3}", text):
+            return entry
+        for c in self._seen_first:
+            first = tuple(int(v) for v in c[:4])
+            both = (min(first[0], box[0]), min(first[1], box[1]), max(first[2], box[2]), max(first[3], box[3]))
+            if (c[5] == TEXT_CLASS or c[4] < 0.4 or first[3] > box[1] or first[2] <= box[0] or first[0] >= box[2]
+                    or not 0.3 <= area(first) / area(box) <= 1.5 or self._kind_there(first, ("sfx",), ()) < 0.5
+                    or any(overlap_area(first, o[1]) > 0 or o is not entry and o[1] != box
+                           and overlap_area(both, o[1]) >= 0.3 * area(o[1]) for o in found)):
+                continue
+            looks = {self._seen_by_vlm(image, both, pool, pad) for pad in (0, 4, 12)}
+            said = looks.pop()
+            if not looks and re.fullmatch("[ァ-ヺ]+", said) and len(said) == len(text) + 1 and said[-1] == text[-1]:
+                return (said, both, True)
+        return entry
+
+    def _letter_across(self, image: Image.Image, entry: Any, found: list, pool: ThreadPoolExecutor) -> Any:
+        """An effect that begins with a small tsu (ッス!) has lost its first letter, drawn across the panel (ゴ of ゴッ!): Moji
+        sees that one alone, and the manga VLM reads the two together alike at three sizes."""
+        box = entry[1]
+        for c in self._moji_seen:
+            first = tuple(int(v) for v in c[:4])
+            both = (min(first[0], box[0]), min(first[1], box[1]), max(first[2], box[2]), max(first[3], box[3]))
+            if (c[5] != "sfx" or c[4] < 0.4 or overlap_area(first, box) > 0 or not 0.3 <= area(first) / area(box) <= 3
+                    or any(e is not entry and overlap_area(first, e[1]) >= 0.5 * area(first) for e in found)):
+                continue
+            looks = [self._seen_by_vlm(image, both, pool, round(by * min(both[2] - both[0], both[3] - both[1]))) for by in (0, 0.08, 0.16)]
+            if all(re.fullmatch("[ァ-ヺ][っッ][!！]*", t) and t[:2] == looks[0][:2] for t in looks) and looks[0][0] != "ッ":
+                return (max(looks, key=len), both, True)
+        return entry
+
     def _one_letter(self, image: Image.Image, box: tuple, pool: ThreadPoolExecutor) -> str:
         """The kana of a faint one-letter effect (ぱ, る...) when the manga VLM reads it so at two sizes and the reader at
         all three, or at one with the line reader beside it; "" otherwise."""
@@ -3170,6 +3357,32 @@ class LocalOcr:
         reads = (self._read_scored(self._near(rest, own, 0))[0], self._seen_by_vlm(rest, own, pool, 0))
         return (half, own) if all("".join(_LETTER.findall(t)) == half for t in reads) else (text, box)
 
+    def _unsure_effect(self, image: Image.Image, text: str, box: tuple, pool: ThreadPoolExecutor) -> str:
+        """The text of an effect in kana its reader is never sure of. The manga VLM's, when two looks agree and one look of
+        the reader has the same letters, long vowels aside (ぬぅううう for あううう); or, for lettering drawn in jagged
+        strokes that nobody reads twice alike, what it sees once blurring has joined them (ギュ for ドドド)."""
+        def bare(seen: str) -> str:
+            large = "".join(_LETTER.findall(re.sub("[っッ]+$", "", seen))).translate(str.maketrans("ァィゥェォぁぃぅぇぉ", "アイウエオあいうえお"))
+            return re.sub(r"(.)\1+", r"\1", large)
+
+        if not re.fullmatch("[ぁ-ゖァ-ヺ]{2,}", text):
+            return text
+        looks = []
+        for pad in (0, 4, 10):
+            seen, probs = self._read_scored(self._near(image, box, pad))
+            if min(probs, default=0.0) >= 0.5:
+                return text
+            looks.append(seen)
+        first, second = (self._seen_by_vlm(image, box, pool, pad) for pad in (0, 4))
+        if first == second and re.fullmatch("[ぁ-ゖァ-ヺ]{2,}", first):
+            return first if first[0] != text[0] and len(bare(first)) > 1 and bare(first) in map(bare, looks) else text
+        if set(map(len, looks)) != {1}:
+            return text
+        short = min(box[2] - box[0], box[3] - box[1])
+        blurred = [pool.submit(self._vlm_text, self._near(image, box, pad).filter(ImageFilter.GaussianBlur(short * by))).result()
+                   for by, pads in ((0.035, (0, 4, 12)), (0.05, (4, 12))) for pad in pads]
+        return blurred[0] if len(set(blurred)) == 1 and re.fullmatch("[ァ-ヺぁ-ゖ]{2,}", blurred[0]) else text
+
     def _effect_closer(self, image: Image.Image, text: str, box: tuple, sfx: bool, pool: ThreadPoolExecutor) -> str:
         """The text of a sound effect in kana as the manga VLM reads it at two sizes alike (ガタガタン for ガタン), where the
         reader too sees that at one of three. Of 308 effects this put 4 right and spoiled none."""
@@ -3180,13 +3393,18 @@ class LocalOcr:
             looks = [self._read_scored(self._near(image, box, pad))[0] for pad in (0, 4, 10)]
             clean = [t for t in looks if kana(t) == said and not re.search("[\u3099\u309b]", t)]
             return clean[0] if len(clean) >= 2 else text
+        if said != kana(text) and (sure := self._unsure_effect(image, text, box, pool)) != text:
+            return sure
         if (said == kana(text) or not re.fullmatch("[ぁ-ゖァ-ヺ]{2,}", said)
                 or re.search("[っッ]", text) and re.search("[ぁぃぅぇぉァィゥェォ]", said)):       # ハっー is no ハァー
             return text
         again, mine = self._seen_by_vlm(image, box, pool), kana(text)
         if kana(again) == said and mine[1:] == said and mine[0] != said[0]:     # a panel's edge before it: ニ|ケホ
             return again.replace("…", "...")
-        looks = [self._read_scored(self._near(image, box, pad))[0] for pad in (0, 4, 10)]
+        looks, probs = zip(*(self._read_scored(self._near(image, box, pad)) for pad in (0, 4, 10)), strict=True)
+        if (kana(again) == said and max(sum(p) / len(p) if p else 0.0 for p in probs) < 0.4
+                and kana(self._seen_by_vlm(image, box, pool, 0)) == said):      # cut lettering the reader is never sure of: バタ
+            return again.replace("…", "...")
         seen = {kana(t) for t in looks}
         if (len(seen) == 1 and len(full := seen.pop()) == len(mine) + 1 and re.sub("[っッ]$", "", said) == re.sub("[っッ]$", "", full)
                 and any(full[:i] + full[i + 1:] == mine for i in range(1, len(full) - 1))):         # ヒン for ヒャン
@@ -3688,6 +3906,8 @@ class LocalOcr:
             if better := self._look_again(crop):
                 found, turns = [(better[0], whole, False)], better[1]
                 manual_fallback = True
+        if sum(len(_LETTER.findall(text)) for text, _, _ in found) <= 1 and (letter := self._through_screen(crop)):
+            found, turns, manual_fallback = [(letter, whole, False)], 0, True
         if not found:
             return []
         if getattr(self, "furigana", False) and manual_fallback and not self._row_quads and self._reader is not None:

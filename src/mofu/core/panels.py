@@ -394,6 +394,28 @@ def join_doubled(panels: list[tuple]) -> list[tuple]:
     return panels
 
 
+def outside_all(boxes: list[tuple], panels: list[tuple]) -> list[tuple]:
+    return [b for b in boxes if all(_rect_overlap(b, p) < 0.30 * _rect_area(b) for p in panels)]
+
+
+def mend_cut_short(panels: list[tuple], small: list[tuple], boxes: list[tuple]) -> list[tuple]:
+    """A tall panel may be seen too short on the large page and whole on the small one (small): where a text box lies
+    outside every panel, the panel of the small page that holds it takes the place of the one it covers."""
+    panels = list(panels)
+    for box in boxes:
+        if not outside_all([box], panels):
+            continue
+        size = _rect_area(box)
+        for whole in small:
+            if _rect_overlap(box, whole) < 0.85 * size:
+                continue
+            met = [p for p in panels if _rect_overlap(whole, p) > 0.10 * min(_rect_area(whole), _rect_area(p))]
+            if len(met) == 1 and _rect_overlap(whole, met[0]) >= 0.60 * _rect_area(met[0]):
+                panels[panels.index(met[0])] = whole
+                break
+    return panels
+
+
 def inset_hosts(panels: list[tuple]) -> dict[int, int]:
     """Index of each panel drawn inside another (a full-page backdrop does not count) -> the panel it sits in."""
     areas = [_rect_area(b) for b in panels]

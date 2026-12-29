@@ -2180,6 +2180,20 @@ class BareKanjiTests(unittest.TestCase):
         for right in ("彼の｜精神面《メンタル》に", '"塔の｜一派《イッパ》"だ', '"塔の｜一派《チャンドラ》だ"'):
             self.assertEqual(ruby.quoted_whole(right), right)
 
+    def test_a_name_stands_between_the_words_beside_it(self) -> None:
+        from mofu.core import ruby
+
+        marked = "｜梅《ばい》婕姉は｜亡《な》くなった｜李《り》｜美人《びじん》を"
+        looks = [["ばいしょうよ", "な り いび じん"], ["ばいしょう よ", "な り び じん"], ["ばいしょうよ", "なりびじん"]]
+        self.assertEqual(ruby.name_between(marked, looks), "｜梅婕姉《ばいしょうよ》は｜亡《な》くなった｜李《り》｜美人《びじん》を")
+        self.assertEqual(ruby.name_between(marked, looks[:2]), marked)                     # seen once only
+        self.assertEqual(ruby.name_between(marked.replace("美人《びじん》", "美人"), looks), marked.replace("美人《びじん》", "美人"))     # two words lack one
+
+    def test_the_reading_of_a_word_and_a_latin_letter_is_two(self) -> None:
+        from mofu.core import ruby
+
+        self.assertEqual(ruby.attach("先生公式Xは", ["せんせいこうしきエックス"], lambda: "先生公式Xは"), "｜先生公式《せんせいこうしき》｜X《エックス》は")
+
     def test_bare_word_takes_the_reading_two_more_looks_agree_on(self) -> None:
         from mofu.core import ruby
 
