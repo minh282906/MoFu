@@ -20,10 +20,11 @@ from mofu.core.detectors import (
     split_dot_columns,
     tighten_to_ink,
 )
-from mofu.core.local_ocr import PART_AGAIN, LocalOcr, one_letter_mended
+from mofu.core.local_ocr import PART_AGAIN, LocalOcr, one_letter_mended, without_edges
 from mofu.core.reading_checks import (
     agreed_kanji,
     cry_vowels_small,
+    end_put_back,
     latin_choice,
     letter_put_back,
     outvoted,
@@ -934,6 +935,74 @@ class TestDarkOgkaluRescue(unittest.TestCase):
             with (ThreadPoolExecutor(1) as pool, mock.patch.object(ocr, "_line_helper", return_value=helper),
                   mock.patch.object(ocr, "_ppocr_detector", return_value=lines), mock.patch("mofu.core.ruby.alone_says", lambda t, *_: t)):
                 self.assertEqual(ocr._furigana_alone(page, (text, box, False), pool), (text, tight, False))
+
+    def test_furigana_printed_over_the_kana_of_a_word_too(self) -> None:
+        """A column of letters 40 high from (100, 100), its small print drawn where the reading stands."""
+        def beside(marked: str, letters: int, print_at: list[tuple[int, int]], said: str = "") -> str:
+            ocr, page = LocalOcr(), Image.new("RGB", (300, 500), "white")
+            ocr._row_quads, draw = {}, ImageDraw.Draw(page)
+            for top, bottom in print_at:
+                draw.rectangle((144, top, 156, bottom), fill="black")
+            plain = ruby.MARKED.sub(r"\1", marked)
+            column = (100, 100, 140, 100 + 40 * letters)
+            with (ThreadPoolExecutor(1) as pool, mock.patch.object(ocr, "_line_helper", return_value=mock.Mock(read=lambda _: said)),
+                  mock.patch.object(ocr, "_ppocr_detector", return_value=mock.Mock()), mock.patch.object(ocr, "_vlm_text", return_value=said),
+                  mock.patch.object(ocr, "_read_text", return_value=""),
+                  mock.patch.object(ocr, "_columns_seen", return_value=([column], [list(range(len(plain)))], [column]))):
+                return ocr._furigana_beside(page, (marked, (98, 98, 160, 102 + 40 * letters), False), pool)[0]
+
+        self.assertEqual(beside("お｜辞儀《カーテシー》を", 4, [(110, 120), (134, 144), (158, 168), (182, 192), (206, 214)]), "｜お辞儀《カーテシー》を")
+        self.assertEqual(beside("｜荷物運《ポーター》びを", 5, [(112, 122), (150, 160), (188, 198), (230, 242)]), "｜荷物運び《ポーター》を")
+        self.assertEqual(beside("お｜辞儀《カーテシー》を", 4, [(142, 152), (164, 174), (186, 196), (206, 214)]), "お｜辞儀《カーテシー》を")
+        # set close it only hangs over the kana
+        self.assertEqual(beside("お｜辞儀《カーテシー》を", 4, [(112, 210)]), "お｜辞儀《カーテシー》を")
+        # a space before the word moves its print down, and the next word's begins a little high
+        self.assertEqual(beside("所詮｜暮明《クラガリ》という", 7, [(196, 206), (216, 226), (236, 246), (256, 270)]), "所詮｜暮明《クラガリ》という")
+        self.assertEqual(beside("これが｜暮明《クラガリ》の｜本性《ほんしょう》だ", 9, [(224, 234), (244, 254), (264, 274), (284, 294), (332, 418)]),
+                         "これが｜暮明《クラガリ》の｜本性《ほんしょう》だ")
+        self.assertEqual(beside("引きこもり｜側《がわ》か", 7, [(125, 145), (185, 205), (250, 270), (300, 338)], "こっち"),
+                         "｜引きこもり《こっち》｜側《がわ》か")
+        self.assertEqual(beside("｜目《め》を付け", 4, [(110, 128), (190, 208)], "っ"), "｜目《め》を｜付《つ》け")
+        self.assertEqual(beside("｜目《め》を付け", 4, [(110, 128), (190, 208)], "あ"), "｜目《め》を付け")
+
+    def test_strokes_that_run_off_the_edge_are_not_print(self) -> None:
+        page = Image.new("L", (30, 40), 230)
+        draw = ImageDraw.Draw(page)
+        draw.rectangle((8, 0, 25, 3), fill=0)
+        draw.rectangle((10, 15, 20, 22), fill=120)
+        left = np.asarray(without_edges(page))[:, :, 0]
+        self.assertEqual((left[1, 15], left[18, 15]), (230, 120))
+
+    def test_a_small_tsu_before_its_okurigana_stays(self) -> None:
+        self.assertEqual(ruby.attach("決して", ["けっ"], lambda: "決して"), "｜決《けっ》して")
+        self.assertEqual(ruby.attach("瞬殺する", ["しゅんさっ"], lambda: "瞬殺する"), "｜瞬殺《しゅんさつ》する")
+
+    def test_a_small_yo_cannot_start_a_kanji(self) -> None:
+        self.assertEqual(ruby.small_tsu("｜部費予算《ぶひょさん》を", lambda: ["ぶひ よさん"]), "｜部費予算《ぶひよさん》を")
+        self.assertEqual(ruby.small_tsu("｜部費予算《ぶひょさん》を", lambda: ["ぶひょさん"]), "｜部費予算《ぶひょさん》を")
+        never = mock.Mock(side_effect=AssertionError)
+        for text in ("｜実力《じつりょく》", "｜女優《じょゆう》", "｜今日《きょう》"):
+            self.assertEqual(ruby.small_tsu(text, never), text)
+
+    def test_a_long_name_as_most_looks_list_it(self) -> None:
+        name = "｜役宮者也《やくみやーものいや》よね"
+        right = ["となり", "やくみやーものや"]
+        self.assertEqual(ruby.name_by_majority(name, [["となり"], right, right, right]), "｜役宮者也《やくみやーものや》よね")
+        self.assertEqual(ruby.name_by_majority(name, [right, right]), name)
+        self.assertEqual(ruby.name_by_majority(name, [["やくみやーものいや"], right, right, right]), name)
+
+    def test_a_counter_keeps_the_mark_the_word_has(self) -> None:
+        self.assertEqual(ruby.counted_marks("ネズミ一｜匹《びき》｜残《のこ》す"), "ネズミ一｜匹《ぴき》｜残《のこ》す")
+        for text in ("三｜匹《びき》", "二｜匹《ひき》", "三｜本《ほん》", "五｜分《ふん》"):
+            self.assertEqual(ruby.counted_marks(text), text)
+
+    def test_a_unit_after_a_figure_takes_no_reading(self) -> None:
+        self.assertEqual(ruby.attach("2000g!", ["ズーボーシュズル"], lambda: "2000g!"), "2000g!")
+
+    def test_the_last_kanji_below_a_line_of_latin(self) -> None:
+        self.assertEqual(end_put_back("江垣", "江垣沼", [lambda: "江垣沼", lambda: "汪垣沼"]), "江垣沼")
+        self.assertEqual(end_put_back("江垣", "江垣沼", [lambda: "江垣沼", lambda: "江垣"]), "江垣")
+        self.assertEqual(end_put_back("江垣", "江垣よ", [lambda: "江垣よ"]), "江垣")
 
     def test_letter_and_its_voicing_mark_given_apart_are_one(self) -> None:
         from mofu.core.hayai_onnx import joined_marks

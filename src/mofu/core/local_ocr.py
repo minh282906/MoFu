@@ -93,6 +93,7 @@ from mofu.core.reading_checks import (
     counted,
     cry_vowels_small,
     effect_choice,
+    end_put_back,
     gibberish,
     latin_choice,
     letter_put_back,
@@ -294,6 +295,18 @@ def _alone(text: str) -> bool:
     """Whether text is one of the marks that make a line by themselves: !? or "×"."""
     return bool(_SHOUT.fullmatch(text) or _QUOTED.fullmatch(text))
 
+
+def without_edges(crop: Image.Image) -> Image.Image:
+    """crop with whatever runs off its edges painted over: what is left is print, not the drawing behind it."""
+    page = np.array(crop.convert("RGB"))
+    gray = page.mean(axis=2)
+    ground = int(np.median(gray))
+    count, labels = cv2.connectedComponents((np.abs(gray - ground) > 40).astype(np.uint8), connectivity=8)
+    edge = set(labels[0]) | set(labels[-1]) | set(labels[:, 0]) | set(labels[:, -1])
+    over = np.isin(labels, [n for n in range(1, count) if n in edge]).astype(np.uint8)
+    page[cv2.dilate(over, np.ones((3, 3), np.uint8)) > 0] = ground
+    return Image.fromarray(page)
+
 
 class LocalOcr:
     """Both models, loaded once; every call is served by the same thread, one at a time."""
@@ -466,6 +479,11 @@ class LocalOcr:
                 crop = shown(top_pad, invert)
                 if max(crop.width, crop.height) < 500:
                     found = self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
+                    # nothing at first, then katakana (ズーボーシュズル, by a line of handwriting): a guess, unless seen again
+                    if any(ruby.KATAKANA.match(w) and len(w) >= 3 for line in found for w in line.split()):
+                        crop = shown(top_pad + 6, invert)
+                        again = self._furi.readings(crop.resize((2 * crop.width, 2 * crop.height), Image.Resampling.LANCZOS))
+                        found = found if "".join("".join(again).split()) == "".join("".join(found).split()) else []
                 elif eff_x2 > x2:                                  # big lettering: without the wide margin on the right
                     near = image.crop((crop_x1, max(0, y1 - top_pad), min(crop_x2, x2 + 2 * pad), min(image.height, y2 + pad)))
                     found = self._furi.readings(ImageOps.invert(near.convert("RGB")) if invert else near)
@@ -538,6 +556,7 @@ class LocalOcr:
                                min(image.width, crop_x2 + wide), min(image.height, y2 + pad + tall)))
             attached = ruby.fuller(attached, ruby.attach(text, self._furi.readings(look), lambda: text, None, lambda: []))
         # A word read in a way it cannot sound (宮守《やもり》): the same, with more around it and twice the size.
+        seen: list[list[str]] = []
         for margin, size in ((3, 1), (8, 1), (0, 2), (8, 2)):
             if not ruby.unread_words(attached):
                 break
@@ -545,7 +564,9 @@ class LocalOcr:
                                min(image.width, crop_x2 + margin), min(image.height, y2 + pad + margin)))
             if size > 1:
                 look = look.resize((size * look.width, size * look.height), Image.Resampling.LANCZOS)
-            attached = ruby.read_again(attached, ruby.attach(text, self._furi.readings(look), lambda: text, None, lambda: []))
+            seen.append(self._furi.readings(look))
+            attached = ruby.read_again(attached, ruby.attach(text, seen[-1], lambda: text, None, lambda: []))
+        attached = ruby.name_by_majority(attached, seen)
         # or its column alone (囁《さきゃ》 in the block, ささや by itself)
         columns = ruby.strips(gray, box)[0] if bh > bw and ruby.unread_words(attached) else []
         for n, column in enumerate(columns if len(columns) > 1 else ()):
@@ -558,15 +579,27 @@ class LocalOcr:
         if self._line_helper() is not None:
             attached = ruby.settle(attached, lambda t: by_strips(t, True), lambda t: by_strips(t, False))
 
+        def over_line() -> list[str]:
+            """What the two other readers see in the small print over a level line, cut out by its height."""
+            part = gray[max(0, y1 - top_pad):y2, x1:x2].astype(int)
+            runs = ruby.ink_rows(part) if horiz and part.size else []
+            tall = max((b - a for a, b in runs), default=0)
+            over = next(((a, b) for (a, b), (c, d) in zip(runs, runs[1:]) if d - c == tall and 0.2 * tall <= b - a <= 0.7 * tall), None)
+            if over is None or self._line_helper() is None:
+                return []
+            at = max(0, y1 - top_pad)
+            strip = image.crop((max(0, x1 - 3), max(0, at + over[0] - 2), min(image.width, x2 + 3), at + over[1] + 2))
+            return [self._line_helper().read(strip), self._read_text(strip)]
+
         @lru_cache(maxsize=1)
         def larger() -> list[str]:
-            crop = shown(top_pad)
-            return [line for size in (2, 3) for line in self._furi.readings(
-                crop.resize((size * crop.width, size * crop.height), Image.Resampling.LANCZOS))]
+            return [line for crop, size in ((shown(top_pad), 2), (shown(top_pad), 3), (shown(top_pad // 2), 2))
+                    for line in self._furi.readings(crop.resize((size * crop.width, size * crop.height), Image.Resampling.LANCZOS))
+                    ] + over_line()
 
         attached = ruby.right_kanji(attached, lambda: self._furi.text(shown(pad)),
                                     lambda t: ruby.attach(t, listed, lambda: t, None, lambda: []))
-        return ruby.voiced_inside(ruby.small_tsu(self._kanji_by_line_reader(image, gray, box, attached), larger))
+        return ruby.counted_marks(ruby.voiced_inside(ruby.small_tsu(self._kanji_by_line_reader(image, gray, box, attached), larger)))
 
     def _by_vote(self, image: Image.Image, gray: np.ndarray, box: tuple, text: str) -> str:
         """text, read from an upright block, with single characters put right by the two other readers together."""
@@ -613,7 +646,8 @@ class LocalOcr:
             return letter_put_back(seen, second(), (partial(look, pad) for pad in (0, 6))) if len(seen) >= 10 else seen
         seen = second_thoughts(seen, [partial(look, pad) for pad in (8, 0, 20)], lambda: [line, second()],
                                parted or shared(seen, line) <= 0.6)
-        return letter_put_back(seen, second(), (partial(look, pad) for pad in (6, 10, 14)))
+        return end_put_back(letter_put_back(seen, second(), (partial(look, pad) for pad in (6, 10, 14))), second(),
+                            (partial(look, pad) for pad in (0, 4)))
 
     def _code_by_vlm(self, image: Image.Image, box: tuple, text: str, pool: ThreadPoolExecutor) -> str:
         """text with Latin letters or digits in it (DI-01出ろ) as the manga VLM reads them (D-01) at two sizes alike, the
@@ -2369,6 +2403,7 @@ class LocalOcr:
                          if not (e[2] and e[1] not in self._row_quads and (no_sound(e[0]) or self._nobody_sees(image, e, pool)))]
             if self.furigana and pool is not None:
                 found = [self._furigana_alone(image, (self._rarer_kanji(image, e[0], e, pool), *e[1:]), pool) for e in found]
+                found = [self._furigana_beside(image, e, pool) for e in found]
                 found = [e if e[2] or e[1] in self._row_quads else (
                     pool.submit(self._letter_said, image, e[1], e[0]).result(), *e[1:]) for e in found]
                 found = [e if e[2] or "《" not in e[0] else (ruby.name_between(e[0], (
@@ -2721,6 +2756,97 @@ class LocalOcr:
         return (not boxes or min(b[0] for b in boxes) - box[0] > room or min(b[1] for b in boxes) - box[1] > room
                 or box[2] - max(b[2] for b in boxes) > widest or box[3] - max(b[3] for b in boxes) > room)
 
+    def _furigana_beside(self, image: Image.Image, entry: tuple, pool: ThreadPoolExecutor) -> tuple:
+        """An upright block, where furigana is printed beside its letters measured. It says which kana of the line an author's own
+        reading stands over too (お辞儀《カーテシー》, 荷物運び《ポーター》, 引きこもり《こっち》), and shows a word left bare its own (付《つ》):
+        read with nothing else in sight, it is written where two of the three readers see the same."""
+        marked, helper, lines = entry[0], self._line_helper(), self._ppocr_detector()
+        plain, marks = ruby.MARKED.sub(r"\1", marked), ruby.marks_in(marked)
+        kana = re.compile("[ぁ-ゖ]")
+        gloss = [m for m in marks if ruby.KATAKANA.match(m[1]) and ruby.KANJI.fullmatch(plain[slice(*m[0])])
+                 and (kana.match(plain[m[0][0] - 1:m[0][0]]) or kana.match(plain[m[0][1]:]))]
+        bare = [(m.span(), "") for m in ruby.KANJI.finditer(plain) if not any(a < m.end() and m.start() < b for (a, b), _ in marks)]
+        x1, y1, x2, y2 = (int(v) for v in entry[1][:4])
+        if (entry[2] or entry[1] in self._row_quads or "《" not in marked or "\n" in marked or not (gloss or bare)
+                or helper is None or lines is None or x2 - x1 > 1.5 * (y2 - y1)):
+            return entry
+        columns, held_in, _ = self._columns_seen(image, (x1, y1, x2, y2), plain)
+        gray = np.asarray(image.convert("L")).astype(int)
+        for (a, b), reading in sorted(gloss + bare, reverse=True):
+            column, held = next(((c, h) for c, h in zip(columns, held_in, strict=True) if a in h and b - 1 in h), (None, []))
+            if column is None:
+                continue
+            wide, pitch = column[2] - column[0], (column[3] - column[1]) / (held[-1] + 1 - held[0])
+            beside = min((c[0] for c in columns if c is not column and c[0] > column[2] - 3), default=image.width)
+            left, right = int(column[2] - 0.05 * wide), int(min(beside, column[2] + 0.6 * wide, image.width))
+            top = max(0, int(column[1] - 0.5 * pitch))
+            strip = gray[top:int(column[3] + 0.3 * pitch), left:right]
+            if strip.shape[1] < 5:
+                continue
+            inked = (np.abs(strip - np.median(strip)) > 70).sum(axis=1) >= 2
+            rows = [(top + y - column[1]) / pitch + held[0] for y in np.flatnonzero(inked)]     # in letters of the text
+            before = [e for (_, e), _ in marks if e <= a]
+            after = [s for (s, _), _ in marks if s >= b]
+            low, high = max([held[0] - 0.4, *before]), min([held[-1] + 1.0, *(s - 0.35 for s in after)])
+            rows = [r for r in rows if low <= r <= high]
+            ends: list[float] = []
+            for r in rows:                                                  # one reading: no gap of more than a letter and a half
+                if ends and r - ends[1] <= 1.5:
+                    ends[1] = r
+                elif not ends or ends[1] <= a + 0.2:
+                    ends = [r, r]
+            start, end = a, b
+            # longer than the word itself is high, whatever a space in the line does to where its letters are thought to be
+            if ends and ends[1] > a + 0.2 and ends[0] < b and ends[1] - ends[0] > b - a + 0.15:
+                while start > max(held[0], *before, 0) and kana.match(plain[start - 1]) and ends[0] < start - 0.4:
+                    start -= 1
+                while end < min([held[-1] + 1, *after]) and kana.match(plain[end]) and ends[1] + max(0.0, ends[0] - a) > end + 0.4:
+                    end += 1
+                # set close, a long reading hangs over the kana beside its word; set wide, it belongs to them all
+                if sum(ends[0] <= r <= ends[1] for r in rows) > 0.6 * (ends[1] - ends[0]) * pitch or end - start > b - a + 4:
+                    start, end = a, b
+            if reading:
+                marks = [((start, end), reading) if m[0] == (a, b) else m for m in marks]
+                continue
+
+            def said(low: float, high: float, clean: bool = False, column: tuple = column, first: int = held[0], pitch: float = pitch,
+                     left: int = left, right: int = int(min(beside + 5, right + 5, image.width))) -> str:
+                small = image.crop((left, max(0, int(column[1] + (low - first) * pitch)),
+                                    right, min(image.height, int(column[1] + (high - first) * pitch))))
+                small = without_edges(small) if clean else small
+                looks = [ruby.kana_of(look) for look in (helper.read(small), self._read_text(small),
+                                                         pool.submit(self._vlm_text, small).result())]
+                same = [look for look in looks if look and sum(ruby.same_kana(look, other) for other in looks) >= 2]
+                return max(same, key=same.count) if same else ""
+
+            word = said(ends[0] - 0.1, ends[1] + 0.1) if end > b and start == a else ""
+            if len(word) >= 3 and word not in plain:
+                marks.append(((a, end), word))
+            elif word := next((w for w in (said(a - 0.1, b + 0.1), b - a == 1 and said(a + 0.2, b + 0.1, True))   # one kana stands in the middle
+                               if w and ruby.can_read(plain[a:b], w)), ""):
+                word = word.replace("っ", "つ") if len(word) == 1 else word
+                marks.append(((a, b), word))
+        return (ruby.with_marks(plain, marks), *entry[1:])
+
+    def _columns_seen(self, image: Image.Image, box: tuple, plain: str) -> tuple[list[tuple], list[list[int]], list[tuple]]:
+        """The columns of an upright block as the line detector finds them, right to left, which letters of plain stand in
+        each, and all the pieces of print it finds."""
+        x1, y1, x2, y2 = box
+        left, top = max(0, x1 - 10), max(0, y1 - 10)
+        near = image.crop((left, top, x2 + 14, y2 + 10)).convert("RGB")
+        near = near.resize((2 * near.width, 2 * near.height), Image.Resampling.BICUBIC)
+        quads = [q[0] for q in self._ppocr_detector().detect_quads(near)]
+        boxes = [(left + min(x for x, _ in q) / 2, top + min(y for _, y in q) / 2,
+                  left + max(x for x, _ in q) / 2, top + max(y for _, y in q) / 2) for q in quads]
+        widest = max((b[2] - b[0] for b in boxes), default=0)
+        columns = sorted((b for b in boxes if b[2] - b[0] >= 0.7 * widest), key=lambda b: -b[0])
+        texts = [self._line_helper().read(image.crop((int(a) - 2, int(b) - 3, int(c) + 2, int(d) + 3))) for a, b, c, d in columns]
+        same, at, held = difflib.SequenceMatcher(None, plain, "".join(texts), autojunk=False).get_matching_blocks(), 0, []
+        for text in texts:
+            held.append([m.a + k for m in same for k in range(m.size) if at <= m.b + k < at + len(text)])
+            at += len(text)
+        return columns, held, boxes
+
     def _furigana_alone(self, image: Image.Image, entry: tuple, pool: ThreadPoolExecutor) -> tuple:
         """An upright block, its furigana read once more with nothing else in sight (ruby.alone_says). Where it is printed
         follows from the letters beside it, so a pattern it touches or stripes behind it do no harm. Its box gives up
@@ -2733,20 +2859,10 @@ class LocalOcr:
                 or ruby.MARKED.sub(r"\1", marked) in self._agreed and not self._loose((x1, y1, x2, y2))
                 or x2 - x1 > 1.5 * (y2 - y1)):
             return entry
-        left, top = max(0, x1 - 10), max(0, y1 - 10)
-        near = image.crop((left, top, x2 + 14, y2 + 10)).convert("RGB")
-        near = near.resize((2 * near.width, 2 * near.height), Image.Resampling.BICUBIC)
-        quads = [q[0] for q in lines.detect_quads(near)]
-        boxes = [(left + min(x for x, _ in q) / 2, top + min(y for _, y in q) / 2,
-                  left + max(x for x, _ in q) / 2, top + max(y for _, y in q) / 2) for q in quads]
+        plain = ruby.MARKED.sub(r"\1", marked)
+        columns, held_in, boxes = self._columns_seen(image, (x1, y1, x2, y2), plain)
         widest = max((b[2] - b[0] for b in boxes), default=0)
-        columns = sorted((b for b in boxes if b[2] - b[0] >= 0.7 * widest), key=lambda b: -b[0])
-        texts = [helper.read(image.crop((int(a) - 2, int(b) - 3, int(c) + 2, int(d) + 3))) for a, b, c, d in columns]
-        plain, at = ruby.MARKED.sub(r"\1", marked), 0
-        same = difflib.SequenceMatcher(None, plain, "".join(texts), autojunk=False).get_matching_blocks()
-        for column, text in zip(columns, texts, strict=True):
-            held = [m.a + k for m in same for k in range(m.size) if at <= m.b + k < at + len(text)]
-            at += len(text)
+        for column, held in zip(columns, held_in, strict=True):
             if not held:
                 continue
             first, wide = held[0], column[2] - column[0]
@@ -2763,7 +2879,7 @@ class LocalOcr:
                                                        lambda strip=strip: pool.submit(self._vlm_text, strip).result(),
                                                        partial(helper.read, small), partial(self._read_text, small)))
         letters = [k for k, c in enumerate(plain) if _LETTER.match(c)]
-        held = {m.a + k for m in same for k in range(m.size)}
+        held = {k for some in held_in for k in some}
         if not letters or sum(k in held for k in letters) < 0.85 * len(letters) or not {letters[0], letters[-1]} <= held:
             return (marked, *entry[1:])
         first = columns[0]

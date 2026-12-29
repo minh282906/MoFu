@@ -212,6 +212,14 @@ def letter_put_back(mine: str, theirs: str, looks: Iterable[Callable[[], str]]) 
     return theirs.replace("…", "...")
 
 
+def end_put_back(mine: str, theirs: str, looks: Iterable[Callable[[], str]]) -> str:
+    """theirs, where it is mine with one kanji more at its end (江垣沼, the 沼 below a line of Latin) and mine's own reader sees
+    it so each time it looks no further than the block."""
+    if not (len(mine) >= 2 and theirs[:-1] == mine and "一" <= theirs[-1] <= "鿿" and theirs[-1] != mine[-1]):
+        return mine
+    return theirs if all(len(seen) == len(theirs) and seen[-1] == theirs[-1] for seen in (look() for look in looks)) else mine
+
+
 PLUSES = re.compile(r"[+＋十\s]{2,}")
 
 

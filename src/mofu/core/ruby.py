@@ -65,6 +65,11 @@ def _runs(filled: np.ndarray, gap: int) -> list[tuple[int, int]]:
     return [(int(a), int(b)) for a, b in found]
 
 
+def ink_rows(gray: np.ndarray) -> list[tuple[int, int]]:
+    """The runs of rows with print in them, whatever stands out from the ground."""
+    return _runs((np.abs(gray - np.median(gray)) > 70).sum(axis=1) >= 2, 0)
+
+
 def _kana_sized(small: list[tuple]) -> list[tuple]:
     """Keep only strips large enough to be printed kana rather than halftone specks or punctuation."""
     return [(r, n) for r, n in small if min(r[2] - r[0], r[3] - r[1]) >= 8 and max(r[2] - r[0], r[3] - r[1]) >= 10]
@@ -337,9 +342,13 @@ def _bad_small_tsu(reading: str) -> bool:
     )
 
 
-def _fix_small_tsu(base: str, reading: str) -> str:
-    """Canonicalize an impossible っ/ッ to つ/ツ only when the dictionary confirms the resulting reading for base."""
+def _fix_small_tsu(base: str, reading: str, after: str = "") -> str:
+    """Canonicalize an impossible っ/ッ to つ/ツ only when the dictionary confirms the resulting reading for base.
+    after: the letter that follows in the text. At the end of a reading a っ is sound before して or する (決《けっ》して)."""
     if not KANJI.fullmatch(base) or not _bad_small_tsu(reading):
+        return reading
+    if ("ぁ" <= after <= "ゖ" and after not in _BAD_TSU_NEXT and not _bad_small_tsu(reading + after)
+            and _loose(reading) not in _ways(base)):
         return reading
     chars = list(reading)
     for i, ch in enumerate(chars):
@@ -407,6 +416,32 @@ def _bare_kana(text: str) -> str:
     """text without what a cut edge takes from small print: size, voicing marks and long dashes."""
     large = unicodedata.normalize("NFD", text.translate(str.maketrans("ぁぃぅぇぉっゃゅょゎ", "あいうえおつやゆよわ")))
     return "".join(c for c in large if c not in "\u3099\u309aー")
+
+
+def marks_in(marked: str) -> list[tuple[tuple[int, int], str]]:
+    return _marks_in(marked)
+
+
+def with_marks(plain: str, marks: Iterable[tuple[tuple[int, int], str]]) -> str:
+    """plain with each reading written over its stretch of letters."""
+    for (a, b), reading in sorted(marks, reverse=True):
+        plain = f"{plain[:a]}｜{plain[a:b]}《{reading}》{plain[b:]}"
+    return plain
+
+
+def kana_of(text: str) -> str:
+    """text where it is nothing but kana, or ""."""
+    text = re.sub(r"\s", "", text)
+    return text if re.fullmatch("[ぁ-ゖァ-ヺー]+", text) else ""
+
+
+def same_kana(a: str, b: str) -> bool:
+    """Whether two readings are the same but for the size of their kana."""
+    return _loose(a) == _loose(b)
+
+
+def can_read(word: str, reading: str) -> bool:
+    return _can_read(word, _loose(reading))
 
 
 def runs_in(marked: str, start: int, end: int) -> list[tuple[int, int, str]]:
@@ -542,8 +577,8 @@ def _laid(text: str, listed: list[str], located: Callable[[], str],
         base, reading = text[span[0]:span[1]], "".join(words[i:j])
         sound = _loose(reading)
         n = len(sound)
-        if LATIN.fullmatch(base):
-            return 1 + 0.8 * n if KATAKANA.match(reading) else None
+        if LATIN.fullmatch(base):                           # a unit after a figure (20000G) is no word
+            return 1 + 0.8 * n if KATAKANA.match(reading) and not text[:span[0]][-1:].isdigit() else None
         if KATA_WORD.fullmatch(base):
             if reading in text or sound in _loose(text) or sound == _loose(base) or n < 2 or n > 4 * len(base) + 2:
                 return None
@@ -752,7 +787,7 @@ def _laid(text: str, listed: list[str], located: Callable[[], str],
                 spread.add((x - digits, y))
         believed = _believable(text, found, evidence, again, spread, located)
         believed = _whole_name(text, believed)
-        believed = [(span, k, _fix_small_tsu(text[span[0]:span[1]], r)) for span, k, r in believed]
+        believed = [(span, k, _fix_small_tsu(text[span[0]:span[1]], r, text[span[1]:span[1] + 1])) for span, k, r in believed]
         return mark(text, believed)
 
     chosen, used = search()
@@ -1359,17 +1394,38 @@ def mend_seams(marked: str) -> str:
     return _SEAM.sub(mended, marked)
 
 
+def _starts_small(base: str, reading: str) -> bool:
+    """Whether the kanji of base can only sound like reading with a small ゃ, ゅ or ょ first in one of them (部費予算, ぶひょさん)."""
+    sound = _loose(reading)
+
+    def fits(i: int, j: int) -> bool:
+        if i == len(base) or reading[j:j + 1] in ("ゃ", "ゅ", "ょ"):
+            return i == len(base) and j == len(reading)
+        return any(sound.startswith(shape, j) and fits(i + 1, j + len(shape))
+                   for shape in _shapes(base[i], i > 0, i < len(base) - 1)) or any(
+            reading.startswith(way, j) and fits(n, j + len(way))
+            for n in range(i + 2, len(base) + 1) for way in re.findall(f"\n{re.escape(base[i:n])} (.+)", _words()))
+
+    return re.search("[ゃゅょ]", reading) is not None and len(base) > 1 and _can_read(base, sound) and not fits(0, 0)
+
+
 def small_tsu(marked: str, larger: Callable[[], list[str]]) -> str:
     """marked, with a つ made small (達成《たつせい》) where the word is said that way and the furigana reader itself lists
     it small when shown the block larger. The word list only says where to look again: what is written was seen.
-    The other way round, a っ no word list knows (六楔臣《ろくけっしん》) is made large where every larger look has it so."""
+    The other way round, a っ no word list knows (六楔臣《ろくけっしん》) is made large where most of the larger looks have it so."""
     def seen(m: re.Match) -> str:
         base, reading = m[1], m[2]
+        if _starts_small(base, reading):                    # ぶひょさん, where a larger look has ぶひよさん
+            lines = [re.sub(r"\s", "", line) for line in larger()]
+            for at in re.finditer("[ゃゅょ]", reading):
+                large = reading[:at.start()] + _loose(at[0]) + reading[at.end():]
+                if not _starts_small(base, large) and sum(large in t for t in lines) > sum(reading in t for t in lines):
+                    return f"｜{base}《{large}》"
         if "っ" in reading and not any(reading.endswith(way) for start in range(len(base)) for way in re.findall(
                 f"\n{re.escape(base[start:])} (.+)", _words()) if "っ" in way):
             large = reading.replace("っ", "つ")
             lines = [re.sub(r"\s", "", line) for line in larger()]
-            if sum(large in line for line in lines) >= 2 and not any(reading in line for line in lines):
+            if (large_seen := sum(large in line for line in lines)) >= 2 and large_seen > sum(reading in line for line in lines):
                 return f"｜{base}《{large}》"
         for start in range(len(base) - 1):
             for way in re.findall(f"\n{re.escape(base[start:])} (.+)", _words()):
@@ -1459,6 +1515,31 @@ def _stem(word: str, reading: str) -> bool:
     return any(r[-1:] in "いきしちにひみり" and r[:-1] == reading for r in (_bare(_loose(r)) for r in _dictionary().get(word, [])))
 
 
+def name_by_majority(marked: str, looks: list[list[str]]) -> str:
+    """marked, with a long reading the dictionary cannot account for (役宮者也《やくみやーものいや》) as three of the looks list it
+    one letter off (やくみやーものや) and none lists it as it was: strokes beside the print read as a letter once."""
+    said = ["".join("".join(look).split()) for look in looks]
+    for (a, b), reading in unread_words(marked):
+        near = Counter(w for look in looks for w in {w for line in look for w in line.split()}
+                       if len(w) >= 5 and w != reading and abs(len(w) - len(reading)) == 1
+                       and SequenceMatcher(None, w, reading, False).ratio() >= 0.9)
+        if near and near.most_common(1)[0][1] >= 3 and not any(reading in t for t in said):
+            word = MARKED.sub(r"\1", marked)[a:b]
+            marked = marked.replace(f"｜{word}《{reading}》", f"｜{word}《{near.most_common(1)[0][0]}》")
+    return marked
+
+
+def counted_marks(marked: str) -> str:
+    """marked, with the ゛ or ゜ of a counter after a figure without furigana (一匹《びき》) as the word list has the two together
+    (いっぴき): marks this small are where a reader slips."""
+    def mended(m: re.Match) -> str:
+        ways = re.findall(f"\n{m[1]}{re.escape(m[2])} (.+)", _words())
+        ends = {way[-len(m[3]):] for way in ways}
+        return f"{m[1]}｜{m[2]}《{ends.pop()}》" if len(ends) == 1 and _bare(min(ends)) == _bare(m[3]) != _loose(m[3]) else m[0]
+
+    return re.sub("(?<![一-鿿》])([一二三四五六七八九十])｜([一-鿿])《([ぁ-ゖ]+)》", mended, marked)
+
+
 def read_again(marked: str, nearer: str) -> str:
     """marked, with each unread word taken from nearer (another look at the same text) where that one reads all of
     it in ways the dictionary knows, and much like what was read first (やもり, みやもり): a slip, not another word."""
@@ -1545,12 +1626,6 @@ def seen_twice(marked: str, first: list[str], second: list[str], elsewhere: set[
     it is the only run left, and no other block of the page (elsewhere) has that reading."""
     text, bare = MARKED.sub(r"\1", marked), bare_runs(marked)
 
-    def slip(span: tuple[int, int], reading: str) -> bool:
-        """One kana off a reading the dictionary has for the word (目立《めいだ》): misread, so better bare than wrong."""
-        word, said = text[span[0]:span[1]], _loose(reading)
-        return (len(word) > 1 and _unusual(text, span, reading) and _can_read_near(word, said)
-                and not _can_read_bare(word, _bare(said)))
-
     def voiced(reading: str) -> str:
         """さく over 探: no way to say it, and さぐ is the only one that differs in ゛ and ゜ alone."""
         words = [text[a:b] for a, b in bare]
@@ -1564,18 +1639,24 @@ def seen_twice(marked: str, first: list[str], second: list[str], elsewhere: set[
     marks = _marks_in(marked)
     for a, b in bare:
         run = [(s, r) for s, r in looks[0] if s[0] < b and a < s[1]]
-        if (run and not any(slip(s, r) for s, r in run) and all(m in looks[1] for m in run) and min(s[0] for s, _ in run) == a
+        if (run and all(m in looks[1] for m in run) and min(s[0] for s, _ in run) == a
                 and max(s[1] for s, _ in run) >= b and sum(y - x for (x, y), _ in run) >= b - a):
             marks += run
     left = [r for r in first if r not in {r for _, r in marks}]
-    rest = "".join("".join(first).split())                              # set wide, ち か ら over 能力 is three pieces
-    for _, reading in marks:
-        rest = rest.replace(reading, "", 1)
-    if rest and first == second:                                        # きとういちろう is さとういちろう again, not for 超人
+
+    def leftover(look: list[str]) -> str:
+        said = "".join("".join(look).split())                           # set wide, ち か ら over 能力 is three pieces
+        for piece in [r for _, r in marks] + KANJI.findall(text):
+            said = said.replace(piece, "", 1)
+        return said
+
+    rest = leftover(first)
+    same = first == second or rest == leftover(second)                  # the words already read may be listed or not
+    if rest and same:                                        # きとういちろう is さとういちろう again, not for 超人
         left = [] if any(SequenceMatcher(None, rest, r).ratio() >= 0.7 for _, r in marks) else [rest]
-    if (len(bare) == 1 and not any(s[0] < bare[0][1] and bare[0][0] < s[1] for s, _ in looks[0]) and bare[0][1] - bare[0][0] >= 2 and first == second
+    if (len(bare) == 1 and not any(s[0] < bare[0][1] and bare[0][0] < s[1] for s, _ in looks[0]) and bare[0][1] - bare[0][0] >= 2 and same
             and len(left) == 1 and left[0] not in elsewhere and len(left[0]) > bare[0][1] - bare[0][0]
-            and all("ぁ" <= c <= "ゖ" for c in left[0]) and not slip(bare[0], left[0])):
+            and all("ぁ" <= c <= "ゖ" for c in left[0])):
         marks.append((bare[0], left[0]))
     for (x, y), reading in sorted(marks, reverse=True):
         text = f"{text[:x]}｜{text[x:y]}《{reading}》{text[y:]}"

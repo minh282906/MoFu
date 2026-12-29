@@ -2259,7 +2259,11 @@ class BareKanjiTests(unittest.TestCase):
         self.assertEqual(ruby.seen_twice("恋マヴで｜葵《あおい》たん", ["こい", "あおい"], ["あおい"], set()),
                          "恋マヴで｜葵《あおい》たん")                       # only one look has it
         self.assertEqual(ruby.seen_twice("2巻発売?", ["かんはつ"], ["かんはつ"], set()), "2巻発売?")    # part of a word
-        self.assertEqual(ruby.seen_twice("目立たない", ["めいだ"], ["めいだ"], set()), "目立たない")       # one kana off めだ
+        self.assertEqual(ruby.seen_twice("目立たない", ["めいだ"], ["めいだ"], set()), "｜目立《めいだ》たない")       # one kana off めだ: as seen
+        credit = "｜原作《げんさく》たけぐし｜一本《いっぽん》みたらし三大"      # a name; the other words come and go between looks
+        self.assertEqual(ruby.seen_twice(credit, ["いっぽん", "さんた"], ["いっぽん", "げんさく", "原作", "さんた"], set()),
+                         "｜原作《げんさく》たけぐし｜一本《いっぽん》みたらし｜三大《さんた》")
+        self.assertEqual(ruby.seen_twice(credit, ["いっぽん", "さんた"], ["げんさく", "さんだ"], set()), credit)
         self.assertEqual(ruby.seen_twice("目立たない", ["めだ"], ["めだ"], set()), "｜目立《めだ》たない")
 
     def test_word_read_as_it_cannot_sound_takes_the_slip_put_right(self) -> None:
