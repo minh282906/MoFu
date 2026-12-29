@@ -274,11 +274,14 @@ def second_thoughts(mine: str, looks: list[Callable[[], str]], others: Callable[
     if seen == [a, a] or doubted and all(b.startswith(a) for b in seen):
         texts = others() if doubted else []
         whole = next((t for t in texts if letters(t).startswith(a) and len(letters(t)) >= len(a) + 3), "")
+        if seen == [a, a] and a in map(letters, texts):                 # 筋肉痛 to the other too: 月にT is the drawing below it
+            whole = ""
         if whole or seen == [a, a]:
             return whole.replace("…", "...").replace("~", "〜") or mine
     seen += [letters(look()) for look in looks[2:]]
     votes = Counter(change for b in seen for change in changes(b))
-    if not (votes := {c: n for c, n in votes.items() if n >= 2 and max(c[1] - c[0], len(c[2])) <= 3 and 2 * (c[1] - c[0]) <= len(a)}):
+    if not (votes := {c: n for c, n in votes.items() if n >= 2 and max(c[1] - c[0], len(c[2])) <= 3 and 2 * (c[1] - c[0]) <= len(a)
+                                                       and (c[0] < c[1] or 2 * len(c[2]) <= len(a) + 1)}):
         return mine
     texts = others()
     theirs = [letters(t) for t in texts]

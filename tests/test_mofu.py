@@ -2172,9 +2172,9 @@ class BareKanjiTests(unittest.TestCase):
         from mofu.core import ruby
 
         for given, whole in (("鬼ヶ｜島《おにがしま》さん", "｜鬼ヶ島《おにがしま》さん"), ("｜鬼《おにがしま》ヶ島とて", "｜鬼ヶ島《おにがしま》とて"),
-                             ("｜吉備《きびつ》津とは", "｜吉備津《きびつ》とは")):
+                             ("｜吉備《きびつ》津とは", "｜吉備津《きびつ》とは"), ("｜木《きのしま》ノ嶋", "｜木ノ嶋《きのしま》")):
             self.assertEqual(ruby.whole_places(given), whole)
-        for right in ("｜洞《ほら》ヶ｜峠《とうげ》さん", "｜鬼《おに》ヶ島", "三ヶ｜月《げつ》", "｜吉備《きび》津", "｜学校《がっこう》長"):
+        for right in ("｜洞《ほら》ヶ｜峠《とうげ》さん", "｜鬼《おに》ヶ島", "三ヶ｜月《げつ》", "｜吉備《きび》津", "｜学校《がっこう》長", "｜木《き》ノ｜嶋《しま》", "｜木《きのこ》ノ嶋"):
             self.assertEqual(ruby.whole_places(right), right)
 
     def test_rare_kanji_the_first_reader_does_not_know(self):

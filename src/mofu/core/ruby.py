@@ -42,6 +42,7 @@ VOICED = dict(zip("かきくけこさしすせそたちつてとはひふへほ"
 LATIN = re.compile(r"[A-Za-zＡ-Ｚａ-ｚ]+")
 BASE = re.compile(r"[0-9０-９]*(?:[一-鿿㐀-䶿々][0-9０-９]*)+|[A-Za-zＡ-Ｚａ-ｚ]+")   # what furigana usually stands over
 KATAKANA = re.compile(r"^[ァ-ヿー]+$")
+MEASURE = re.compile("(?:キロ|センチ|ミリ|メートル|グラム|トン|リットル|パーセント|ワット|ボルト|ヘルツ|バイト|デシベル|マイル|インチ|フィート|ポンド)+")
 KANA_NAME = re.compile(r"(?:^|[.…‥。、!?！？\s「『(（])([ぁ-ゖァ-ヺ]{1,3}[一-鿿]{1,2})$")      # せい子, a word by itself
 KATA_WORD = re.compile(r"[ァ-ヿー]{2,}")
 HAS_RUBY_BASE = re.compile(r"[一-鿿㐀-䶿々]|[ァ-ヿー]{2,}")
@@ -577,8 +578,9 @@ def _laid(text: str, listed: list[str], located: Callable[[], str],
         base, reading = text[span[0]:span[1]], "".join(words[i:j])
         sound = _loose(reading)
         n = len(sound)
-        if LATIN.fullmatch(base):                           # a unit after a figure (20000G) is no word
-            return 1 + 0.8 * n if KATAKANA.match(reading) and not text[:span[0]][-1:].isdigit() else None
+        if LATIN.fullmatch(base):                           # after a figure (20000G, 5m) it is a unit, read as one or not at all
+            unit = text[:span[0]][-1:].isdigit()
+            return 1 + 0.8 * n if (MEASURE.fullmatch(reading) if unit else KATAKANA.match(reading)) else None
         if KATA_WORD.fullmatch(base):
             if reading in text or sound in _loose(text) or sound == _loose(base) or n < 2 or n > 4 * len(base) + 2:
                 return None
@@ -1272,6 +1274,7 @@ _SEAM = re.compile(r"｜([一-鿿々]+)《([ぁ-ゖー]+)》｜([一-鿿々]+)�
 _SMALL_KE = re.compile(r"(?:｜([一-鿿々]+)《([ぁ-ゖー]+)》|([一-鿿々]+))([ヶケ])(?:｜([一-鿿々]+)《([ぁ-ゖー]+)》|([一-鿿々]))")
 _KE_NAME = re.compile(r"(?:｜([一-鿿々]+)《([ぁ-ゖー]+)》|(?<![一-鿿々])([一-鿿々]+))([ヶケ])(?:｜([一-鿿々]+)《([ぁ-ゖー]+)》|([一-鿿々]+)(?!《))")
 _QUOTED = re.compile(r"([\"“〝〟「『])([一-鿿々]+の)｜([一-鿿々]+)《([ァ-ヺー]+)》(?=[\"”〟〝」』])")
+_NAME_NO = re.compile(r"｜([一-鿿々]+)《([ぁ-ゖー]+)》ノ([一-鿿々]+)(?!《)")
 _SHORT = re.compile(r"｜([一-鿿々]{2,})《([ぁ-ゖー]+)》([一-鿿々])")
 
 
@@ -1310,7 +1313,8 @@ def part_pronouns(marked: str) -> str:
 
 def whole_places(marked: str) -> str:
     """marked, with a reading that runs on past its kanji laid on all it is said over: 鬼ヶ｜島《おにがしま》 becomes
-    ｜鬼ヶ島《おにがしま》, and ｜吉備《きびつ》津 becomes ｜吉備津《きびつ》 (the word list says 吉備 きび)."""
+    ｜鬼ヶ島《おにがしま》, and ｜吉備《きびつ》津 becomes ｜吉備津《きびつ》 (the word list says 吉備 きび).
+    ｜木《きのしま》ノ嶋 is ｜木ノ嶋《きのしま》."""
     def over_ke(m: re.Match) -> str:
         left, right, said = m[1] or m[3], m[5] or m[7], m[2] or m[6]
         if bool(m[2]) == bool(m[6]) or not any(
@@ -1326,7 +1330,13 @@ def whole_places(marked: str) -> str:
             return m[0]
         return f"｜{base}{after}《{said}》"
 
-    return _SHORT.sub(on, _SMALL_KE.sub(over_ke, marked))
+    def over_no(m: re.Match) -> str:
+        left, said, right = m.groups()
+        parted = any(said[k] == "の" and _can_read(left, _loose(said[:k])) and _can_read(right, _loose(said[k + 1:]))
+                     for k in range(1, len(said) - 1))
+        return f"｜{left}ノ{right}《{said}》" if parted else m[0]
+
+    return _SHORT.sub(on, _NAME_NO.sub(over_no, _SMALL_KE.sub(over_ke, marked)))
 
 
 def over_small_ke(marked: str, listed: list[str]) -> str:

@@ -960,6 +960,8 @@ class TestDarkOgkaluRescue(unittest.TestCase):
         self.assertEqual(beside("所詮｜暮明《クラガリ》という", 7, [(196, 206), (216, 226), (236, 246), (256, 270)]), "所詮｜暮明《クラガリ》という")
         self.assertEqual(beside("これが｜暮明《クラガリ》の｜本性《ほんしょう》だ", 9, [(224, 234), (244, 254), (264, 274), (284, 294), (332, 418)]),
                          "これが｜暮明《クラガリ》の｜本性《ほんしょう》だ")
+        # the reading of the word before hangs down over the kana between
+        self.assertEqual(beside("｜問《クエスチョン》いを｜答《アンサー》に", 5, [(100, 172), (206, 262)]), "｜問《クエスチョン》いを｜答《アンサー》に")
         self.assertEqual(beside("引きこもり｜側《がわ》か", 7, [(125, 145), (185, 205), (250, 270), (300, 338)], "こっち"),
                          "｜引きこもり《こっち》｜側《がわ》か")
         self.assertEqual(beside("｜目《め》を付け", 4, [(110, 128), (190, 208)], "っ"), "｜目《め》を｜付《つ》け")
@@ -998,6 +1000,7 @@ class TestDarkOgkaluRescue(unittest.TestCase):
 
     def test_a_unit_after_a_figure_takes_no_reading(self) -> None:
         self.assertEqual(ruby.attach("2000g!", ["ズーボーシュズル"], lambda: "2000g!"), "2000g!")
+        self.assertEqual(ruby.attach("約5m〜10m", ["やく メートル メートル"], lambda: "約5m〜10m"), "｜約《やく》5｜m《メートル》〜10｜m《メートル》")
 
     def test_the_last_kanji_below_a_line_of_latin(self) -> None:
         self.assertEqual(end_put_back("江垣", "江垣沼", [lambda: "江垣沼", lambda: "汪垣沼"]), "江垣沼")
@@ -1539,6 +1542,35 @@ class TestV020Upgrades(unittest.TestCase):
             with self.subTest(looks=looks, said=said):
                 self.assertEqual(ocr._flat_closer(page, first, box, False, None), kept)
 
+    def test_an_effect_boxed_in_pieces_is_put_back_whole(self) -> None:
+        ocr, page = LocalOcr(), Image.new("RGB", (900, 300))
+        ocr._row_quads, ocr.furigana = {}, True
+        ocr._moji_seen, ocr._seen_first = [], [(618, 108, 722, 159, 0.4, 1)]
+        pieces = [("だ", (696, 129, 722, 157), True), ("だ", (664, 115, 690, 147), True)]
+        for own, line, said, kept in (("だだだ", "だだだ", "だだだ", [("だだだ", (618, 108, 722, 159), True)]), ("だだだ", "だだ", "だだだ", pieces),
+                                      ("だだ", "だだ", "だだ", pieces)):
+            ocr._read_scored = lambda _, own=own: (own, [0.6])
+            ocr._seen_by_vlm = lambda *_, said=said: said
+            ocr._line_helper = lambda line=line: mock.Mock(read=lambda _: line)
+            with self.subTest(own=own, line=line, said=said):
+                self.assertEqual(ocr._whole_effects(page, pieces, None), kept)
+        ocr._read_scored, ocr._seen_by_vlm = (lambda _: ("だだだ", [0.6])), (lambda *_: "だだだ")
+        ocr._line_helper = lambda: mock.Mock(read=lambda _: "だだだ")
+        spoken = [("だ", pieces[0][1], False), pieces[1]]
+        self.assertEqual(ocr._whole_effects(page, spoken, None), spoken)                      # speech is no piece of an effect
+
+    def test_a_letter_and_the_rest_of_its_word_across_a_face(self) -> None:
+        ocr, page = LocalOcr(), Image.new("RGB", (900, 900))
+        ocr._row_quads, ocr.furigana = {}, True
+        letter, rest = ("グ", (141, 418, 297, 599), True), ("ブッ", (535, 480, 722, 609), True)
+        ocr._seen_by_vlm, ocr._read_scored = (lambda *_: "ゲ"), (lambda _: ("ド", [0.4]))
+        for sure, line, kept in ((0.9, "ゲブッ", [("ゲブッ", (141, 418, 722, 609), True)]), (0.9, "グフッ", [("ゲ", *letter[1:]), rest]),
+                                 (0.6, "ゲブッ", [letter, rest])):
+            ocr._moji_seen, ocr._seen_first = [(*letter[1], sure, "sfx"), (*rest[1], sure, "sfx")], []
+            ocr._line_helper = lambda line=line: mock.Mock(read=lambda _: line)
+            with self.subTest(sure=sure, line=line):
+                self.assertEqual(ocr._letter_and_rest(page, [letter, rest], None), kept)
+
     def test_an_effect_that_starts_with_a_small_tsu_finds_its_first_letter(self) -> None:
         ocr, page, end = LocalOcr(), Image.new("RGB", (1500, 1700)), ("ッス!", (853, 1108, 1441, 1650), True)
         ocr._row_quads, ocr.furigana = {}, True
@@ -1647,6 +1679,13 @@ class TestV020Upgrades(unittest.TestCase):
             with self.subTest(text=text, look=look):
                 lines["now"], said["now"], looks["now"] = line, second, look
                 self.assertEqual(engine._effect_is_drawing(page, (text, box, True)), drawing)
+        lines["now"], looks["now"] = "", ("ド", [0.3])                   # Moji sure of it: one kana to another reader at every size (ゲ)
+        engine._moji_seen = [(*box, 0.9, "sfx")]
+        for seen, drawing in (["ゲ"] * 3, False), (["ニン", "ニン", "ニ", "", ""], True):
+            own = iter(seen)
+            engine._vlm_text = lambda _, own=own: next(own)
+            with self.subTest(seen=seen):
+                self.assertEqual(engine._effect_is_drawing(page, ("グ", box, True)), drawing)
         engine._moji_detector, engine._moji_seen = object, []          # seen by no detector of lettering
         for look, drawing in ("ド", True), ("バー", False):
             looks["now"] = (look, [0.2])
@@ -2477,6 +2516,9 @@ class TestSafetyNet(unittest.TestCase):
         self.assertEqual(ask("すッすみません", ["すッすみません"] * 3, ["", "すッすみませんでしたァ~ッ!!"], True), "すッすみませんでしたァ〜ッ!!")
         self.assertEqual(ask("すみません", ["すみません", "すみませんでしたァ〜ッ", "すみません"], ["", "すみませんでしたァ~ッ!!"], True), "すみませんでしたァ〜ッ!!")
         self.assertEqual(ask("はやく来い", ["はやく来い"] * 3, ["", "はやく来いよな早く"]), "はやく来い")
+        self.assertEqual(ask("すみません", ["すみませんでしたァ〜ッ"] * 3, ["すみません", "すみませんでしたァ~ッ!!"], True), "すみませんでしたァ〜ッ!!")
+        # the third reader sees no more than mine either: a drawing below it
+        self.assertEqual(ask("筋肉痛", ["筋肉痛"] * 3, ["筋肉痛月にT", "筋肉痛"], True), "筋肉痛")
 
     def test_a_cry_is_counted_as_two_other_readers_do(self) -> None:
         for mine, right in (("......ははははは", "......はははは"), ("いやいやいやいやいや", "いやいやいやいや"), ("そそそそそんなわけ", "そそそそんなわけ"),
