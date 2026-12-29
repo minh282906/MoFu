@@ -188,14 +188,58 @@ class TestDevices(_Case):
     def test_the_detector_moves_to_the_card_only_once_there_is_room(self) -> None:
         ocr = self.engine_short_of_memory()
         ocr._open_detector = lambda: ("card session", "RTX", "")
-        with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=1.8):
+        with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=2.1):
             ocr._retake_card()
         self.assertEqual((ocr._detector, ocr.devices()["detector"]["why"]), ("cpu session", "memory"))
-        with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=1.9):
+        with mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=2.2):
             ocr._retake_card()
         self.assertEqual(ocr._detector, "card session")
         self.assertEqual(ocr.devices(), {"detector": {"gpu": True, "card": "RTX", "why": ""}, "furigana": None})
         self.assertEqual(ocr._extra, {})                          # the second detector is loaded again
+
+    def test_a_card_is_used_lean_where_memory_is_short(self) -> None:
+        for free, on_card, lean in ((12.0, True, False), (9.4, True, True), (6.7, True, True), (6.5, False, True)):
+            ocr = LocalOcr()
+            with self.subTest(free=free), mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=free):
+                self.assertEqual((ocr._card_wanted(), ocr._lean), (on_card, lean))
+
+    def test_memory_that_runs_out_halfway_is_met_with_less_and_other_errors_are_not_hidden(self) -> None:
+        for fails, message, tries, card in ((1, "Not enough memory resources", 2, True), (2, "bad allocation", 3, False),
+                                            (3, "bad allocation", 3, False), (1, "wrong shape", 1, True), (1, "887A0006 The GPU will not respond", 2, True), (2, "887A0006", 3, False)):
+            ocr, calls = LocalOcr(), []
+            ocr._on_card, ocr._open_detector = True, lambda ocr=ocr: ("session", "RTX" if ocr._on_card else "", "")
+
+            def read(calls=calls, fails=fails, message=message) -> str:
+                calls.append(1)
+                if len(calls) <= fails:
+                    raise RuntimeError(message)
+                return "page"
+
+            with self.subTest(fails=fails, message=message):
+                if len(calls) or tries <= fails:
+                    self.assertRaises(RuntimeError, ocr._with_less_memory, read)
+                else:
+                    self.assertEqual(ocr._with_less_memory(read), "page")
+                self.assertEqual((len(calls), ocr._on_card), (tries, card))
+
+    def test_a_whole_page_is_looked_at_once_and_beside_the_card_when_lean(self) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        from mofu.core.detectors import PpOcrV5Detector
+
+        def session() -> mock.Mock:
+            return mock.Mock(run=mock.Mock(side_effect=lambda _, i: [np.zeros((1, 1, *i["x"].shape[2:]), np.float32)]))
+
+        page, crop = Image.new("RGB", (900, 1280)), Image.new("RGB", (200, 200))
+        with ThreadPoolExecutor(1) as pool:
+            for large in (None, session()):
+                card = session()
+                lines = PpOcrV5Detector(card, large)
+                lines.begin(page, pool)
+                for picture in (page, page, crop, crop, page.copy()):
+                    self.assertEqual(lines.detect_quads(picture), [])
+                with self.subTest(lean=large is not None):
+                    self.assertEqual((card.run.call_count, large and large.run.call_count), (4, None) if large is None else (2, 2))
 
     def test_furigana_not_yet_started_is_counted_and_a_card_that_fails_is_not_tried_again(self) -> None:
         ocr = self.engine_short_of_memory()
@@ -2188,6 +2232,14 @@ class BareKanjiTests(unittest.TestCase):
         self.assertEqual(ruby.name_between(marked, looks), "｜梅婕姉《ばいしょうよ》は｜亡《な》くなった｜李《り》｜美人《びじん》を")
         self.assertEqual(ruby.name_between(marked, looks[:2]), marked)                     # seen once only
         self.assertEqual(ruby.name_between(marked.replace("美人《びじん》", "美人"), looks), marked.replace("美人《びじん》", "美人"))     # two words lack one
+
+    def test_a_lone_figure_left_bare_is_no_name(self) -> None:
+        from mofu.core import ruby
+
+        for marked, said in (("｜野《の》ネズミ一｜匹《びき》｜残《のこ》すつもりは｜無《な》い!", ["の", "びきのこ", "な"]),
+                             ("｜裏《うら》では｜粛清《しゅくせい》という二｜面性《めんせい》が｜垣間見《かいまみ》える", ["うら", "しゅくせい", "めんせい", "かいまみ"])):
+            with self.subTest(marked=marked):
+                self.assertEqual(ruby.name_between(marked, [said, said, said]), marked)
 
     def test_the_reading_of_a_word_and_a_latin_letter_is_two(self) -> None:
         from mofu.core import ruby

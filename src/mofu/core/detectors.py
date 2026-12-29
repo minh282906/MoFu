@@ -7,6 +7,7 @@ The YOLO manga detector lives in local_ocr; the other ones are here.
 from __future__ import annotations
 
 import math
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -141,13 +142,33 @@ def decode_detections(output: np.ndarray, scale: float, pad: tuple[int, int], si
 
 PPOCR_MEAN = np.array([0.485, 0.456, 0.406], np.float32)
 PPOCR_STD = np.array([0.229, 0.224, 0.225], np.float32)
+LARGE_AREA = 500_000            # pixels; a whole page takes three gigabytes of a card, the crops next to nothing
 
 
 class PpOcrV5Detector:
     """PaddlePaddle PP-OCRv5_server_det: rotated quad text detector for local crops and colorful SFX."""
 
-    def __init__(self, session: Any) -> None:
+    def __init__(self, session: Any, large: Any = None) -> None:
         self.session = session
+        self.large = large              # reads whole pages instead, where the card has no memory to spare for them
+        self._last: tuple[Image.Image, tuple[int, int], Any] | None = None     # the last whole page, and what was seen there
+
+    def _look(self, rgb: np.ndarray, rw: int, rh: int) -> np.ndarray:
+        resized = cv2.resize(rgb, (rw, rh), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
+        inp = ((resized[:, :, ::-1] - PPOCR_MEAN) / PPOCR_STD).transpose(2, 0, 1)[None]
+        return (self.session if self.large is None or rw * rh < LARGE_AREA else self.large).run(None, {"x": inp})[0][0, 0]
+
+    def begin(self, image: Image.Image, pool: ThreadPoolExecutor) -> None:
+        """Look at the whole page on the processor while the card is busy with the other detectors."""
+        if self.large is not None:
+            rgb, (rw, rh) = np.asarray(image.convert("RGB")), self._size(*image.size, 1280)
+            if rw * rh >= LARGE_AREA:
+                self._last = (image, (rw, rh), pool.submit(self._look, rgb, rw, rh))
+
+    @staticmethod
+    def _size(w0: int, h0: int, max_side: int) -> tuple[int, int]:
+        scale = min(1.0, max_side / max(w0, h0))
+        return max(STRIDE, int(round(w0 * scale / STRIDE) * STRIDE)), max(STRIDE, int(round(h0 * scale / STRIDE) * STRIDE))
 
     def detect_quads(self, image: Image.Image, max_side: int = 1280, thresh: float = 0.3,
                      box_thresh: float = 0.55, unclip_ratio: float = 1.5) -> list[tuple[list[list[float]], float, float]]:
@@ -155,13 +176,16 @@ class PpOcrV5Detector:
         h0, w0 = rgb.shape[:2]
         if h0 < 8 or w0 < 8:
             return []
-        scale = min(1.0, max_side / max(w0, h0))
-        rw = max(STRIDE, int(round(w0 * scale / STRIDE) * STRIDE))
-        rh = max(STRIDE, int(round(h0 * scale / STRIDE) * STRIDE))
+        rw, rh = self._size(w0, h0, max_side)
         sx, sy = w0 / rw, h0 / rh
-        resized = cv2.resize(rgb, (rw, rh), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
-        inp = ((resized[:, :, ::-1] - PPOCR_MEAN) / PPOCR_STD).transpose(2, 0, 1)[None]
-        pred = self.session.run(None, {"x": inp})[0][0, 0]
+        # several steps ask about the same page with other limits: what the network sees is the same
+        if self._last is None or self._last[0] is not image or self._last[1] != (rw, rh):
+            seen = self._look(rgb, rw, rh)
+            if rw * rh >= LARGE_AREA:
+                self._last = (image, (rw, rh), seen)
+        else:
+            seen = self._last[2]
+        pred = seen.result() if isinstance(seen, Future) else seen
         bitmap = (pred > thresh).astype(np.uint8)
         contours, _ = cv2.findContours(bitmap, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
         quads: list[tuple[list[list[float]], float, float]] = []

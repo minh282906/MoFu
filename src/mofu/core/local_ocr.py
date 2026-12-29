@@ -11,6 +11,7 @@ the models are first loaded.
 from __future__ import annotations
 
 import difflib
+import gc
 import math
 import os
 import re
@@ -193,9 +194,14 @@ READER_PRECISION = "int8"      # what the model's author ships for processors
 REGION_MIN_SIDE = 320          # a marked area is shown to the detector no smaller than this
 FURIGANA_IDLE_SECONDS = 180    # without reading for this long, the furigana model gives its 2 GB back
 COMMIT_NEEDED_GB = 2.0         # measured: 1.1 GB while reading, a short rise to 1.8 while loading
-CARD_NEEDS_GB = 1.0            # measured: what the detectors take on top of that when on a graphics card
+CARD_NEEDS_GB = 1.3            # measured: what the detectors take on top of that on a graphics card, when lean
+CARD_KEEPS_GB = 4.2            # and when each keeps what it took for the next page, which is faster
 READING_SPARE_GB = 0.9         # once loaded: what reading may still take of COMMIT_NEEDED_GB
 MAX_NEW_TOKENS = 128
+
+
+_OUT_OF_MEMORY = re.compile(r"not enough memory|bad allocation|out of memory|8007000E", re.I)     # as ONNX Runtime says it
+_CARD_RESET = re.compile(r"887A00(?:05|06|07|20)")      # Windows restarted the card's driver: every model on it is dead
 
 
 class MissingModelError(Bilingual):
@@ -296,6 +302,7 @@ class LocalOcr:
         self.folder = Path(folder) if folder else models_dir()
         self.use_gpu = use_gpu            # None: use a graphics card when there is memory enough
         self._on_card = False
+        self._lean = False                # on the card, but handing its memory back after every look: a little slower
         self._why_cpu = ""                # why the detector is not on the card: "", "memory", "no_card", "failed"
         self.furigana = True              # also read the small kana beside the columns
         self.sfx = True                   # also read sound effects, listed apart
@@ -674,13 +681,14 @@ class LocalOcr:
 
     def _card_wanted(self, loaded: bool = False) -> bool:
         """Three times faster detection costs a gigabyte; taken only when it leaves room for everything else."""
-        if self.use_gpu is not None:
-            return self.use_gpu
         free = free_commit_gb()
-        needed = CARD_NEEDS_GB + (READING_SPARE_GB if loaded else COMMIT_NEEDED_GB)
+        needed = READING_SPARE_GB if loaded else COMMIT_NEEDED_GB
         if self.furigana and not self._furi.running:
             needed += FURIGANA_NEEDS_GB
-        return free is not None and free >= needed
+        self._lean = free is not None and free < needed + CARD_KEEPS_GB
+        if self.use_gpu is not None:
+            return self.use_gpu
+        return free is not None and free >= needed + CARD_NEEDS_GB
 
     def _retake_card(self) -> None:
         """A detector left on the processor for lack of memory moves to the card once there is room, so that
@@ -694,6 +702,27 @@ class LocalOcr:
             self._extra.clear()                                 # loaded again, on the card, when next used
             self._ppocr = None
             self._moji = None
+
+    def _with_less_memory(self, read: Callable[[], Any]) -> Any:
+        """read(), once more when memory ran out halfway (another program took it): first lean, then without the card.
+        When the card was restarted under it, the same again with the models loaded anew, then without the card."""
+        reset = False
+        while True:
+            try:
+                return read()
+            except Exception as error:
+                lost = bool(_CARD_RESET.search(str(error)))
+                if not self._on_card or not (lost or _OUT_OF_MEMORY.search(str(error))):
+                    raise
+            if reset if lost else self._lean:
+                self._on_card, self._why_cpu = False, "failed" if lost else "memory"
+            reset, self._lean = reset or lost, self._lean or not lost
+            self._detector = None
+            self._extra.clear()
+            self._ppocr = self._moji = None
+            gc.collect()                                        # a dead device lives on while anything holds it
+            self._detector, name, why = self._open_detector()
+            self.device_name, self._why_cpu = name or "CPU", why or self._why_cpu
 
     def devices(self) -> dict | None:
         """What each part runs on, for the window to show. None until the models are in."""
@@ -728,6 +757,8 @@ class LocalOcr:
             options = ort.SessionOptions()
             options.log_severity_level = 3
             options.enable_mem_pattern = False                    # both required by DirectML
+            if self._lean:
+                options.add_session_config_entry("ep.dml.disable_memory_arena", "1")
             options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
             try:
                 return ort.InferenceSession(
@@ -1134,7 +1165,14 @@ class LocalOcr:
             if not path.is_file():
                 self._ppocr_missing = True
                 return None
-            self._ppocr = PpOcrV5Detector(self._onnx_session(path)[0])
+            large = None
+            if self._lean and self._on_card:
+                import onnxruntime as ort
+
+                options = self._lean_options(ort)
+                options.intra_op_num_threads = max(1, min(8, (os.cpu_count() or 4) // 2))
+                large = ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+            self._ppocr = PpOcrV5Detector(self._onnx_session(path)[0], large)
         return self._ppocr
 
     @staticmethod
@@ -2041,6 +2079,8 @@ class LocalOcr:
         for kept in (self._sure_of, self._seen_in, self._agreed):
             kept.clear()
         self._row_quads: dict[tuple, list] = {}          # box of a table row -> its corners, which may be tilted
+        if self._lean and self.sfx and not region_check and (lines_seen := self._ppocr_detector()):
+            lines_seen.begin(image, self._strip_worker())
         confident, blockers, effects = self._detect(image) if settings is None else self._detect_with(image, used)
         tight_boxes, self._tight_boxes = self._tight_boxes, []
         skip_tighten, self._skip_tighten = self._skip_tighten, []
@@ -3683,7 +3723,7 @@ class LocalOcr:
         self._load_now()
         self._retake_card()
         image = load_rgb_image(path)
-        read = self._read_blocks(image)
+        read = self._with_less_memory(lambda: self._read_blocks(image))
         gray, shown = np.asarray(image.convert("L"), dtype=np.uint8), [box for _, box, _ in read]
         for i, (_, box, sfx) in enumerate(read):
             if not sfx and box not in getattr(self, "_row_quads", {}):
@@ -3701,7 +3741,7 @@ class LocalOcr:
         """Every block inside a hand-drawn region, each with its own box in page coordinates. When the
         detector finds nothing there, the whole region is read as one block. angle (degrees clockwise) rotates
         slanted text upright, or quad (4 [x, y] corners on page) perspective-warps 3D text upright before OCR."""
-        return self._thread.run(lambda: self._read_region_now(path, region, angle, quad))
+        return self._thread.run(lambda: self._with_less_memory(lambda: self._read_region_now(path, region, angle, quad)))
 
     def _region_text_ok(self, crop: Image.Image, gray: np.ndarray, box: tuple,
                         text: str, from_detector: bool) -> str:

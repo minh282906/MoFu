@@ -1521,6 +1521,9 @@ def name_between(marked: str, looks: Iterable[list[str]]) -> str:
     if len(lacking) != 1 or lacking[0][1] - lacking[0][0] < 2 or len(marks) < 3:
         return marked
     start, end = lacking[0]
+    # a lone figure left bare (二面《めん》, 一匹《ぴき》残《のこ》) is printed so: no name, and its neighbours keep their own readings
+    if sum(i not in on and plain[i] not in "一二三四五六七八九十百千万" for i in range(start, end)) < 2:
+        return marked
     before, after = "".join(r for (_, b), r in marks if b <= start), "".join(r for (a, _), r in marks if a >= end)
     seen: set[str] = set()
     for look in looks:
