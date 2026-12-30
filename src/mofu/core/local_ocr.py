@@ -107,6 +107,7 @@ from mofu.core.reading_checks import (
     outvoted,
     referee,
     region_choice,
+    reread_kanji,
     same_but_code,
     same_letter,
     same_reading,
@@ -444,6 +445,11 @@ class LocalOcr:
                                lru_cache(maxsize=1)(lambda: self._furi.text(near)))
             if self._reader is not None:
                 text = self._without_false_mark(image, box, text)
+                text = self._one_opening(image, box, text)
+                text = self._not_made_up(image, box, text)
+                if not text:
+                    return text
+                text = self._level_on_dots(image, box, text)
         x1, y1, x2, y2 = (int(v) for v in box[:4])
         bw, bh = max(1, x2 - x1), max(1, y2 - y1)
         dark = is_dark_ground(gray, box)
@@ -602,7 +608,35 @@ class LocalOcr:
 
         attached = ruby.right_kanji(attached, lambda: self._furi.text(shown(pad)),
                                     lambda t: ruby.attach(t, listed, lambda: t, None, lambda: []))
-        return ruby.counted_marks(ruby.voiced_inside(ruby.small_tsu(self._kanji_by_line_reader(image, gray, box, attached), larger)))
+        attached = self._kanji_by_line_reader(image, gray, box, attached)
+        return ruby.counted_marks(ruby.voiced_inside(ruby.small_tsu(self._beside_one(image, gray, box, attached), larger)))
+
+    def _beside_one(self, image: Image.Image, gray: np.ndarray, box: tuple, marked: str) -> str:
+        """marked, with a reading the dictionary cannot lay over a run of kanji (愛想悪《わり》) moved to the one kanji
+        it is printed beside: the block has a single stretch of small print, no taller than one character, and the
+        reader sees that one kanji of the run at its height."""
+        odd = [m for m in ruby.MARKED.finditer(marked)
+               if len(m[1]) > 1 and len(m[2]) <= 3 and all(ruby.KANJI.fullmatch(c) for c in m[1])
+               and not ruby.can_read(m[1], m[2])]
+        if len(odd) != 1:
+            return marked
+        columns, small = ruby.strips(gray, box)
+        if len(small) != 1:
+            return marked
+        (left, top, right, bottom), number = small[0]
+        column = columns[number]
+        wide = column[2] - column[0]
+        if bottom - top > 1.3 * wide:
+            return marked
+        middle = (top + bottom) // 2
+        row = image.crop((max(0, int(column[0]) - 2), max(0, int(middle - 0.55 * wide)),
+                          min(image.width, int(column[2]) + 2), min(image.height, int(middle + 0.55 * wide))))
+        seen = [c for c in self._read_scored(row)[0] if ruby.KANJI.fullmatch(c)]
+        base, reading = odd[0][1], odd[0][2]
+        if len(seen) != 1 or base.count(seen[0]) != 1:
+            return marked
+        at = base.index(seen[0])
+        return (marked[:odd[0].start()] + f"{base[:at]}｜{base[at]}《{reading}》{base[at + 1:]}" + marked[odd[0].end():])
 
     def _by_vote(self, image: Image.Image, gray: np.ndarray, box: tuple, text: str) -> str:
         """text, read from an upright block, with single characters put right by the two other readers together."""
@@ -1504,6 +1538,58 @@ class LocalOcr:
                 break
             closer = again
         return self._columns_alone(crop, inner, closer) if min(probs) < DOUBTFUL_LETTER else closer
+
+    def _not_made_up(self, image: Image.Image, box: tuple, text: str) -> str:
+        """text, or nothing where it has letters only Chinese writes (个, 这) and the manga VLM sees mostly drawn shapes: the
+        reader makes such a sentence up over a code of squares and triangles."""
+        if not re.search("[个这们为说划]", text):
+            return text
+        theirs = self._vlm_text(image.crop(tuple(int(v) for v in box[:4])))
+        shapes = len(re.findall("[□△○×◇◯☆★✡▽◎]", theirs))
+        return "" if shapes >= 5 and shapes >= 0.6 * len(theirs) else text
+
+    def _level_on_dots(self, image: Image.Image, box: tuple, text: str) -> str:
+        """text with a kanji mended that was read wrong on a tilted line over a dotted ground (昔 as 音): the line is
+        cut level with the dots blurred away, and a kanji changes only where the VLM and the reader both see the
+        same other one before the same two letters, and no look (nor the line as printed) still sees the old one."""
+        crop = image.crop(tuple(int(v) for v in box[:4])).convert("RGB")
+        lines = self._ppocr_detector()
+        ink = (np.asarray(crop.convert("L")) < 128).astype(np.uint8)
+        sizes = cv2.connectedComponentsWithStats(ink, 8)[2][1:, cv2.CC_STAT_AREA]
+        specks = int((sizes <= 16).sum())                  # a fine dot screen: hundreds of them, far more than letters
+        dotted = specks >= 200 and specks >= 0.8 * len(sizes)
+        for quad, *_ in lines.detect_quads(crop) if lines is not None and dotted else ():
+            corners = cv2.boxPoints(cv2.minAreaRect(np.array(quad, dtype=np.float32)))
+            side = max(corners[1] - corners[0], corners[3] - corners[0], key=np.linalg.norm)
+            if not 8 <= math.degrees(math.atan2(abs(float(side[1])), abs(float(side[0])))) <= 40:
+                continue
+            line = self._deskew_quad(crop, quad)
+            seen = {"vlm": set(), "reader": set()}
+            looks = [self._vlm_text(line), self._read_scored(line)[0]]
+            for blur, scale in ((0.8, 3), (1.2, 2), (1.2, 3)):
+                view = line.filter(ImageFilter.GaussianBlur(blur))
+                view = view.resize((view.width * scale, view.height * scale), Image.Resampling.BICUBIC)
+                view = ImageOps.expand(view, border=20, fill=(255, 255, 255))
+                looks += [self._vlm_text(view), self._read_scored(view)[0]]
+                seen["vlm"] |= reread_kanji(text, looks[-2])
+                seen["reader"] |= reread_kanji(text, looks[-1])
+            both = seen["vlm"] & seen["reader"]
+            for at, letter in both:
+                if sum(at == other for other, _ in both) == 1 and not any(text[at:at + 3] in look for look in looks):
+                    text = text[:at] + letter + text[at + 1:]
+        return text
+
+    def _one_opening(self, image: Image.Image, box: tuple, text: str) -> str:
+        """text with a bracket opened twice and closed once (「「解らせる」) given the brackets the manga VLM sees, if it
+        reads the same letters between them."""
+        twice = re.search("「「|『『", text)
+        if not twice or text.count(twice[0][0]) <= text.count({"「": "」", "『": "』"}[twice[0][0]]):
+            return text
+        theirs = self._vlm_text(image.crop(tuple(int(v) for v in box[:4])))
+        pair = re.match("([「『])[^「」『』]+([」』])", theirs)
+        if not pair or theirs.count(pair[1]) != 1 or _LETTER.findall(theirs) != _LETTER.findall(text):
+            return text
+        return text.replace(twice[0], pair[1], 1).replace({"「": "」", "『": "』"}[twice[0][0]], pair[2], 1)
 
     def _without_false_mark(self, image: Image.Image, box: tuple, text: str) -> str:
         """text without a voicing mark on a letter that takes none (お゙う, ライ゙ブ for a plain おう, ライブ) when the same
@@ -2471,7 +2557,7 @@ class LocalOcr:
                 found = [e if e[2] or "《" not in e[0] else (ruby.name_between(e[0], (
                     pool.submit(self._furi.readings, self._near(image, e[1], pad)).result() for pad in (6, 10, 14, 18, 24))), *e[1:])
                          for e in found]
-        return self._join_rows(image, self._join_spread(image, self._join_letters(image, [tuple(entry) for entry in found])))
+        return self._join_rows(image, self._join_spread(image, self._join_letters(image, [tuple(entry) for entry in found if entry[0]])))
 
     def _fill_bare(self, image: Image.Image, gray: np.ndarray, found: list) -> None:
         """On a page where most blocks with kanji have furigana, look twice more, with wider margins, at each block that

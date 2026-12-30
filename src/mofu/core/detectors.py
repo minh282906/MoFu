@@ -7,6 +7,7 @@ The YOLO manga detector lives in local_ocr; the other ones are here.
 from __future__ import annotations
 
 import math
+import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
@@ -151,12 +152,16 @@ class PpOcrV5Detector:
     def __init__(self, session: Any, large: Any = None) -> None:
         self.session = session
         self.large = large              # reads whole pages instead, where the card has no memory to spare for them
+        self._card = threading.Lock()   # the card takes one look at a time: two at once crash it
         self._last: tuple[Image.Image, tuple[int, int], Any] | None = None     # the last whole page, and what was seen there
 
     def _look(self, rgb: np.ndarray, rw: int, rh: int) -> np.ndarray:
         resized = cv2.resize(rgb, (rw, rh), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
         inp = ((resized[:, :, ::-1] - PPOCR_MEAN) / PPOCR_STD).transpose(2, 0, 1)[None]
-        return (self.session if self.large is None or rw * rh < LARGE_AREA else self.large).run(None, {"x": inp})[0][0, 0]
+        if self.large is not None and rw * rh >= LARGE_AREA:
+            return self.large.run(None, {"x": inp})[0][0, 0]
+        with self._card:
+            return self.session.run(None, {"x": inp})[0][0, 0]
 
     def begin(self, image: Image.Image, pool: ThreadPoolExecutor) -> None:
         """Look at the whole page on the processor while the card is busy with the other detectors."""

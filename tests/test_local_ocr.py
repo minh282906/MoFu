@@ -29,6 +29,7 @@ from mofu.core.reading_checks import (
     letter_put_back,
     outvoted,
     region_choice,
+    reread_kanji,
     same_but_code,
     second_thoughts,
     unshared_choice,
@@ -2266,6 +2267,42 @@ class TestV020Upgrades(unittest.TestCase):
         ])
         exported = api._chapter.export_text(True, sfx=True, notes=True)
         self.assertEqual(exported, "/1.png\nセリフ\n")
+
+
+class TestDoubledBracket(unittest.TestCase):
+    def test_brackets_come_from_the_other_reader_only_with_the_same_letters(self):
+        ocr = LocalOcr.__new__(LocalOcr)
+        page, box = Image.new("RGB", (100, 200)), (20, 20, 60, 180)
+        for theirs, kept in (("『解らせる』ことに", "『解らせる』ことに"), ("『解させる』ことに", "「「解らせる」ことに")):
+            ocr._vlm_text = lambda crop, theirs=theirs: theirs
+            self.assertEqual(ocr._one_opening(page, box, "「「解らせる」ことに"), kept)
+
+
+class TestReadingBesideOneKanji(unittest.TestCase):
+    def test_an_odd_reading_moves_to_the_kanji_it_is_printed_beside(self):
+        ocr = LocalOcr.__new__(LocalOcr)
+        page, gray = Image.new("RGB", (100, 300)), np.full((300, 100), 255, np.uint8)
+        strips = ([(20, 0, 60, 280)], [((62, 100, 74, 140), 0)])
+        for seen, kept in (("悪", "愛想｜悪《わり》い"), ("い", "｜愛想悪《わり》い")):
+            ocr._read_scored = lambda crop, seen=seen: (seen, [1.0])
+            with mock.patch.object(ruby, "strips", return_value=strips):
+                self.assertEqual(ocr._beside_one(page, gray, (20, 0, 60, 280), "｜愛想悪《わり》い"), kept)
+
+
+class TestMadeUpSentence(unittest.TestCase):
+    def test_chinese_made_up_over_drawn_shapes_is_dropped(self):
+        ocr = LocalOcr.__new__(LocalOcr)
+        page, box = Image.new("RGB", (100, 200)), (20, 20, 60, 180)
+        ocr._vlm_text = lambda crop: "□×○□△×"
+        self.assertEqual(ocr._not_made_up(page, box, "几个中国大区和州"), "")
+        self.assertEqual(ocr._not_made_up(page, box, "中国の大区"), "中国の大区")
+
+
+class TestRereadKanji(unittest.TestCase):
+    def test_a_kanji_is_taken_only_before_the_same_two_letters(self):
+        self.assertEqual(reread_kanji("音、心のダ", "昔、心の中"), {(0, "昔")})
+        self.assertEqual(reread_kanji("音、心のダ", "昔は心"), set())
+        self.assertEqual(reread_kanji("音、心のダ", "音、心の"), set())
 
 
 class TestSafetyNet(unittest.TestCase):

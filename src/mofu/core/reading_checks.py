@@ -613,3 +613,10 @@ def agreed(first: str, others: list[str]) -> str:
         if others.count(other) == len(others) and re.sub(r"(.)\1+", r"\1", other) == re.sub(r"(.)\1+", r"\1", first):
             return other
     return first
+
+
+def reread_kanji(text: str, look: str) -> set[tuple[int, str]]:
+    """{(place in text, kanji)}: kanji of another look that stand before the same two letters as another kanji of text."""
+    return {(at, letter) for k, letter in enumerate(look[:-2]) if "一" <= letter <= "鿿"
+            for at in range(len(text) - 2)
+            if "一" <= text[at] <= "鿿" and text[at] != letter and text[at + 1:at + 3] == look[k + 1:k + 3]}
