@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
-> **Trạng thái:** bản thử nghiệm `0.2.8`. Cải thiện đọc đoạn văn ngang nhiều dòng và mục lục (không còn cụt chữ hay đọc lặp, tự xuống dòng sau tiêu đề và trước các dòng đầu mục), gom đủ tên/tiêu đề in đậm phía trên phần mô tả, tách riêng 2 cột chữ dọc đứng tách rời, và đổi `Shift+Enter` trong ô thoại thành xuống dòng mềm (`96,74%` furigana trên `227` trang; bộ nghiệm thu kín `gold_v2` `78` trang truyện đạt **`97,94%` thứ tự đọc, `93,44%` free-text, `85,06%` vị trí SFX, `78,57%` chữ SFX**, `0` lỗi). Dùng chung bộ model [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1). Xem [Hạn chế](#hạn-chế-đã-biết) và [Đo đạc](docs/MEASUREMENTS.vi.md).
+> **Trạng thái:** bản thử nghiệm `0.2.9`. Đọc sót ít hơn và đúng hơn ở thoại, lời dẫn, chữ ngoài bóng, biển hiệu, SFX và furigana; thứ tự đọc đúng hơn ở trang có khung tranh khó; thêm phím `G` để gộp các mục. Đổi lại mỗi trang đọc lâu hơn `0.2.8`. Dùng chung bộ model [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1). Xem [Hạn chế](#hạn-chế-đã-biết) và [Đo đạc](docs/MEASUREMENTS.vi.md).
 >
 > **Cần góp sức:** một model local nhỏ đọc chữ Nhật kèm luôn furigana. [Xem lý do và cách tham gia](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -21,9 +21,9 @@ https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
 Không có card đồ hoạ thì app vẫn chạy, nhưng đọc kèm furigana sẽ chậm (khoảng 20 giây mỗi trang, so với 3 giây khi có card).
 
-**Cách 1 - file nén (không cần cài):** giải nén [`MoFu-0.2.8-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.8/MoFu-0.2.8-win64.zip) (khoảng 120 MB) vào một thư mục rồi chạy `MoFu.exe`.
+**Cách 1 - file nén (không cần cài):** giải nén [`MoFu-0.2.9-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.9/MoFu-0.2.9-win64.zip) (khoảng 120 MB) vào một thư mục rồi chạy `MoFu.exe`.
 
-**Cách 2 - trình cài đặt:** chạy [`MoFu-Setup-0.2.8.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.8/MoFu-Setup-0.2.8.exe) (khoảng 110 MB). Không cần quyền quản trị.
+**Cách 2 - trình cài đặt:** chạy [`MoFu-Setup-0.2.9.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.9/MoFu-Setup-0.2.9.exe) (khoảng 110 MB). Không cần quyền quản trị.
 
 Lần đầu mở, MoFu sẽ tải bộ model đầy đủ một lần vào `%LOCALAPPDATA%\MoFu\models` (**Cơ bản** 547 MB + **Furigana** 804 MB, hỗ trợ tải tiếp nếu huỷ giữa chừng và kiểm tra SHA-256). Đọc đúng furigana bản in là điểm độc bản của MoFu; chỉ nên bấm dòng link nhỏ *"Chỉ tải gói cơ bản"* khi máy ít RAM hoặc ổ đĩa. Nếu muốn cài offline hoàn toàn, tải 2 gói zip từ release [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1) rồi giải nén vào thư mục `models\` cạnh `MoFu.exe` (hoặc `%LOCALAPPDATA%\MoFu\models`). Các bản `0.1.x`/`0.2.x` cũ đã có `models\` cạnh `MoFu.exe` vẫn chạy bình thường, không cần tải lại.
 
@@ -78,7 +78,7 @@ Mã nguồn theo giấy phép trong `LICENSE`. **Model có giấy phép riêng**
 
 - Detector chữ/SFX/khung tranh (`JustANormalTinkerer/hayai-yolo26l-segmentation`): **AGPL-3.0**, train trên Manga109-s (chỉ dùng phi thương mại), nên các bản đóng gói cũng chỉ dùng phi thương mại.
 - `PP-OCRv5_server_det` (`PaddlePaddle`), `hayai-ocr`, `ogkalu/comic-text-and-bubble-detector`, PaddleOCR-VL manga fine-tune của `sorryhyun`: Apache-2.0. llama.cpp: MIT.
-- Bảng cách đọc chữ Hán lấy từ KANJIDIC2 (CC BY-SA 4.0).
+- Bảng cách đọc chữ Hán lấy từ KANJIDIC2, bảng từ dùng để kiểm furigana lấy từ JMdict; cả hai của Electronic Dictionary Research and Development Group (CC BY-SA 4.0).
 
 Cảm ơn các tác giả những model trên và tác giả ObyG: MoFu chỉ ghép chúng lại và thêm phần gắn furigana, bố cục và giao diện.
 

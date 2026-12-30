@@ -57,6 +57,21 @@ Most of the time goes into **reading furigana**: that model is fairly heavy and 
   - Extended `253` pages unchanged: **`2136/2208` (`96.74%`)** furigana and **`704/709` (`99.29%`, `17/21`)** panel order.
   - Held-out `gold_v2` (`78` comic pages): unchanged **`2047/2090` (`97.94%`, `57/70`)** reading order, **`57/61` (`93.44%`)** free-text, **`74/87` (`85.06%`)** SFX location; SFX text (`text_agreed`) improved from `43/56` to **`44/56` (`78.57%`, `+1`)**.
 
+- **Version `0.2.9` (`100` pages of the `gold_v4` set, `0` errors):** this is the open half of the set, pages that were looked at while fixing errors, so results on unseen pages may be lower.
+
+  | Kind of text | `0.2.8` | `0.2.9` |
+  |---|---:|---:|
+  | Dialogue | `673/717` | `697/717` |
+  | Narration | `97/106` | `102/106` |
+  | Text outside balloons | `107/137` | `122/137` |
+  | Signs | `23/75` | `39/75` |
+  | SFX | `274/315` | `293/315` |
+  | Furigana | `777/827` | `814/828` |
+  | Pages in the right order | `89/100` | `100/100` |
+
+  - Extended set of `253` pages (`252` measured): furigana **`2217/2237`**, panel order right on `20/21` pages.
+  - Speed: `6.6` s/page on the `100` pages, `5.7` s/page on the `252` (RTX 3070 Laptop).
+
 ### Examples
 
 From an earlier round (12 other series), cut exactly to the box the app drew, at original size (pages 726–1125 px wide).

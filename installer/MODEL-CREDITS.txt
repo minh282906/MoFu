@@ -40,3 +40,9 @@ The models in the "models" folder are the work of others and keep their own lice
    PP-OCRv5_server_det by PaddlePaddle
    https://huggingface.co/PaddlePaddle/PP-OCRv5_server_det
    Licence: Apache-2.0, see licenses/Apache-2.0.txt
+
+8. Word list used to check furigana (mofu/web/words.txt.gz)
+   JMdict, (c) Electronic Dictionary Research and Development Group
+   https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project
+   Licence: CC BY-SA 4.0  https://creativecommons.org/licenses/by-sa/4.0/
+   Changed: only words of two kanji or more and their readings are kept.

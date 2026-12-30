@@ -58,6 +58,7 @@ page image
 | Reading text | `hayai-ocr` v2.7, ONNX int8 (CPU) |
 | Furigana | PaddleOCR-VL 1.8 fine-tuned for manga (`sorryhyun`), GGUF Q4_K_M, run by llama.cpp's `llama-server` on Vulkan |
 | Kanji readings | KANJIDIC2 (reduced to `readings.js`, 126 KB) |
+| Word list for checking furigana | JMdict (reduced to `words.txt.gz`, 1.2 MB) |
 | Packaging | PyInstaller (folder), Inno Setup (installer) |
 
 The models the app needs total about **1.63 GB** on disk (`hayai-yolo26l-seg` 113 MB, `PP-OCRv5` 88 MB, `ogkalu` 168 MB, `hayai` int8 267 MB, furigana model 286 MB + projector 570 MB, llama.cpp about 100 MB). Since `0.2.6`, the installer and zip do not bundle them; on first launch MoFu downloads the full pack once (**Base** 547 MB + **Furigana** 804 MB) into `%LOCALAPPDATA%\MoFu\models` with resume and SHA-256 verification (a small link lets low-RAM/low-disk PCs download Base only). Existing folders that already have `models/` beside `MoFu.exe` keep using them directly.
