@@ -862,6 +862,31 @@ class TestDarkOgkaluRescue(unittest.TestCase):
         with mock.patch.object(ocr, "_ppocr_detector", return_value=mock.Mock(detect_quads=self.fail)):
             self.assertEqual(len(ocr._part_cries(page, [("なんちゃって!あははー♪", box, False)], None)), 1)
 
+    def test_without_moji_only_leaning_cries_are_parted(self) -> None:
+        ocr, page, box = LocalOcr(), Image.new("RGB", (200, 200), "white"), (50, 50, 110, 150)
+        ocr._row_quads, ocr._moji_seen, ocr._seen_first = {}, [], []
+        upright = [[(80, 20), (120, 20), (120, 180), (80, 180)], [(20, 30), (76, 30), (76, 200), (20, 200)]]
+        leaning = [[(80, 20), (120, 20), (90, 180), (50, 180)], [(40, 30), (80, 30), (50, 200), (10, 200)]]
+        for quads, parts in ((upright, 1), (leaning, 2)):
+            seen = iter(["なんちゃってー♥", "あはははー♥"])
+            ocr._read_text = lambda _, seen=seen: next(seen)
+            lines = mock.Mock(detect_quads=lambda _, quads=quads: [(q, 1) for q in quads])
+            with mock.patch.object(ocr, "_ppocr_detector", return_value=lines), mock.patch.object(ocr, "_moji_detector", return_value=None):
+                self.assertEqual(len(ocr._part_cries(page, [("なんちゃって!あははー♪", box, False)], None)), parts)
+
+    def test_without_the_line_reader_the_vlm_can_keep_the_first_reading(self) -> None:
+        ocr, crop, inner = LocalOcr(), Image.new("RGB", (200, 300)), (50, 50, 150, 250)
+        ocr.furigana = True
+        ocr._read_scored = lambda picture: ("空き枠がある", [0.9, 0.57]) if picture.size == (200, 300) else ("空き梓がある", [0.9, 0.9])
+        for theirs, kept in (("空き枠がある", "空き枠がある"), ("空き梓がある", "空き梓がある"), ("空きがある", "空き梓がある")):
+            ocr._vlm_text = lambda _, theirs=theirs: theirs
+            with mock.patch.object(ocr, "_line_helper", return_value=None):
+                self.assertEqual(ocr._read_sure(crop, inner), kept)
+        ocr._read_scored = lambda picture: ("ー...あれ?", [0.9, 0.5]) if picture.size == (200, 300) else ("――...あれ?", [0.9, 0.9])
+        ocr._vlm_text = lambda _: "ー...あれ?"
+        with mock.patch.object(ocr, "_line_helper", return_value=None):
+            self.assertEqual(ocr._read_sure(crop, inner), "――...あれ?")
+
     def test_repeated_word_is_read_column_by_column(self) -> None:
         ocr, page, box = LocalOcr(), Image.new("RGB", (200, 300), "white"), (40, 40, 160, 260)
         ImageDraw.Draw(page).rectangle((100, 50, 130, 240), fill="black")
@@ -3340,10 +3365,11 @@ class TestV025Fixes(unittest.TestCase):
             fm._process = SimpleNamespace(poll=lambda: None)
             self.assertEqual(fm.ask(Image.new("RGB", (80, 60)), "OCR2:", 64), "ok")
             self.assertEqual(len(tries), 2)
+            self.assertEqual((fm.ask(Image.new("RGB", (80, 60)), "OCR2:", 64), len(tries)), ("ok", 2))     # told once already
             tries.clear()
             fm._process = SimpleNamespace(poll=lambda: 1)          # the server is gone: say so, do not ask again
             with self.assertRaises(urllib.error.URLError):
-                fm.ask(Image.new("RGB", (80, 60)), "OCR2:", 64)
+                fm.ask(Image.new("RGB", (80, 61)), "OCR2:", 64)
         self.assertEqual(len(tries), 1)
         fm._process = None
 
@@ -3613,6 +3639,54 @@ class TestV025Fixes(unittest.TestCase):
         outer = (95, 95, 305, 605, 0.55)          # weak outer box (< 0.70) swallowing both
         kept = drop_nested([outer, left_col, right_col])
         self.assertEqual(sorted(kept), [left_col[:4], right_col[:4]])
+
+
+class TestFuriganaLookedForOnlyWhereItMayBe(unittest.TestCase):
+    def test_a_plain_block_of_small_letters_is_not_asked_about(self) -> None:
+        may = LocalOcr._may_have_furigana
+        page = np.full((1000, 700), 255, np.uint8)
+        for y in range(100, 400, 22):
+            page[y:y + 16, 300:316] = 0
+        self.assertFalse(may(page, ["漢" * 14, (300, 100, 316, 402)]))
+        self.assertTrue(may(page, ["土屋", (300, 100, 340, 180)]))                   # large ones: theirs is no small print
+        with mock.patch.object(ruby, "strips", return_value=([], [((320, 124, 328, 200), 0)])):
+            self.assertTrue(may(page, ["漢" * 14, (300, 100, 316, 402)]))
+
+
+class TestFixesOfV029(unittest.TestCase):
+    """What 0.2.9 put right with the older models alone, which the newer code must not lose."""
+
+    def test_a_label_over_the_corner_of_a_speech_is_kept_when_both_are_seen_apart(self) -> None:
+        ocr = LocalOcr(use_gpu=False)
+        speech, label = (870, 165, 1033, 378), (973, 322, 1139, 382)
+        ocr._yolo = lambda image, floor, used: [(*speech, 0.9, 0)]
+        ocr._rescue_dark_ogkalu = ocr._rescue_light_ogkalu = lambda *args: []
+        page = Image.new("RGB", (1444, 2048), "white")
+
+        def kept(second: list) -> list:
+            ocr._other = lambda name, image, floor, used: second
+            return [b[:4] for b in ocr._candidates(page, 0.1, ocr.settings)]
+
+        self.assertEqual(kept([(855, 152, 1056, 379, 0.8, 0), (*label, 0.67, 0)]), [speech, label])
+        self.assertNotIn(label, kept([(*label, 0.67, 0)]))
+
+    def test_voicing_marks_follow_the_word_list_unless_the_print_is_seen_the_same(self) -> None:
+        settle = ruby.settle_marks
+        self.assertEqual(settle("｜完璧《かんべき》じゃない", lambda: "完璧じゃない"), "｜完璧《かんぺき》じゃない")
+        self.assertEqual(settle("｜神道《しんどう》は", lambda: "｜神道《しんどう》は"), "｜神道《しんどう》は")
+        self.assertEqual(settle("メンバー｜不足《ぶそく》", lambda: self.fail("no need to look")), "メンバー｜不足《ぶそく》")
+
+    def test_a_small_tsu_no_word_has_is_large_where_the_larger_looks_say_so(self) -> None:
+        looks = ["ろくけつしん", "ろくけつしん"]
+        self.assertEqual(ruby.small_tsu("｜六楔臣《ろくけっしん》の", lambda: looks), "｜六楔臣《ろくけつしん》の")
+        self.assertEqual(ruby.small_tsu("｜六楔臣《ろくけっしん》の", lambda: looks[:1]), "｜六楔臣《ろくけっしん》の")
+        self.assertEqual(ruby.small_tsu("｜結婚《けっこん》", lambda: self.fail("a known word")), "｜結婚《けっこん》")
+
+    def test_a_reading_that_fits_no_word_is_looked_at_larger(self) -> None:
+        put = ruby.place_left_over
+        self.assertEqual(put("｜例《たと》えばの何処かに", ["たと", "とこ"], lambda: ["たと", "どこ"]), "｜例《たと》えばの｜何処《どこ》かに")
+        self.assertEqual(put("の何処かに", ["とこ"], lambda: ["とこ"]), "の何処かに")
+        self.assertEqual(put("｜例《たと》えばの何処かに", ["たと"], lambda: self.fail("nothing left over")), "｜例《たと》えばの何処かに")
 
 
 if __name__ == "__main__":

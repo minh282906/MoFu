@@ -13,6 +13,7 @@ import math
 import os
 import threading
 import unicodedata
+from concurrent.futures import Future
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, List, Tuple, Union
@@ -147,7 +148,8 @@ class HayaiOnnx:
         self.prefill_sess = ort.InferenceSession(str(folder / f"hayai_prefill{suffix}.onnx"), options, providers=providers)
         self.decode_sess = ort.InferenceSession(str(folder / f"hayai_decode{suffix}.onnx"), options, providers=providers)
         self._room = threading.Semaphore(max(2, (os.cpu_count() or 4) // 8))    # reads at once: more on a larger processor
-        self._seen: Dict[tuple, Tuple[List[int], List[float]]] = {}     # picture -> its tokens: checks share many cuts
+        self._seen: Dict[tuple, Future] = {}     # picture -> its tokens, or the read still under way: checks share many cuts
+        self._seen_lock = threading.Lock()
 
     def read(self, image: Image.Image, max_new_tokens: int = 128) -> str:
         return self._run_scored(image, max_new_tokens)[0]
@@ -224,12 +226,21 @@ class HayaiOnnx:
     def _run_scored(self, image: Image.Image, max_new_tokens: int, by_letter: bool = False) -> Tuple[str, List[float]]:
         image = image.convert("RGB")
         key = image.size, max_new_tokens, hashlib.sha256(image.tobytes()).digest()
-        read = self._seen.get(key)
-        if read is None:
-            with self._room:
-                read = self._seen[key] = self._run_batch([image], "auto", max_new_tokens)[0]
-            for old in list(self._seen)[:-256]:
-                self._seen.pop(old, None)
+        with self._seen_lock:
+            seen = self._seen.get(key)
+            if first := seen is None:
+                seen = self._seen[key] = Future()
+                for old in list(self._seen)[:-256]:
+                    self._seen.pop(old, None)
+        if first:
+            try:
+                with self._room:
+                    seen.set_result(self._run_batch([image], "auto", max_new_tokens)[0])
+            except BaseException as error:              # whoever waits for it learns of it, and the next one tries again
+                with self._seen_lock:
+                    self._seen.pop(key, None)
+                seen.set_exception(error)
+        read = seen.result()
         special = {self.meta[f"{name}_token_id"] for name in ("bos", "eos", "pad")}
         kept = [(t, p) for t, p in zip(*read) if t not in special]
         tokens, probs = [t for t, _ in kept], [p for _, p in kept]

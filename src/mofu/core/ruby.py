@@ -1183,6 +1183,47 @@ def voiced_inside(marked: str) -> str:
     return re.sub(r"(?:｜[^《｜\n]+《[^》\n]+》){2,}", whole, marked)
 
 
+def settle_marks(marked: str, strips: Callable[[], str]) -> str:
+    """marked, with the ゛ and ゜ of a reading put as the word list says the word (完璧《かんべき》 is かんぺき): marks this
+    small are where the furigana reader slips. The print stays as read where the strip reader sees the very same."""
+    text = MARKED.sub(lambda m: m[1], marked)
+    if text == marked or "\n" in text:
+        return marked
+    out = [(span, reading, _word_marks(text[span[0]:span[1]], reading)) for span, reading in _marks_in(marked)]
+    if not any(better for _, _, better in out):
+        return marked
+    seen = _marks_in(strips())
+    for (start, end), reading, better in sorted(out, reverse=True):
+        if better:
+            other = "".join(r for s, r in seen if start <= s[0] and s[1] <= end)
+            wider = any(s[0] <= start and end <= s[1] and _loose(reading) in _loose(r) for s, r in seen)
+            if _loose(other) != _loose(reading) and not wider:
+                reading = _marks_of(reading, better)
+        text = f"{text[:start]}｜{text[start:end]}《{reading}》{text[end:]}"
+    return text
+
+
+def place_left_over(marked: str, listed: list[str], larger: Callable[[], list[str]]) -> str:
+    """marked, with a reading that was listed but fits no word (とこ) put where a larger look at the block has the same
+    kana but for ゛ and ゜ (どこ) and it is how a bare word there (何処) is said."""
+    text = MARKED.sub(lambda m: m[1], marked)
+    marks = _marks_in(marked)
+    placed = _bare("".join(reading for _, reading in marks))
+    left = {_bare(r) for line in listed for r in line.split() if re.fullmatch("[ぁ-ゖー]{2,}", r) and _bare(r) not in placed}
+    taken = {i for (start, end), _ in marks for i in range(start, end)}
+    bare_words = [m.span() for m in re.finditer("[一-鿿々]{2,}", text) if not taken & set(range(*m.span()))]
+    if not left or not bare_words or "\n" in text:
+        return marked
+    better = [r for line in larger() for r in line.split() if _bare(r) in left]
+    for start, end in bare_words:
+        ways = re.findall(f"\n{re.escape(text[start:end])} (.+)", _words())
+        if said := next((r for r in better if r in ways), None):
+            marks.append(((start, end), said))
+    for (start, end), reading in sorted(marks, reverse=True):
+        text = f"{text[:start]}｜{text[start:end]}《{reading}》{text[end:]}"
+    return text
+
+
 def settle(marked: str, second: Callable[[str], str], third: Callable[[str], str]) -> str:
     """marked, with what two other readers see in the strips (each writes it over the plain text) and the word
     list used on the places where the first reader slips. Nothing is written where the page was not read."""

@@ -8,6 +8,7 @@ from __future__ import annotations
 import atexit
 import base64
 import ctypes
+import hashlib
 import http.client
 import io
 import json
@@ -128,6 +129,7 @@ class FuriganaModel:
         self.device = ""
         self.why_cpu = ""
         self._last_card = ""
+        self._answers: dict[tuple, str] = {}   # picture and prompt -> its answer: checks share many cuts
         self._asking = threading.Lock()        # one question at a time: a failed one starts the server anew
         atexit.register(self.close)
 
@@ -213,8 +215,13 @@ class FuriganaModel:
 
     def ask(self, crop: Image.Image, prompt: str, max_tokens: int) -> str:
         """The model's answer to a prompt about a picture: "OCR:" reads the main text, "OCR2:" the small print."""
+        key = prompt, max_tokens, crop.mode, crop.size, hashlib.sha256(crop.tobytes()).digest()
         with self._asking:
-            return self._ask_now(crop, prompt, max_tokens)
+            if key not in self._answers:                        # it answers the same picture the same way every time
+                self._answers[key] = self._ask_now(crop, prompt, max_tokens)
+                for old in list(self._answers)[:-256]:
+                    del self._answers[old]
+            return self._answers[key]
 
     def _ask_now(self, crop: Image.Image, prompt: str, max_tokens: int) -> str:
         img = crop.convert("RGB")

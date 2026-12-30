@@ -203,6 +203,52 @@ class TestDevices(_Case):
             with self.subTest(free=free), mock.patch("mofu.core.local_ocr.free_commit_gb", return_value=free):
                 self.assertEqual((ocr._card_wanted(), ocr._lean), (on_card, lean))
 
+    def test_one_picture_asked_for_twice_at_once_is_read_once_and_a_failed_read_is_tried_again(self) -> None:
+        import threading
+        from concurrent.futures import ThreadPoolExecutor
+
+        from mofu.core.hayai_onnx import HayaiOnnx
+
+        reader, calls = HayaiOnnx.__new__(HayaiOnnx), []
+        reader.meta = {f"{name}_token_id": -1 for name in ("bos", "eos", "pad")}
+        reader.tokenizer = mock.Mock(decode=lambda tokens, **_: "字" * len(tokens))
+        reader._room, reader._seen, reader._seen_lock = threading.Semaphore(2), {}, threading.Lock()
+        started, go_on = threading.Event(), threading.Event()
+
+        def run(*_: object) -> list:
+            calls.append(1)
+            started.set()
+            go_on.wait(5)
+            if len(calls) == 1:
+                raise RuntimeError("bad allocation")
+            return [([7, 8], [0.9, 0.8])]
+
+        reader._run_batch = run
+        picture = Image.new("RGB", (20, 20))
+        with ThreadPoolExecutor(2) as pool:
+            ahead = pool.submit(reader.read_scored, picture)
+            self.assertTrue(started.wait(5))
+            asked = pool.submit(reader.read_scored, picture.copy())
+            go_on.set()
+            self.assertRaises(RuntimeError, ahead.result)
+            if asked.exception():                               # it waited for the read that failed
+                self.assertEqual(len(calls), 1)
+        self.assertEqual(reader.read_scored(picture), ("字字", [0.9, 0.8]))
+        self.assertEqual((reader.read_scored(picture)[0], len(calls)), ("字字", 2))
+
+    def test_the_page_detectors_stay_fast_until_memory_really_runs_out(self) -> None:
+        """Handing memory back after every look made both of them several times slower on a machine with 6 to 9 GB free."""
+        ort = mock.Mock(get_available_providers=lambda: ["DmlExecutionProvider"])
+        ocr = LocalOcr()
+        ocr._on_card, ocr._lean = True, True
+        for starved, lean, handed_back in ((False, False, 0), (False, True, 1), (True, False, 1)):
+            ocr._starved, options = starved, mock.Mock()
+            ort.SessionOptions = lambda options=options: options
+            with (self.subTest(starved=starved, lean=lean), mock.patch.dict("sys.modules", onnxruntime=ort),
+                  mock.patch("mofu.core.local_ocr.main_graphics_card", return_value=(0, "RTX"))):
+                ocr._onnx_session(Path("x.onnx"), lean)
+                self.assertEqual(options.add_session_config_entry.call_count, handed_back)
+
     def test_memory_that_runs_out_halfway_is_met_with_less_and_other_errors_are_not_hidden(self) -> None:
         for fails, message, tries, card in ((1, "Not enough memory resources", 2, True), (2, "bad allocation", 3, False),
                                             (3, "bad allocation", 3, False), (1, "wrong shape", 1, True), (1, "887A0006 The GPU will not respond", 2, True), (2, "887A0006", 3, False)):

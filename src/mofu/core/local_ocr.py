@@ -20,7 +20,7 @@ import threading
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from functools import lru_cache, partial
@@ -200,7 +200,7 @@ REGION_MIN_SIDE = 320          # a marked area is shown to the detector no small
 FURIGANA_IDLE_SECONDS = 180    # without reading for this long, the furigana model gives its 2 GB back
 COMMIT_NEEDED_GB = 2.0         # measured: 1.1 GB while reading, a short rise to 1.8 while loading
 CARD_NEEDS_GB = 1.3            # measured: what the detectors take on top of that on a graphics card, when lean
-CARD_KEEPS_GB = 4.2            # and when each keeps what it took for the next page, which is faster
+CARD_KEEPS_GB = 4.2            # and when the line finder too keeps what it took for the next page, which is faster
 READING_SPARE_GB = 0.9         # once loaded: what reading may still take of COMMIT_NEEDED_GB
 MAX_NEW_TOKENS = 128
 
@@ -319,7 +319,8 @@ class LocalOcr:
         self.folder = Path(folder) if folder else models_dir()
         self.use_gpu = use_gpu            # None: use a graphics card when there is memory enough
         self._on_card = False
-        self._lean = False                # on the card, but handing its memory back after every look: a little slower
+        self._lean = False                # on the card, but the line finder hands its memory back after every look
+        self._starved = False             # memory ran out once: every detector does, which is much slower
         self._why_cpu = ""                # why the detector is not on the card: "", "memory", "no_card", "failed"
         self.furigana = True              # also read the small kana beside the columns
         self.sfx = True                   # also read sound effects, listed apart
@@ -346,6 +347,7 @@ class LocalOcr:
         self._read_lock = threading.RLock()
         self._pool: ThreadPoolExecutor | None = None
         self._strip_pool: ThreadPoolExecutor | None = None
+        self._ahead_pool: ThreadPoolExecutor | None = None
         self.settings: DetectSettings = recommended(DetectSettings.detector)
         self._thread = ModelThread()
         self._tight_boxes: list[tuple] = []
@@ -587,6 +589,8 @@ class LocalOcr:
         attached = ruby.not_said_twice(attached)
         if self._line_helper() is not None:
             attached = ruby.settle(attached, lambda t: by_strips(t, True), lambda t: by_strips(t, False))
+        else:                                                   # the word list alone still tells かんぺき from かんべき
+            attached = ruby.settle_marks(attached, lambda: by_strips(text, False))
 
         def over_line() -> list[str]:
             """What the two other readers see in the small print over a level line, cut out by its height."""
@@ -606,6 +610,7 @@ class LocalOcr:
                     for line in self._furi.readings(crop.resize((size * crop.width, size * crop.height), Image.Resampling.LANCZOS))
                     ] + over_line()
 
+        attached = ruby.place_left_over(attached, listed, larger)
         attached = ruby.right_kanji(attached, lambda: self._furi.text(shown(pad)),
                                     lambda t: ruby.attach(t, listed, lambda: t, None, lambda: []))
         attached = self._kanji_by_line_reader(image, gray, box, attached)
@@ -785,9 +790,10 @@ class LocalOcr:
                 lost = bool(_CARD_RESET.search(str(error)))
                 if not self._on_card or not (lost or _OUT_OF_MEMORY.search(str(error))):
                     raise
-            if reset if lost else self._lean:
+            if reset if lost else self._starved:
                 self._on_card, self._why_cpu = False, "failed" if lost else "memory"
-            reset, self._lean = reset or lost, self._lean or not lost
+            reset, self._starved = reset or lost, self._starved or not lost
+            self._lean = self._lean or self._starved
             self._detector = None
             self._extra.clear()
             self._ppocr = self._moji = None
@@ -819,8 +825,8 @@ class LocalOcr:
         except Exception:
             return False
 
-    def _onnx_session(self, path: Path) -> tuple[Any, str]:
-        """(session, card name or "") on the graphics card through DirectML when possible."""
+    def _onnx_session(self, path: Path, lean: bool = False) -> tuple[Any, str]:
+        """(session, card name or "") on the graphics card through DirectML when possible; lean: it hands its memory back."""
         import onnxruntime as ort
 
         card, name = main_graphics_card(built_in=True) if self._on_card else (-1, "")
@@ -828,7 +834,7 @@ class LocalOcr:
             options = ort.SessionOptions()
             options.log_severity_level = 3
             options.enable_mem_pattern = False                    # both required by DirectML
-            if self._lean:
+            if self._starved or lean:
                 options.add_session_config_entry("ep.dml.disable_memory_arena", "1")
             options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
             try:
@@ -886,6 +892,16 @@ class LocalOcr:
             and set(text_i[len(text_o):]) <= set("—―")
             and min(probs_i[:-1] or [0.0]) >= 0.85
         )
+
+    def _read_ahead(self, pictures: Iterable[Image.Image]) -> None:
+        """Has the reader look at pictures that will be asked for anyway, beside whatever else is going on: the answers wait
+        in its memory. Only the waiting is saved, no reading changes."""
+        if not hasattr(self._reader, "read_scored") or "_read_text" in self.__dict__:
+            return
+        if self._ahead_pool is None:
+            self._ahead_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="mofu-ahead")
+        for picture in pictures:
+            self._ahead_pool.submit(self._reader.read_scored, picture.convert("RGB"), MAX_NEW_TOKENS)
 
     def _strip_worker(self) -> ThreadPoolExecutor:
         """Small CPU worker pool so furigana strips and multi-view checks run concurrently on one shared session."""
@@ -977,6 +993,7 @@ class LocalOcr:
 
         def near(pad: int) -> Image.Image:
             return image.crop((max(0, x1 - pad), max(0, y1 - pad), min(image.width, x2 + pad), min(image.height, y2 + pad))).convert("RGB")
+
         return [*([lambda: helper.read(near(8))] if helper is not None else []),
                 *(lambda pad=pad: self._read_scored(near(pad))[0] for pad in (8, 12, 20))]
 
@@ -1301,7 +1318,7 @@ class LocalOcr:
                 options = self._lean_options(ort)
                 options.intra_op_num_threads = max(1, min(8, (os.cpu_count() or 4) // 2))
                 large = ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
-            self._ppocr = PpOcrV5Detector(self._onnx_session(path)[0], large)
+            self._ppocr = PpOcrV5Detector(self._onnx_session(path, self._lean)[0], large)
         return self._ppocr
 
     @staticmethod
@@ -1537,6 +1554,13 @@ class LocalOcr:
                 closer = text
                 break
             closer = again
+        if closer != text and self._line_helper() is None and self.furigana:
+            # no vote of the line reader to follow: where the manga VLM sees what was read first (空き枠), that stays (空き梓)
+            theirs = self._vlm_text(crop.crop((max(0, int(inner[0]) - 8), max(0, int(inner[1]) - 8),
+                                               min(crop.width, int(inner[2]) + 8), min(crop.height, int(inner[3]) + 8))))
+            letters, before, after = (re.sub("[―—ー─]", "", t) for t in (theirs, text, closer))     # it writes ー for a dash (――)
+            if same_reading(letters, before) and not same_reading(letters, after):
+                closer = text
         return self._columns_alone(crop, inner, closer) if min(probs) < DOUBTFUL_LETTER else closer
 
     def _not_made_up(self, image: Image.Image, box: tuple, text: str) -> str:
@@ -1573,6 +1597,8 @@ class LocalOcr:
                 looks += [self._vlm_text(view), self._read_scored(view)[0]]
                 seen["vlm"] |= reread_kanji(text, looks[-2])
                 seen["reader"] |= reread_kanji(text, looks[-1])
+                if not seen["vlm"] and not seen["reader"]:       # nothing else to be seen there
+                    break
             both = seen["vlm"] & seen["reader"]
             for at, letter in both:
                 if sum(at == other for other, _ in both) == 1 and not any(text[at:at + 3] in look for look in looks):
@@ -2186,7 +2212,12 @@ class LocalOcr:
                                 expanded = True
                     if expanded:
                         continue
-            if all(overlap_area(box, t) < 0.3 * min(area(box), area(t)) for t in taken):
+            # A label over the corner of a speech (横須賀基地) is no second look at it when this detector sees both apart
+            apart = [o[:4] for o in second if o is not box and o[5] == TEXT_CLASS]
+            if all((shared := overlap_area(box, t)) < 0.3 * min(area(box), area(t))
+                   or shared < 0.5 * min(area(box), area(t)) and any(
+                       overlap_area(o, t) >= 0.6 * (area(o) + area(t) - overlap_area(o, t)) for o in apart)
+                   for t in taken):
                 # its own threshold has been applied; make sure the first detector's does not drop it again
                 first.append((*box[:4], max(box[4], used.conf + 0.001), box[5]))
             elif (upper := self._cut_line(image, box, taken)) is not None:
@@ -2331,11 +2362,7 @@ class LocalOcr:
         found = []
         read_from: dict[int, tuple] = {}         # speech in found -> (its box, the crop it was read from)
 
-        def read_one_speech(box: tuple) -> None:
-            if is_tight(box):
-                crop_box = self._surest_read(image, box, False)[2]
-            else:
-                crop_box = contact_padded(box, blockers, *image.size, used.pad_cap)
+        def speech_crop(box: tuple, crop_box: tuple) -> tuple:
             intruding = [b for b in ordered_boxes if b != box and area(b) <= INTRUDING_SPEECH_AREA * area(box)
                          and overlap_area(box, b) > 0 and overlap_area(crop_box, b) >= NESTED_SHARE * area(b)]
             shown, shown_gray = image, gray
@@ -2345,7 +2372,14 @@ class LocalOcr:
                 for b in intruding:
                     shown.paste(fill, tuple(int(v) for v in b[:4]))
                 shown_gray = np.asarray(shown.convert("L"), dtype=np.uint8)
-            crop = shown.crop(crop_box)
+            return shown, shown_gray, shown.crop(crop_box)
+
+        def read_one_speech(box: tuple) -> None:
+            if is_tight(box):
+                crop_box = self._surest_read(image, box, False)[2]
+            else:
+                crop_box = contact_padded(box, blockers, *image.size, used.pad_cap)
+            shown, shown_gray, crop = speech_crop(box, crop_box)
             share = area(box) / (image.width * image.height)
             if (share >= TABLE_AREA and (table := self._read_table(crop))
                     or share >= LINES_AREA and box[2] - box[0] >= 1.1 * (box[3] - box[1])
@@ -2444,6 +2478,10 @@ class LocalOcr:
                     else:
                         pending.append((len(found) - 1, pool.submit(self._furigana, shown, shown_gray, box, text)))
 
+        if not region_check:
+            self._read_ahead(speech_crop(b, contact_padded(b, blockers, *image.size, used.pad_cap))[2] for b in ordered_boxes[1:]
+                             if not is_tight(b) and not heading_splits and b[2] - b[0] < 350 and b[3] - b[1] < 800
+                             and area(b) < TABLE_AREA * image.width * image.height)
         for box in list(ordered_boxes):
             read_one_speech(box)
         # An effect already read as text is not listed twice: one that speech covers half of. A word drawn
@@ -2454,7 +2492,8 @@ class LocalOcr:
         sure = {box: max((r[4] for r in raw if overlap_area(r, box) >= SAME_EFFECT * min(area(r), area(box))),
                          default=1.0) for box in effects}
         faint: list[tuple] = []
-        for box in reading_order(effects, panels):
+
+        def effect_crop(box: tuple) -> tuple:
             # A word drawn across the page is read from its own box: the margin that helps speech brings in so
             # much art around big lettering that the reader gives up after the first letter.
             wide = box[2] - box[0] >= WIDE_EFFECT * (box[3] - box[1])
@@ -2464,7 +2503,12 @@ class LocalOcr:
                 shown = image.copy()
                 for b in inside:
                     shown.paste((255, 255, 255), tuple(int(v) for v in b[:4]))
-            picture = shown.crop(crop)
+            return wide, shown, shown.crop(crop)
+
+        effects_in_order = reading_order(effects, panels)
+        self._read_ahead(effect_crop(b)[2] for b in effects_in_order[1:])
+        for box in effects_in_order:
+            wide, shown, picture = effect_crop(box)
             # the VLM is asked at once, on the furigana thread, while the reader reads this very crop
             opinion = pool.submit(self._vlm_text, picture) if pool else None
             raw_text = self._read_checked(picture)
@@ -2512,13 +2556,21 @@ class LocalOcr:
         for entry in found:                     # speech boxes take in the small print beside them, read or not
             if isinstance(entry, list) and entry[1] not in self._row_quads:
                 entry[1] = ruby.box_with_furigana(gray, entry[1], entry[0], [b for b in ordered_boxes if b != entry[1]])
-        if pending and not region_check:
-            pool.submit(self._fill_bare, image, gray, found).result()
+        # On copies, beside the safety net: one asks the furigana model on the card, the other the reader on the processor.
+        # What it adds counts for a block the net has left as it was.
+        before = [(e, e[0], list(e)) for e in found if isinstance(e, list)]
+        filling = pool.submit(self._fill_bare, image, gray, [new for _, _, new in before]) if pending and not region_check else None
+        if self.sfx and not region_check and pool:
+            self._safety_net(image, ordered_boxes, effects, pool, found, sight)
+        if filling is not None:
+            filling.result()
+            for entry, text, new in before:
+                if entry[0] == text:
+                    entry[0] = new[0]
         spoken = [e for e in found if isinstance(e, list)]
         for entry, text in zip(spoken, ruby.as_beside([e[0] for e in spoken])):
             entry[0] = text
         if self.sfx and not region_check and pool:
-            self._safety_net(image, ordered_boxes, effects, pool, found, sight)
             # a lone faint letter counts where Moji sees lettering too (a cross on a steeple reads ナ) and no word holds it
             found += [e for e in faint if self._kind_there(e[1], ("sfx", "free"), ()) >= 0.3
                       and not any(overlap_area(e[1], o[1]) >= 0.3 * min(area(e[1]), area(o[1])) for o in found)]
@@ -2535,6 +2587,10 @@ class LocalOcr:
             found = [e for e in found if (not is_folio(e[0], e[1], panels, gray) and not self._drawing_as_letter(image, e, pool)
                                           if not e[2] else not self._effect_is_drawing(image, e))]
         if not region_check:
+            if pool is not None and self.furigana:              # what _effect_closer asks first: answered while the reader reads
+                for entry in found:
+                    if entry[2] and len(_LETTER.findall(entry[0])) > 1 and area(entry[1]) <= 0.25 * image.width * image.height:
+                        pool.submit(self._vlm_text, self._near(image, entry[1], 2))
             found = self._part_cries(image, self._part_chapters(image, gray, found, pool), pool)
             if pool is not None:
                 found = self._part_breaths(image, [(self._flat_closer(image, *e, pool), *e[1:]) for e in found], pool)
@@ -2543,9 +2599,11 @@ class LocalOcr:
                 found = self._letter_and_rest(image, self._whole_effects(image, found, pool), pool)
                 found = [self._far_letter(image, self._longer_row(image, e, found, pool), found, pool) if e[2] else e for e in found]
                 found = [(self._effect_closer(image, *e, pool) if e[2] else e[0], *e[1:]) for e in found]
-                found = [(cry_vowels_small(self._small_tsu_effect(image, e, self._made_level(image, e, pool)),
-                                           self._closer_looks(image, e[1]), partial(self._seen_by_vlm, image, e[1], pool)), *e[1:])
-                         for e in found]
+                found = [(self._small_tsu_effect(image, e, self._made_level(image, e, pool)), *e[1:]) for e in found]
+                # in an effect はあ and はぁ are both right: without the line reader not worth two slow looks each
+                found = [e if e[2] and self._line_helper() is None else (
+                    cry_vowels_small(e[0], self._closer_looks(image, e[1]), partial(self._seen_by_vlm, image, e[1], pool)), *e[1:])
+                    for e in found]
                 found = [self._leaning_laugh(image, e) if e[2] else e for e in found]
                 found = [(self._sign_before(image, e), *e[1:]) for e in found
                          if not (e[2] and e[1] not in self._row_quads and (no_sound(e[0]) or self._nobody_sees(image, e, pool)))]
@@ -2568,7 +2626,8 @@ class LocalOcr:
             if not ruby.bare_runs(entry[0]):
                 continue
             if 2 * printed <= len(blocks):          # few have any: names on cards, a word or two
-                self._bare_made_small(image, gray, entry, found)
+                if self._may_have_furigana(gray, entry):
+                    self._bare_made_small(image, gray, entry, found)
                 continue
             x1, y1, x2, y2 = (int(v) for v in entry[1][:4])
             elsewhere = {r for e in found if e is not entry for _, r in ruby.MARKED.findall(e[0])}
@@ -2616,6 +2675,17 @@ class LocalOcr:
                 said += words
         return marked
 
+    @staticmethod
+    def _may_have_furigana(gray: np.ndarray, entry: list) -> bool:
+        """Whether there is small print beside a block, or its letters are so large that theirs is no small print any more."""
+        x1, y1, x2, y2 = (int(v) for v in entry[1][:4])
+        high = gray.shape[0]
+        if math.sqrt((x2 - x1) * (y2 - y1) / max(1, len(ruby.MARKED.sub(r"\1", entry[0])))) >= 0.025 * high:
+            return True
+        flat = x2 - x1 >= 1.5 * (y2 - y1)                       # turned a quarter: above becomes right
+        return bool(ruby.strips(np.rot90(gray, -1), (high - y2, x1, high - y1, x2), False)[1] if flat
+                    else ruby.strips(gray, (x1, y1, x2, y2))[1])
+
     def _bare_made_small(self, image: Image.Image, gray: np.ndarray, entry: list, found: list) -> None:
         """The furigana of large letters is passed over too (土屋 加奈子 on a card, a caption as high as the page): what two
         looks at half the size, at the block or at one column of it, both list goes on the words still bare."""
@@ -2639,8 +2709,9 @@ class LocalOcr:
                 looks.append(look)
                 if not ruby.bare_runs(entry[0]):
                     return
-                if len(looks) == 2 and not any(looks):
-                    break                                       # nothing is printed there
+                placed = "".join(r for _, r in ruby.MARKED.findall(entry[0]))
+                if len(looks) == 2 and all(r in placed for line in looks[0] + looks[1] for r in line.split()):
+                    break                                       # nothing is printed there but what is written already
 
     def _color_sfx_supplement(self, image: Image.Image, gray: np.ndarray, ordered_boxes: list[tuple],
                               effects: list[tuple], pool: ThreadPoolExecutor | None, found: list) -> None:
@@ -3177,12 +3248,18 @@ class LocalOcr:
             plain = ruby.MARKED.sub(r"\1", entry[0])
             if (lines is None or entry[2] or entry[1] in self._row_quads or ruby.KANJI.search(plain) or not 6 <= len(plain) <= 24
                     or x2 - x1 > 1.2 * (y2 - y1) or not re.search(r"[♥♡♪!?！？]$", plain)
-                    or self._kind_there(entry[1], ("bubble",), ()) >= 0.3):
+                    or self._kind_there(entry[1], ("bubble",), ()) >= 0.3
+                    # without Moji to tell a balloon, only where the first cry's end was read as well
+                    or self._moji_detector() is None and not re.search(r"[♥♡♪!?！？.…][^♥♡♪!?！？.…]", plain)):
                 out.append(entry)
                 continue
             parts = self._lines_alone(image, entry[1])
             if len(parts) != 2 or any(b[3] - b[1] < 1.3 * (b[2] - b[0]) for b, _ in parts):
                 out.append(entry)
+                continue
+            (a, _), (b, _) = parts
+            if self._moji_detector() is None and min(a[2], b[2]) - max(a[0], b[0]) < 0.25 * min(a[2] - a[0], b[2] - b[0]):
+                out.append(entry)                               # upright columns, set in a frame: only leaning cries overlap
                 continue
             texts = [pool.submit(self._read_line_by_three, c).result() if pool else self._read_text(c) for _, c in parts]
             if all(_CRY.fullmatch(t) for t in texts):
@@ -3518,6 +3595,16 @@ class LocalOcr:
             return own < 0.7 * area(box) and None not in lines and all(
                 cv2.intersectConvexConvex(slants[box], slants[s])[0] < 0.15 * own for s in lines)
 
+        if helper is None:                                      # else it is asked first, and most lines end there
+            wanted = []
+            for box, pts in slants.items():
+                if min(box[2] - box[0], box[3] - box[1]) >= 14:
+                    quad = upright_quad(pts.tolist())
+                    if is_new(box, 0.3):
+                        wanted.append(self._deskew_quad(image, pts))
+                    elif self._cut_off_there(quad, box, found) is not None:
+                        wanted.append(self._perspective_crop(image, quad)[0] if quad else self._deskew_quad(image, pts))
+            self._read_ahead(wanted)
         for pts, _, _ in quads:
             box = (int(min(p[0] for p in pts)), int(min(p[1] for p in pts)),
                    int(max(p[0] for p in pts)), int(max(p[1] for p in pts)))
@@ -3657,6 +3744,8 @@ class LocalOcr:
     def _word_beside_speech(self, image: Image.Image, box: tuple, pool: ThreadPoolExecutor, found: list) -> bool:
         """An effect half under the box of slanting speech (ドタ) that all three readers read alike, a word that speech
         does not hold."""
+        if self._line_helper() is None:
+            return False
         said = "".join(_LETTER.findall(self._read_scored(self._near(image, box, 4))[0]))
         return (re.fullmatch("[ぁ-ゖァ-ヺ]{2,}", said) is not None
                 and not any(said in ruby.MARKED.sub(r"\1", e[0]) for e in found if overlap_area(e[1], box))
@@ -3881,12 +3970,12 @@ class LocalOcr:
                             found: list) -> None:
         """A label found after the speech beside it was read may have lent it a letter (そのために横日本を beside
         横須賀基地). That speech is read again with the label blanked out, and only the label's own letters may go."""
-        labels = [(entry[0], entry[1]) for entry in found if entry[2]]
+        labels = [(at, ruby.MARKED.sub(r"\1", entry[0]), entry[1]) for at, entry in enumerate(found)]
         for index, (box, crop_box) in read_from.items():
             old, shown_box, sfx = found[index]
             plain = ruby.MARKED.sub(r"\1", old)
-            for label, there in labels:
-                if (not overlap_area(box, there) or area(there) > INTRUDING_SPEECH_AREA * area(box)
+            for at, label, there in labels:
+                if (at == index or not overlap_area(box, there) or area(there) > INTRUDING_SPEECH_AREA * area(box)
                         or not set(_MARKS.sub("", label)) & set(plain)):
                     continue
                 shown = image.copy()
@@ -3899,20 +3988,26 @@ class LocalOcr:
                     found[index] = [pool.submit(self._furigana, shown, gray, box, text).result(), shown_box, sfx]
                     break
 
+    def _cut_off_there(self, quad: list | None, box: tuple, found: list) -> int | None:
+        """Which entry a line found at box may show whole: the only one there, no longer than the line."""
+        inside = [i for i, entry in enumerate(found) if overlap_area(box, entry[1]) >= 0.2 * area(entry[1])]
+        if len(inside) != 1:
+            return None
+        text, old, _ = found[inside[0]]
+        tall = box[3] - box[1] >= box[2] - box[0]
+        length, had = (box[3] - box[1], old[3] - old[1]) if tall else (box[2] - box[0], old[2] - old[0])
+        if "《" in text or old in self._row_quads or overlap_area(box, old) < 0.7 * area(old) or quad is None and length < 1.08 * had:
+            return None
+        return inside[0]
+
     def _complete_line(self, image: Image.Image, pts: list[list[float]], quad: list | None, box: tuple, found: list,
                        read: Callable[[Image.Image, bool], tuple[float, str]]) -> None:
         """A line already read, seen whole by the line finder: add a letter the block had cut off, and outline a
         sign in perspective as it is drawn."""
-        inside = [i for i, entry in enumerate(found) if overlap_area(box, entry[1]) >= 0.2 * area(entry[1])]
-        if len(inside) != 1:
+        at = self._cut_off_there(quad, box, found)
+        if at is None:
             return
-        text, old, sfx = found[inside[0]]
-        tall = box[3] - box[1] >= box[2] - box[0]
-        length, had = (box[3] - box[1], old[3] - old[1]) if tall else (box[2] - box[0], old[2] - old[0])
-        if "《" in text or old in self._row_quads or overlap_area(box, old) < 0.7 * area(old):
-            return
-        if quad is None and length < 1.08 * had:
-            return
+        text, old, sfx = found[at]
         picture, helper = self._perspective_crop(image, quad)[0] if quad else self._deskew_quad(image, pts), self._line_helper()
         if helper is not None and same_reading(helper.read(picture), text):         # nothing was cut off
             if quad is None or not net_word(text, 1.0, True):
@@ -3927,7 +4022,7 @@ class LocalOcr:
         elif not (len(whole) > len(text) >= 2 and (whole.startswith(text) or whole.endswith(text))):
             return
         joined = (min(box[0], old[0]), min(box[1], old[1]), max(box[2], old[2]), max(box[3], old[3]))
-        found[inside[0]] = (whole, joined, sfx)
+        found[at] = (whole, joined, sfx)
         if quad:
             self._row_quads[joined] = quad
 
