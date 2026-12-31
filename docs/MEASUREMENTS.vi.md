@@ -57,9 +57,9 @@ Nguyên nhân chậm chủ yếu là do **đọc furigana**: model đọc furiga
   - `253` trang mở rộng giữ nguyên **`2136/2208` (`96,74%`)** furigana và **`704/709` (`99,29%`, `17/21`)** thứ tự khung.
   - `gold_v2` (`78` trang truyện): giữ nguyên **`2047/2090` (`97,94%`, `57/70`)** thứ tự đọc, **`57/61` (`93,44%`)** free-text, **`74/87` (`85,06%`)** vị trí SFX; chữ SFX (`text_agreed`) tăng từ `43/56` lên **`44/56` (`78,57%`, `+1`)**.
 
-- **Bản `0.2.9` (`100` trang của bộ `gold_v4`, `0` lỗi):** đây là nửa mở của bộ, tức các trang đã được xem trong lúc sửa lỗi, nên kết quả trên trang lạ có thể thấp hơn.
+- **Bản `0.2.10` (`100` trang của bộ `gold_v4`, `0` lỗi):** đây là nửa mở của bộ, tức các trang đã được xem trong lúc sửa lỗi, nên kết quả trên trang lạ có thể thấp hơn.
 
-  | Loại chữ | `0.2.8` | `0.2.9` |
+  | Loại chữ | `0.2.8` | `0.2.10` |
   |---|---:|---:|
   | Thoại | `673/717` | `697/717` |
   | Lời dẫn | `97/106` | `102/106` |
@@ -69,7 +69,7 @@ Nguyên nhân chậm chủ yếu là do **đọc furigana**: model đọc furiga
   | Furigana | `777/827` | `814/828` |
   | Trang đúng thứ tự đọc | `89/100` | `100/100` |
 
-  - Bộ `253` trang (đo được `252`): furigana **`2217/2237`**, thứ tự khung đúng `20/21` trang.
+  - Bộ `253` trang (đo được `252`): furigana **`2217/2237`**, thứ tự khung đúng `21/21` trang (`0.2.9` đúng `20/21`; đọc lại cả hai bộ, ngoài thứ tự của trang đó chỉ khác thêm một dấu gạch).
   - Tốc độ: `6,6` giây/trang trên `100` trang, `5,7` giây/trang trên `252` trang (RTX 3070 Laptop).
 
 ### Ví dụ
