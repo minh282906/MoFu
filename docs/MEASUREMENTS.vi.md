@@ -85,6 +85,78 @@ Lấy từ một đợt đo trước (12 bộ khác), cắt đúng theo khung ap
 | ![sai 2](media/mau/sai_2.png) | Sai | đọc đúng `かくぶ` nhưng chữ chính 各部 bị đọc thành 名部 |
 | ![thêm thừa](media/mau/thua.png) | Thêm thừa | tiêu đề không in furigana. Chữ 生 bị che một phần, app đọc thành 後 rồi gắn thêm hai cách đọc `にも` không hề có |
 
+## Bản thử `0.3.0` nặng (chưa phát hành)
+
+> Đây là bản thử, **không tải về được**. Các số dưới đây không phải của bản MoFu đang phát hành. Ghi lại vì tới giờ đây là bản đọc đúng nhất đã đo, và vì nó cho thấy cái gì làm app chậm.
+
+Bản này thêm hai model nhẹ: **Moji v5** (dò chữ, 41 MB) và **PP-OCRv6 manga** (đọc từng dòng, 21 MB). Nó cũng thêm nhiều bước soát lại những chỗ còn ngờ.
+
+### Kết quả trên bộ `gold_v4` (200 trang, 60 truyện)
+
+Bộ chia theo truyện. **Nửa mở** (100 trang) dùng để tìm và sửa lỗi, nên điểm đẹp hơn thực tế. **Nửa kín** (100 trang) không dùng để sửa app, nên gần với trang lạ hơn.
+
+| Loại chữ | Nửa mở: `0.2.8` | Nửa mở: bản thử | Nửa kín: `0.2.8` | Nửa kín: bản thử |
+|---|---:|---:|---:|---:|
+| Thoại | `673/717` | `711/717` | `611/652` | `628/652` |
+| Lời dẫn | `97/106` | `106/106` | `71/72` | `71/72` |
+| Chữ ngoài bóng | `107/137` | `129/137` | `114/155` | `124/155` |
+| Biển hiệu | `23/75` | `41/75` | chưa soát | chưa soát |
+| SFX | `274/315` | `306/315` | chưa soát | chưa soát |
+| Furigana | `777/827` | `826/829` | `488/524` | `497/524` |
+| Trang đúng thứ tự đọc | `89/100` | `100/100` | `91/100` | `95/100` |
+
+- **Đáp án do AI soạn, có người soát lại:** hai lượt Claude Sonnet chép độc lập, không thấy kết quả của MoFu; lượt thứ ba phân xử chỗ lệch. Sau đó người làm app tự xem lại trên ảnh những chỗ app và đáp án khác nhau, và các chỗ mơ hồ. Chỗ app và đáp án giống nhau thì không soát từng chỗ, nên lỗi mà cả hai cùng mắc có thể chưa lộ ra.
+- **Nửa kín có sửa đáp án sau lần chấm đầu**, khi xem những chỗ app và đáp án khác nhau; app không sửa theo. Lần chấm đầu, `0.2.8` → bản thử: thoại `599/644` → `613/644`, lời dẫn `68/71` → `68/71`, chữ ngoài bóng `109/155` → `119/155`, furigana `488/525` → `496/525`, thứ tự `80/100` → `84/100`.
+- Biển hiệu và SFX của nửa kín chưa có người soát đáp án nên không đưa số.
+
+### Vì sao chậm
+
+Trên cả 200 trang, bản thử mất trung bình khoảng **13,4 giây/trang**, còn `0.2.8` khoảng **4,0**.
+
+**Nguyên nhân chính là số bước soát lại, không phải số model hay cỡ model:**
+
+| Trên 100 trang nửa mở | Giây/trang |
+|---|---:|
+| Bản đầu của `0.2.9`: model cũ, ít bước soát | 4,0 |
+| Mã của bản thử, **vẫn chỉ model cũ**, đủ bước soát | 9,8 |
+| Bản thử đủ model mới | khoảng 11–13 |
+
+- Cùng bộ model cũ, chỉ thêm bước soát đã tăng từ 4,0 lên 9,8 giây. Hai model mới chỉ thêm khoảng 1–3 giây.
+- Mỗi chỗ còn ngờ bị đọc lại nhiều lần: cắt sát hơn, tách từng cột, xoay thẳng, nắn nét nghiêng, rồi so phiếu giữa các model. Một lượt đọc của hayai trên CPU chỉ khoảng 0,15–0,2 giây, nhưng cộng lại chiếm 8,3 trong 13,1 giây ở lần đo từng bước.
+- Một phần là lỗi cài đặt: chế độ tiết kiệm bộ nhớ bật nhầm trên máy đo, tốn khoảng 1,4 giây/trang mà không đọc tốt hơn. `0.2.9` đã sửa chỗ này, cho hayai đọc trước những mẩu chắc chắn sẽ cần, và bớt vài bước chậm.
+- **Cách giảm có ích nhất:** cho model đọc dòng rất nhẹ (vài phần nghìn giây) xem trước, model nặng hơn chỉ soát lại khi nó thấy khác.
+- **Không tắt bớt theo độ tự tin được:** `コミコミ` viết nghiêng bị đọc thành `フミコミ` với độ chắc 0,89. Hai model cùng đọc giống nhau cũng có lúc cùng sai.
+
+### Các bước soát có ích
+
+- **Chữ nghiêng** (`早乙女`, `コミコミ`, `その上に`): tách từng dòng, xoay thẳng, nắn nét nghiêng rồi đọc lại. Chỉ đổi khi hai model cùng đọc ra chữ mới.
+- **Một cột viết tay ngả khác các cột bên cạnh** (`も――っ`): đọc riêng cột đó thì hayai chắc 0,99, đọc cả bong bóng thì chỉ 0,10.
+- **Chữ lặp** (`グマ゙アアア`): hayai hay đếm thừa, nên theo số đếm khi hai model kia cùng đếm một số.
+- **Chữ Hán hayai không biết** (`宥`): hỏi PaddleOCR-VL ở 5 cỡ lề, chỉ đổi khi cả 5 giống nhau và hợp với furigana in bên cạnh.
+- **SFX nét răng cưa** (`ギュ`): làm mờ nhẹ ảnh rồi mới đọc. Chỉ dùng khi không lần đọc nào chắc, vì làm mờ hay hỏng các SFX khác.
+- **Dấu `゙` đứng lẻ:** hayai hay thêm dấu này. App nhìn lại 6 lần, thấy từ 2 lần mới giữ.
+
+### Những ca đã thử mà vẫn chưa đọc được
+
+| Ca | Vì sao khó |
+|---|---|
+| `婕妤` (chữ Hán rất hiếm) | có lúc nhận ra từng chữ, hiếm khi đúng cả từ (PaddleOCR-VL 3/36 lần); app không biết lần nào đúng |
+| `目立《めだ》` | một nét của cảnh nền rơi đúng giữa hai chữ furigana cao khoảng 8 px; app để trống chứ không ghi sai |
+| `ちゃわんに` viết tay | `ん` nhỏ lọt vào trong `に` và dính nét, model thấy hai chữ như một |
+| `梅ひじきおにぎり` | chữ rỗng viền, vẽ cách điệu; đủ khung vẫn 0/18 ở cả ba model |
+| `ピキィィン‥` | một SFX mà mỗi chữ nằm một nơi, qua hai khung tranh |
+| `えー♥` | hình tim chỉ khoảng 5 px |
+| `やっば` | hayai và PaddleOCR-VL đều đọc `やっぱ`; PP-OCRv6 đúng 2/6 cách cắt |
+| Tiếng hò hét rải rác trên tranh | nét tốc độ cắt ngang chữ |
+
+`漁師` bị gạch chéo thì có lúc đọc được nhưng không ổn định. `うそー！` rất nhỏ và mờ: quét cả trang không thấy, khoanh tay đúng 5/15 cỡ khung.
+
+### Từ bản thử đến `0.2.13`
+
+`0.2.9` dùng chung mã với bản thử nhưng chỉ chạy model cũ và bớt vài bước chậm. Các bản sau sửa thêm những lỗi mà bản thử **chưa có bản sửa**: thứ tự hai cột bong bóng cạnh nhau (`0.2.10`), đoạn văn dài bị cắt đôi và lỗi chứng chỉ khi tải model (`0.2.11`), báo rõ lúc nạp model (`0.2.12`), chữ nghiêng trong khung kẻ tay (`0.2.13`).
+
+Vì vậy số ở trên không phải điểm của `0.3.0` sau này. Bản đó sẽ làm từ `0.2.x` mới nhất, chỉ gọi model mới ở dòng còn ngờ, rồi đo lại từ đầu trên nhiều trang hơn.
+
 ## Hạn chế đã biết
 
 ### 1. Giới hạn quét tự động — bỏ sót hoặc đọc sai/thiếu

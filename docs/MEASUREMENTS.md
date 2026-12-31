@@ -85,6 +85,78 @@ From an earlier round (12 other series), cut exactly to the box the app drew, at
 | ![wrong 2](media/mau/sai_2.png) | Wrong | `かくぶ` read correctly, but the main text 各部 was read as 名部 |
 | ![added](media/mau/thua.png) | Added | the title has no furigana. 生 is partly covered, the app read it as 後 and added two readings `にも` that are not there |
 
+## Heavy `0.3.0` trial (not released)
+
+> This is a trial build and **cannot be downloaded**. The figures below are not those of the released MoFu. They are kept here because this is the most accurate build measured so far, and because it shows what makes the app slow.
+
+It adds two light models: **Moji v5** (text detection, 41 MB) and **PP-OCRv6 manga** (line reading, 21 MB). It also adds many steps that check doubtful spots again.
+
+### Results on the `gold_v4` set (200 pages, 60 series)
+
+The set is split by series. The **open half** (100 pages) was used to find and fix errors, so its scores look better than real use. The **sealed half** (100 pages) was not used to change the app, so it is closer to unseen pages.
+
+| Text type | Open half: `0.2.8` | Open half: trial | Sealed half: `0.2.8` | Sealed half: trial |
+|---|---:|---:|---:|---:|
+| Dialogue | `673/717` | `711/717` | `611/652` | `628/652` |
+| Narration | `97/106` | `106/106` | `71/72` | `71/72` |
+| Text outside balloons | `107/137` | `129/137` | `114/155` | `124/155` |
+| Signs | `23/75` | `41/75` | not reviewed | not reviewed |
+| SFX | `274/315` | `306/315` | not reviewed | not reviewed |
+| Furigana | `777/827` | `826/829` | `488/524` | `497/524` |
+| Pages in the right reading order | `89/100` | `100/100` | `91/100` | `95/100` |
+
+- **Answers drafted by AI, then checked by a human:** two Claude Sonnet passes transcribed the pages independently without seeing MoFu's results; a third settled their differences. The app's author then looked at the page images wherever the app and the answers disagreed, and at ambiguous spots. Places where the app and the answers agreed were not checked one by one, so errors shared by both may remain hidden.
+- **Some sealed-half answers were corrected after the first scoring**, while reviewing those disagreements; the app was not changed to match. In the first scoring, `0.2.8` → trial: dialogue `599/644` → `613/644`, narration `68/71` → `68/71`, text outside balloons `109/155` → `119/155`, furigana `488/525` → `496/525`, order `80/100` → `84/100`.
+- The sealed-half answers for signs and SFX have not been reviewed by a human, so no figures are given.
+
+### Why it is slow
+
+Over all 200 pages, the trial takes about **13.4 s/page** on average, against about **4.0** for `0.2.8`.
+
+**The main cause is the number of checking steps, not the number or size of the models:**
+
+| On the 100 open pages | s/page |
+|---|---:|
+| First `0.2.9` build: old models, few checks | 4.0 |
+| Trial code, **still only the old models**, all checks | 9.8 |
+| Full trial with the new models | about 11–13 |
+
+- With the same old models, adding only the checks took it from 4.0 to 9.8 s. The two new models add only about 1–3 s.
+- Each doubtful spot is read again several times: cropped tighter, split by column, turned upright, unslanted, then compared across models. One hayai read on the CPU takes only about 0.15–0.2 s, but together they took 8.3 of 13.1 s when timed step by step.
+- Part of it was a setup mistake: the memory-saving mode was switched on by error on the test machine, costing about 1.4 s/page with no gain in accuracy. `0.2.9` fixed that, lets hayai read ahead the pieces that will certainly be needed, and drops a few slow steps.
+- **Most useful way to cut time:** let the very light line reader (a few thousandths of a second) look first, and have the heavier model check only when it sees something different.
+- **Confidence alone cannot decide what to skip:** slanted `コミコミ` is read as `フミコミ` with confidence 0.89. Two models that agree are sometimes both wrong.
+
+### Checks that help
+
+- **Slanted text** (`早乙女`, `コミコミ`, `その上に`): split into lines, turn upright, unslant and read again. Changed only when two models agree on the new text.
+- **One handwritten column leaning differently from its neighbours** (`も――っ`): read alone, hayai's confidence is 0.99; within the whole balloon it is only 0.10.
+- **Repeated letters** (`グマ゙アアア`): hayai often counts too many, so the count is taken from the other two models when they agree.
+- **Kanji hayai does not know** (`宥`): ask PaddleOCR-VL at 5 margins, and change only when all 5 agree and match the furigana printed beside it.
+- **Jagged SFX** (`ギュ`): blur the image slightly before reading. Used only when no reading is confident, because blurring often breaks other SFX.
+- **A stray `゙`:** hayai often adds this mark. The app looks 6 times and keeps it only if it is seen at least twice.
+
+### Cases tried and still not read
+
+| Case | Why it is hard |
+|---|---|
+| `婕妤` (very rare kanji) | single characters are sometimes recognised, the whole word rarely (PaddleOCR-VL 3 of 36 tries); the app cannot tell which try is right |
+| `目立《めだ》` | a background stroke falls exactly between two furigana letters about 8 px tall; the app leaves it blank rather than writing a wrong reading |
+| Handwritten `ちゃわんに` | a small `ん` sits inside `に` and touches it, so the models see one letter |
+| `梅ひじきおにぎり` | outlined, stylised letters; 0/18 for all three models even with a full frame |
+| `ピキィィン‥` | one SFX with each letter in a different place, across two panels |
+| `えー♥` | the heart is only about 5 px |
+| `やっば` | hayai and PaddleOCR-VL both read `やっぱ`; PP-OCRv6 is right on 2 of 6 crops |
+| Shouts scattered over the art | speed lines cut through the letters |
+
+The crossed-out `漁師` is read at times, but not reliably. The tiny, faint `うそー！` is not found by a full-page scan; a hand-drawn frame reads it at 5 of 15 frame sizes.
+
+### From the trial to `0.2.13`
+
+`0.2.9` shares its code with the trial but runs only the old models and drops a few slow steps. Later versions fix more problems that the trial **does not have fixes for**: the order of two side-by-side columns of balloons (`0.2.10`), long passages cut in two and the certificate error when downloading models (`0.2.11`), clear notice while models load (`0.2.12`), and slanted lettering in hand-drawn frames (`0.2.13`).
+
+So the figures above are not the scores of the future `0.3.0`. That version will start from the latest `0.2.x`, call the new models only on doubtful lines, and be measured again from scratch on more pages.
+
 ## Known limitations
 
 ### 1. Automatic full-page limits — missed, misread, or clipped
