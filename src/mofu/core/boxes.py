@@ -452,6 +452,14 @@ def _block_order(blocks: list[tuple], height: float, ch: float) -> list[int]:
         return any(c is not a and c is not b and b[0] >= c[2] and b[1] < c[3] and b[3] > c[1]
                    and c[0] >= a[2] + ch and right_first(a, c, c[1] - a[3]) for c in group)
 
+    def right_column(a: tuple, b: tuple) -> bool:
+        """b goes on below c, to the right of a, and close under a hangs d, which b is read before: two columns of bubbles
+        side by side. The right one is read first, however short a is (ん)."""
+        return any(c[0] >= a[2] and c[1] <= a[3] and -ch <= b[1] - c[3] <= 8 * ch and min(c[2], b[2]) > max(c[0], b[0])
+                   for c in group) and any(
+            d is not b and -ch <= d[1] - a[3] <= 3 * ch and max(a[0], d[0]) - min(a[2], d[2]) <= 3 * ch
+            and b[0] >= d[2] + ch and right_first(d, b, b[1] - d[3]) for d in group)
+
     after: list[set[int]] = [set() for _ in range(n)]
     indeg = [0] * n
     unsure: set[tuple[int, int]] = set()             # read first although it starts below the other's end
@@ -468,7 +476,7 @@ def _block_order(blocks: list[tuple], height: float, ch: float) -> list[int]:
             if -ch < lower < ch and a[2] - a[0] >= 2 * (a[3] - a[1]) and b[3] - b[1] > b[2] - b[0]:
                 shift = 0                               # a flat label close beside the column it belongs to
             if (b[0] >= a[2] + shift and not next_row(a, b) and not (lower > 0 and pair_below(a, b))
-                    and (right_first(a, b, lower) or beside_an_earlier(a, b))):
+                    and (right_first(a, b, lower) or beside_an_earlier(a, b) or right_column(a, b))):
                 after[j].add(i)
                 indeg[i] += 1
                 if lower > 0:

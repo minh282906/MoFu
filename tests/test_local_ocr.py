@@ -855,7 +855,8 @@ class TestDarkOgkaluRescue(unittest.TestCase):
         for said, parted in ((["なんちゃってー♥", "あはははー♥"], True), (["なんちゃって", "あはははー♥"], False)):
             seen = iter(said)
             ocr._read_text = lambda _, seen=seen: next(seen)
-            with mock.patch.object(ocr, "_ppocr_detector", return_value=mock.Mock(detect_quads=lambda _: [(left, 1), (right, 1)])):
+            with (mock.patch.object(ocr, "_ppocr_detector", return_value=mock.Mock(detect_quads=lambda _: [(left, 1), (right, 1)])),
+                  mock.patch.object(ocr, "_moji_detector", return_value=mock.Mock())):     # present or not on this computer
                 out = ocr._part_cries(page, [("なんちゃって!あははー♪", box, False)], None)
             self.assertEqual([e[0] for e in out], said if parted else ["なんちゃって!あははー♪"])
         ocr._moji_seen = [(*box, 0.9, "bubble")]                       # in a balloon they stay one
@@ -2961,6 +2962,8 @@ class TestV025Fixes(unittest.TestCase):
                                1125, 1600), [0, 1, 2, 3])
         # A tall column starting just under the end of a free-standing line, and to its right
         self.assertEqual(order([(918, 722, 1094, 1005), (860, 903, 889, 1091), (734, 731, 853, 856)], 1444, 2048), [0, 1, 2])
+        # A lone ん above the answer on the left: the right column is still read to its end first
+        self.assertEqual(order([(458, 78, 509, 262), (388, 350, 470, 535), (153, 87, 181, 115), (95, 144, 125, 242)], 547, 781), [0, 1, 2, 3])
         # A flat label beside a column it belongs to is read after that column
         self.assertEqual(order([(1009, 1157, 1234, 1524), (840, 1104, 979, 1141)], 1440, 2048), [0, 1])
 
