@@ -1129,6 +1129,12 @@ def _words() -> str:
     return gzip.decompress((Path(__file__).resolve().parents[1] / "web" / "words.txt.gz").read_bytes()).decode("utf-8")
 
 
+def warm_up() -> None:
+    """Read the kanji table and the word list now, not in the middle of the first page."""
+    _dictionary()
+    _words()
+
+
 @lru_cache(maxsize=16384)
 def _ways(base: str) -> frozenset[str]:
     """How the word list says a word of two kanji or more (弥生: やよい), which its kanji alone may not tell."""

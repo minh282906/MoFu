@@ -333,6 +333,7 @@ class LocalOcr:
         self._detector: Any = None
         self._reader: Any = None
         self._extra: dict[str, Any] = {}                  # other detectors, loaded when first chosen
+        self._warm = False                               # whether what the first page needs is open
         self._ppocr: PpOcrV5Detector | None = None
         self._ppocr_missing: bool = False
         self._moji: MojiDetector | None = None
@@ -365,6 +366,26 @@ class LocalOcr:
     def ready(self) -> bool:
         return self._reader is not None
 
+    @property
+    def needs_load(self) -> bool:
+        """Whether a page asked for now would first wait for models: not loaded yet, or put away after a quiet time."""
+        return not self._warm or (self.furigana and not self._furi.running and not self._furi.missing())
+
+    def _warm_up(self) -> None:
+        """Do once what the first page would otherwise wait for: open the other detectors and unpack the
+        word lists. Anything wrong here is left for the page itself to meet and report."""
+        if self._warm:
+            return
+        self._warm = True
+        blank = Image.new("RGB", (960, 1360), "white")
+        try:
+            ruby.warm_up()
+            self._yolo(blank, 0.5, self.settings)
+            self._other("ogkalu", blank, 0.5, self.settings)
+            self._ppocr_detector()
+        except Exception:
+            pass
+
     def packs_status(self) -> dict:
         return model_packs.status(self.folder)
 
@@ -372,10 +393,9 @@ class LocalOcr:
         """Load the models if needed and return the name of the device they run on."""
         def everything() -> str:
             name = self._load_now()
-            if self.furigana:
-                if allow_missing_furi and self._furi.missing():
-                    return name
+            if self.furigana and not (allow_missing_furi and self._furi.missing()):
                 self._start_furigana()
+            self._warm_up()
             return name
 
         return self._thread.run(everything)

@@ -334,6 +334,11 @@ body.reading-single #runcard .batch-only{display:none}
 #runcard .single-only{display:none;flex-direction:column;align-items:center;gap:6px;margin-top:16px;text-align:center;flex:1;align-self:stretch}
 body.reading-single #runcard .single-only{display:flex}
 #runcard .single-only .runbtns{justify-content:center}
+#runcard .loading-only{display:none;flex-direction:column;align-items:center;gap:6px;margin-top:16px;text-align:center}
+#runcard .loading-only p{margin-top:8px;max-width:240px;font-size:12px;line-height:1.5;color:var(--dim)}
+body.loading #runcard .loading-only{display:flex}
+body.loading #runcard .batch-only:not(.runbtns),body.loading #runcard .single-only .single-title,body.loading #runcard .single-only .single-sub{display:none}
+body.reading.loading:not(.reading-picks) #scan{display:none}
 #runcard .single-title{font-size:15px;font-weight:600;color:var(--ink)}
 #runcard .single-sub{font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}
 #list{position:relative;z-index:1;background:none;animation:rise .35s ease-out}

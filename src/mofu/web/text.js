@@ -33,7 +33,7 @@ const TEXT = {
     dropBrowser:'Kéo thư mục chương hoặc ảnh vào đây, hoặc bấm để chọn', dropping: (n, total) => `Đang nhận ảnh ${n} / ${total}…`, copiedIn:'Ảnh được chép vào MoFu. Khi lưu, MoFu sẽ hỏi nơi lưu.',
     drop:'Kéo thư mục chương hoặc ảnh vào đây',count: n => n + ' câu',
     meta: (r, n, d) => `Đã đọc ${r} / ${n} trang · ${d}`, today:'hôm nay', yesterday:'hôm qua',
-    loading:'Đang nạp model…',
+    loading:'Đang nạp model…', loadingNote:'Chưa bắt đầu đọc trang. Chỉ phải chờ lúc mới mở app hoặc sau một lúc không đọc.',
     device: {detect:'Dò khung', read:'Đọc chữ', furi:'Furigana', idle:'chưa nạp', why: {
       memory:'Dò khung đang chạy CPU vì bộ nhớ trống ít. Khi đủ, app tự chuyển sang GPU ở lần đọc sau.',
       no_card:'Dò khung chạy CPU: không thấy card đồ hoạ dùng được.',
@@ -102,7 +102,7 @@ const TEXT = {
     dropBrowser:'Drop a chapter folder or images here, or click to choose', dropping: (n, total) => `Receiving picture ${n} / ${total}…`, copiedIn:'The pictures were copied into MoFu. Saving will ask where to.',
     drop:'Drop a chapter folder or images here',count: n => n + (n === 1 ? ' line' : ' lines'),
     meta: (r, n, d) => `${r} / ${n} pages read · ${d}`, today:'today', yesterday:'yesterday',
-    loading:'Loading models…',
+    loading:'Loading models…', loadingNote:'No page is being read yet. This wait only comes after opening the app or after a quiet while.',
     device: {detect:'Detection', read:'Reading', furi:'Furigana', idle:'not loaded', why: {
       memory:'Detection runs on the processor because little memory is free. It moves to the card at a later read once there is room.',
       no_card:'Detection runs on the processor: no usable graphics card was found.',

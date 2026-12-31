@@ -81,6 +81,7 @@ class Api:
         self._release: dict | None = None                # the newer version found by the last check
         self._updating = threading.Lock()
         self._downloading_models = threading.Lock()
+        self._loading = threading.Lock()
         self._model_cancel = threading.Event()
         self._written: set[Path] = set()                 # export files this run may overwrite without asking
         self._lock = threading.Lock()
@@ -192,7 +193,19 @@ class Api:
             except (ImportError, RuntimeError):
                 pass
 
+    def _ready_models(self) -> None:
+        """Before a page is read: wait for the models, or bring back the ones put away, with the window saying so.
+        What goes wrong is left for the reading itself to report."""
+        if getattr(self._engine, "needs_load", False):
+            with self._loading:
+                if self._engine.needs_load:
+                    self._load_models()
+
     def load_models(self) -> dict:
+        with self._loading:
+            return self._load_models()
+
+    def _load_models(self) -> dict:
         """Load the models, telling the page how it goes."""
         packs = self._packs_status()
         if not packs.get("base", True):
@@ -462,6 +475,7 @@ class Api:
         with self._lock:
             self._reading += 1
         try:
+            self._ready_models()
             items = self._engine.read_page(chapter.files[index])
         except Exception as exc:
             return {"error": self._say(exc)}
@@ -477,6 +491,7 @@ class Api:
         with self._lock:
             self._reading += 1
         try:
+            self._ready_models()
             width, height = load_rgb_image(chapter.files[index]).size
             if len(region) == 8:
                 quad = [(float(region[i]) * width, float(region[i + 1]) * height) for i in range(0, 8, 2)]
@@ -553,6 +568,9 @@ class Api:
                 break
             self._send("progress", {"index": index, "done": done, "total": len(todo)})
             try:
+                self._ready_models()
+                if self._stop.is_set():
+                    break
                 items = self._engine.read_page(chapter.files[index])
             except Exception as exc:
                 failed.append(index)

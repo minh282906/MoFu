@@ -5,7 +5,7 @@ const quiet = () => (!!batch && !batch.paused) || !!singleRun;
 const newBatch = from => ({paused:false, redo:false, from, total:0, finished:0, sec:0, done:new Set(), failed:[], latest:null, timer:0});
 const clock = s => {s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), r = s % 60, two = n => String(n).padStart(2, '0');
   return h ? `${h}:${two(m)}:${two(r)}` : `${m}:${two(r)}`};
-function startTimer(){if (batch && !batch.timer) batch.timer = setInterval(() => {if (!batch) return; if (!batch.paused) batch.sec++; paintRun()}, 1000)}
+function startTimer(){if (batch && !batch.timer) batch.timer = setInterval(() => {if (!batch) return; if (!batch.paused && model.state !== 'loading') batch.sec++; paintRun()}, 1000)}
 const RING = 2 * Math.PI * 122;
 // the Home screen's mark, copied: with an arc on top of its ring when it shows progress
 function markSvg(progress){
@@ -20,6 +20,7 @@ function markSvg(progress){
 function buildRun(){
   const w = t();
   $('#runcard').innerHTML = `
+    <div class="loading-only"><div class="single-title">${w.loading}</div><div class="single-sub" id="rLoading">0:00</div><p>${w.loadingNote}</p></div>
     <div class="count batch-only"><b id="rNow">0</b> / <span id="rTotal">0</span></div>
     <dl class="batch-only"><div><dt>${w.elapsed}</dt><dd id="rElapsed">0:00</dd></div><div><dt>${w.remaining}</dt><dd id="rRemain">–</dd></div><div><dt>${w.speed}</dt><dd id="rSpeed">–</dd></div></dl>
     <p id="rFailed" class="batch-only" hidden></p>
@@ -28,7 +29,11 @@ function buildRun(){
   $('#sleeper').innerHTML = markSvg(true);
   paintRun(); paintSingle();
 }
+// how long the models have been loading, on a clock of its own
+let loadingSince = 0;
+function paintLoading(){const el = $('#rLoading'); if (el && loadingSince) el.textContent = clock((Date.now() - loadingSince) / 1000)}
 function paintRun(){
+  paintLoading();
   const b = batch, w = t(); if (!b || !$('#rNow')) return;
   const frac = b.total ? Math.min(1, b.finished / b.total) : 0, per = b.finished && b.sec ? b.sec / b.finished : 0;
   $('#sleeper .arc').style.strokeDasharray = `${RING * frac} ${RING}`;

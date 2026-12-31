@@ -4,7 +4,11 @@
 const app = {busy: () => !!(batch || singleRun), on(event, data){
   if (event === 'dropping') return progress(t().dropping(data.done, data.total));
   if (event === 'drop-failed') return tell(t().error, data);
-  if (event === 'model'){model = data; if (data.packs) modelPacks = data.packs; paintStatus()}
+  if (event === 'model'){
+    loadingSince = data.state !== 'loading' ? 0 : loadingSince || Date.now();
+    model = data; if (data.packs) modelPacks = data.packs;
+    paintStatus(); if (batch || singleRun) lock();
+  }
   else if (event === 'model-download') onModelDownloadEvent(data);
   else if (event === 'update') progress(t().downloading(data.percent));
   else if (event === 'opened') openChapter(data);
@@ -49,7 +53,9 @@ function lock(){
   body.classList.toggle('reading', on);
   body.classList.toggle('reading-single', single);
   body.classList.toggle('reading-picks', picksMode);
-  $('#sleeper').classList.toggle('spinning', single);
+  const loading = on && model.state === 'loading';
+  body.classList.toggle('loading', loading);                       // the wait is for the models: no page is being read yet
+  $('#sleeper').classList.toggle('spinning', single || loading);
   LOCKED.forEach(name => $$(`header [data-tip="${name}"]`).forEach(b => b.disabled = on));
   $('#pager').classList.toggle('off', on);
   if (on) marking(false);

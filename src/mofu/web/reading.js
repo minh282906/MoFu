@@ -4,7 +4,7 @@
 function startSingle(kind, title, stoppable = false){
   endSingle();
   singleRun = {kind, title, sec: 0, timer: 0, stoppable, stopped: false};
-  singleRun.timer = setInterval(() => {if (!singleRun) return; singleRun.sec++; paintSingle()}, 1000);
+  singleRun.timer = setInterval(() => {if (!singleRun) return; if (model.state !== 'loading') singleRun.sec++; paintSingle()}, 1000);
   hideUnreadHint();
   lock();
   if (kind === 'page') restartScan();
@@ -23,6 +23,7 @@ function endSingle(){
   paintNotes();
 }
 function paintSingle(){
+  paintLoading();
   if (!singleRun) return;
   const titleEl = $('#rSingleTitle'), subEl = $('#rSingleSub'), stopWrap = $('#rSingleStop');
   if (titleEl) titleEl.textContent = singleRun.stopped ? t().stopping : singleRun.title;

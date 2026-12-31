@@ -318,6 +318,52 @@ class TestDevices(_Case):
         self.assertEqual(self.api.boot()["model"]["devices"], card)
 
 
+class TestWaitingForModels(_Case):
+    def setUp(self) -> None:
+        super().setUp()
+        self.told, self.loads = [], 0
+        self.engine.needs_load = True
+
+        def load() -> str:
+            self.loads += 1
+            self.engine.needs_load = False
+            return "CPU"
+
+        self.engine.load = load
+        self.api._send = lambda event, payload: self.told.append(payload["state"] if event == "model" else event)
+        self.api.open_paths([str(self.chapter)])
+        self.told.clear()
+
+    def test_a_page_says_models_are_loading_before_it_is_read(self) -> None:
+        self.assertIn("lines", self.api.read_page(0))
+        self.assertEqual(self.told[:2], ["loading", "ready"])
+        self.told.clear()
+        self.api.read_page(0)
+        self.assertEqual((self.loads, self.told), (1, []))                 # nothing to wait for the second time
+        self.engine.needs_load = True                                       # put away after a quiet time
+        self.api.read_page(0)
+        self.assertEqual((self.loads, self.told[:2]), (2, ["loading", "ready"]))
+
+    def test_a_chapter_too_and_a_stop_meanwhile_reads_nothing(self) -> None:
+        self.api.start_batch()
+        self.api._batch.join(10)
+        self.assertEqual(self.loads, 1)
+        self.assertLess(self.told.index("loading"), self.told.index("page"))
+        self.engine.needs_load, self.told[:] = True, []
+        load = self.engine.load
+        self.engine.load = lambda: (self.api.stop_batch(), load())[1]
+        self.api.start_batch(redo=True)
+        self.api._batch.join(10)
+        self.assertNotIn("page", self.told)
+
+    def test_a_failed_load_is_reported_by_the_reading(self) -> None:
+        def broken(*_: object) -> str:
+            raise OSError("no models")
+
+        self.engine.load = self.engine.read_page = broken
+        self.assertEqual(self.api.read_page(0), {"error": "no models"})
+
+
 class TestAskingOnline(_Case):
     def test_it_exists_only_for_the_developer_and_sends_only_the_box(self) -> None:
         self.api.open_paths([str(self.chapter)])
