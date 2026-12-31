@@ -6,7 +6,7 @@ Read the text and the **furigana** of Japanese manga on your own computer: no ac
 
 https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
-> **Status:** experimental release `0.2.12`. Misses less and reads more accurately across dialogue, narration, text outside balloons, signs, SFX and furigana; reading order is better on pages with difficult panels; and `G` groups items. In return, each page takes longer than in `0.2.8`. Reuses the [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1) packs. See [Known limitations](#known-limitations) and [Measurements](docs/MEASUREMENTS.md).
+> **Status:** experimental release `0.2.13`. Misses less and reads more accurately across dialogue, narration, text outside balloons, signs, SFX and furigana; reading order is better on pages with difficult panels; and `G` groups items. In return, each page takes longer than in `0.2.8`. Reuses the [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1) packs. See [Known limitations](#known-limitations) and [Measurements](docs/MEASUREMENTS.md).
 >
 > **Help wanted:** a small local model that reads Japanese text together with its furigana. [Read why, and how to help](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -21,9 +21,9 @@ https://github.com/user-attachments/assets/125ffa19-2018-4f6e-b268-71ffe272a79d
 
 The app works without a graphics card, but reading with furigana is slow (about 20 seconds a page, against 3 seconds with a card).
 
-**Option 1, zip (no install):** extract [`MoFu-0.2.12-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.12/MoFu-0.2.12-win64.zip) (about 120 MB) into a folder and run `MoFu.exe`.
+**Option 1, zip (no install):** extract [`MoFu-0.2.13-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.13/MoFu-0.2.13-win64.zip) (about 120 MB) into a folder and run `MoFu.exe`.
 
-**Option 2, installer:** run [`MoFu-Setup-0.2.12.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.12/MoFu-Setup-0.2.12.exe) (about 110 MB). No administrator rights needed.
+**Option 2, installer:** run [`MoFu-Setup-0.2.13.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.13/MoFu-Setup-0.2.13.exe) (about 110 MB). No administrator rights needed.
 
 On first launch, MoFu downloads the full model pack once into `%LOCALAPPDATA%\MoFu\models` (**Base** 547 MB + **Furigana** 804 MB, with resume if cancelled and SHA-256 verification). Accurate printed furigana is what sets MoFu apart; only use the small *"Base pack only"* link if your PC is short on RAM or disk. For offline setups, download both zips from the [`models-v1` release](https://github.com/minh282906/MoFu/releases/tag/models-v1) and extract them into `models\` beside `MoFu.exe` (or into `%LOCALAPPDATA%\MoFu\models`). Existing `0.1.x`/`0.2.x` folders with `models\` beside `MoFu.exe` continue to work without downloading again.
 

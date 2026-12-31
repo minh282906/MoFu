@@ -283,7 +283,18 @@ class FuriganaModel:
 
     def text(self, crop: Image.Image) -> str:
         """What the model reads as the main text of a crop, on one line."""
-        return "".join(self.ask(crop, "OCR:", 256).split("\n")).strip()
+        def lines(image: Image.Image) -> list[str]:
+            return [line.strip() for line in self.ask(image, "OCR:", 256).split("\n") if line.strip()]
+
+        seen = lines(crop)
+        # A level line still leaning in its frame is taken for columns of one letter each, right to left: set it straight.
+        if len(seen) >= 3 and crop.width >= 2 * crop.height and all(len(line) == 1 for line in seen):
+            for turn in (-8, 8):
+                again = lines(crop.convert("RGB").rotate(turn, Image.Resampling.BICUBIC, expand=True, fillcolor="white"))
+                if len(again) == 1 and len(set(again[0]) & set(seen)) >= 2:
+                    return again[0]
+            seen.reverse()
+        return "".join(seen)
 
     def close(self) -> None:
         process, self._process = self._process, None

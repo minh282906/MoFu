@@ -6,7 +6,7 @@
 
 https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
-> **Trạng thái:** bản thử nghiệm `0.2.12`. Đọc sót ít hơn và đúng hơn ở thoại, lời dẫn, chữ ngoài bóng, biển hiệu, SFX và furigana; thứ tự đọc đúng hơn ở trang có khung tranh khó; thêm phím `G` để gộp các mục. Đổi lại mỗi trang đọc lâu hơn `0.2.8`. Dùng chung bộ model [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1). Xem [Hạn chế](#hạn-chế-đã-biết) và [Đo đạc](docs/MEASUREMENTS.vi.md).
+> **Trạng thái:** bản thử nghiệm `0.2.13`. Đọc sót ít hơn và đúng hơn ở thoại, lời dẫn, chữ ngoài bóng, biển hiệu, SFX và furigana; thứ tự đọc đúng hơn ở trang có khung tranh khó; thêm phím `G` để gộp các mục. Đổi lại mỗi trang đọc lâu hơn `0.2.8`. Dùng chung bộ model [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1). Xem [Hạn chế](#hạn-chế-đã-biết) và [Đo đạc](docs/MEASUREMENTS.vi.md).
 >
 > **Cần góp sức:** một model local nhỏ đọc chữ Nhật kèm luôn furigana. [Xem lý do và cách tham gia](https://github.com/minh282906/MoFu/discussions/3).
 
@@ -21,9 +21,9 @@ https://github.com/user-attachments/assets/e0b925af-feb0-495d-aed5-34adb2aae1dc
 
 Không có card đồ hoạ thì app vẫn chạy, nhưng đọc kèm furigana sẽ chậm (khoảng 20 giây mỗi trang, so với 3 giây khi có card).
 
-**Cách 1 - file nén (không cần cài):** giải nén [`MoFu-0.2.12-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.12/MoFu-0.2.12-win64.zip) (khoảng 120 MB) vào một thư mục rồi chạy `MoFu.exe`.
+**Cách 1 - file nén (không cần cài):** giải nén [`MoFu-0.2.13-win64.zip`](https://github.com/minh282906/MoFu/releases/download/v0.2.13/MoFu-0.2.13-win64.zip) (khoảng 120 MB) vào một thư mục rồi chạy `MoFu.exe`.
 
-**Cách 2 - trình cài đặt:** chạy [`MoFu-Setup-0.2.12.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.12/MoFu-Setup-0.2.12.exe) (khoảng 110 MB). Không cần quyền quản trị.
+**Cách 2 - trình cài đặt:** chạy [`MoFu-Setup-0.2.13.exe`](https://github.com/minh282906/MoFu/releases/download/v0.2.13/MoFu-Setup-0.2.13.exe) (khoảng 110 MB). Không cần quyền quản trị.
 
 Lần đầu mở, MoFu sẽ tải bộ model đầy đủ một lần vào `%LOCALAPPDATA%\MoFu\models` (**Cơ bản** 547 MB + **Furigana** 804 MB, hỗ trợ tải tiếp nếu huỷ giữa chừng và kiểm tra SHA-256). Đọc đúng furigana bản in là điểm độc bản của MoFu; chỉ nên bấm dòng link nhỏ *"Chỉ tải gói cơ bản"* khi máy ít RAM hoặc ổ đĩa. Nếu muốn cài offline hoàn toàn, tải 2 gói zip từ release [`models-v1`](https://github.com/minh282906/MoFu/releases/tag/models-v1) rồi giải nén vào thư mục `models\` cạnh `MoFu.exe` (hoặc `%LOCALAPPDATA%\MoFu\models`). Các bản `0.1.x`/`0.2.x` cũ đã có `models\` cạnh `MoFu.exe` vẫn chạy bình thường, không cần tải lại.
 
