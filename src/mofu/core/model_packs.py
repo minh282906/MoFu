@@ -14,6 +14,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Callable
 
+from mofu.core import net
 from mofu.core.messages import Bilingual
 
 PACK_TAG = "models-v1"
@@ -114,7 +115,7 @@ def _open(url: str, timeout: float, headers: dict[str, str] | None = None):
     if headers:
         req_headers.update(headers)
     req = urllib.request.Request(url, headers=req_headers)
-    return urllib.request.urlopen(req, timeout=timeout)
+    return net.open_url(req, timeout)
 
 
 def fetch_sums(base_url: str, timeout: float = 20) -> dict[str, str]:
@@ -123,6 +124,8 @@ def fetch_sums(base_url: str, timeout: float = 20) -> dict[str, str]:
     try:
         with _open(url, timeout) as resp:
             text = resp.read(65536).decode("utf-8", "replace")
+    except net.CertificateProblem:
+        raise
     except (OSError, urllib.error.URLError) as exc:
         raise Bilingual(
             f"Không tải được danh sách kiểm tra model ({exc}). Hãy kiểm tra mạng rồi thử lại.",
@@ -251,6 +254,8 @@ def download_pack(
                 f"Không tải được {archive_name} (HTTP {exc.code}). Bạn có thể thử tải lại sau.",
                 f"Could not download {archive_name} (HTTP {exc.code}). You can retry later.",
             ) from exc
+        except net.CertificateProblem:
+            raise
         except (OSError, urllib.error.URLError) as exc:
             raise Bilingual(
                 f"Mất kết nối khi tải {archive_name} ({exc}). Tiến độ đã giữ lại để tải tiếp.",

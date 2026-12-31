@@ -16,6 +16,8 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
+from mofu.core import net
+
 REPOSITORY = "minh282906/MoFu"
 RELEASES = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=20"
 OFFICIAL = f"https://github.com/{REPOSITORY}/releases/"           # files are fetched from here and nowhere else
@@ -37,7 +39,7 @@ def _source() -> tuple[str, str]:
 
 def _open(url: str, timeout: float):
     request = urllib.request.Request(url, headers={"User-Agent": "MoFu", "Accept": "application/vnd.github+json"})
-    return urllib.request.urlopen(request, timeout=timeout)
+    return net.open_url(request, timeout)
 
 
 def newest(releases: list, current: str, prefix: str = OFFICIAL) -> dict | None:

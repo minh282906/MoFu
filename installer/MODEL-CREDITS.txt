@@ -46,3 +46,8 @@ The models in the "models" folder are the work of others and keep their own lice
    https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project
    Licence: CC BY-SA 4.0  https://creativecommons.org/licenses/by-sa/4.0/
    Changed: only words of two kanji or more and their readings are kept.
+
+9. Root certificates used to connect to GitHub (certifi/cacert.pem)
+   certifi, the Mozilla list of trusted certificate authorities
+   https://github.com/certifi/python-certifi
+   Licence: MPL-2.0, see licenses/certifi-LICENSE.txt
