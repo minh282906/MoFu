@@ -181,6 +181,7 @@ LONE_MARK = "\u3099"
 VOICED = "がぎぐげござじずぜぞだぢづでどばびぶべぼガギグゲゴザジズゼゾダヂヅデドバビブベボヴ"
 LATIN_SURE = 0.75              # Latin lettering read less surely than this on the mean is shown to the other reader
 DOUBTFUL_READ = 0.6            # a block with a character less sure than this is read again closer to the text
+SURE_LEANING = 0.8            # a slanted hand-drawn line read less surely than this is read at other angles too
 SURE_PASSAGE, LONG_PASSAGE = 0.9, 5      # so many even columns read less surely than this are read one by one
 DOUBTFUL_LETTER = 0.5         # a letter the reader is less sure of than this is looked at again in its own column
 LEANING_SURE = 0.9             # mean probability every column of a leaning block must be read with
@@ -304,7 +305,7 @@ def _alone(text: str) -> bool:
     """Whether text is one of the marks that make a line by themselves: !? or "×"."""
     return bool(_SHOUT.fullmatch(text) or _QUOTED.fullmatch(text))
 
-
+
 def without_edges(crop: Image.Image) -> Image.Image:
     """crop with whatever runs off its edges painted over: what is left is print, not the drawing behind it."""
     page = np.array(crop.convert("RGB"))
@@ -4208,6 +4209,22 @@ class LocalOcr:
         slanted text upright, or quad (4 [x, y] corners on page) perspective-warps 3D text upright before OCR."""
         return self._thread.run(lambda: self._with_less_memory(lambda: self._read_region_now(path, region, angle, quad)))
 
+    def _by_turning(self, crop: Image.Image, text: str) -> str:
+        """A short level line in a slanted hand-drawn frame, read again a few degrees each way when the reader is
+        unsure of it: a frame never leans quite as the lettering does, and a letter is lost sooner than made up, so
+        the longest text seen twice is kept."""
+        if (not self.furigana or self._reader is None or crop.width < 2 * crop.height or ruby.MARKED.search(text)
+                or not 2 <= len(_LETTER.findall(text)) <= 8):
+            return text
+        probs = self._read_scored(crop)[1]
+        if not probs or sum(probs) / len(probs) >= SURE_LEANING:
+            return text
+        looks = [crop, *(crop.convert("RGB").rotate(turn, Image.Resampling.BICUBIC, expand=True, fillcolor="white")
+                         for turn in (-12, -8, -4, 4))]
+        seen = [self._vlm_text(look) for look in looks]
+        twice = [s for s in seen if seen.count(s) >= 2 and len(_LETTER.findall(s)) >= 2 and not looped(s)]
+        return max(twice, key=lambda s: (len(s), seen.count(s)), default=text)
+
     def _region_text_ok(self, crop: Image.Image, gray: np.ndarray, box: tuple,
                         text: str, from_detector: bool) -> str:
         """Drop hallucinated dots or stray single strokes when a hand-drawn region holds only artwork."""
@@ -4398,6 +4415,8 @@ class LocalOcr:
                 manual_fallback = True
         if not found:
             raw_text = self._read_speech(crop, crop_gray, (0, 0, *crop.size), require_dark_patch=False, region_check=True)
+            if warped_shape:
+                raw_text = self._by_turning(crop, raw_text)
             text = self._region_text_ok(crop, crop_gray, (0, 0, *crop.size), raw_text, from_detector=False)
             if text:
                 found = [(text, (0, 0, *crop.size), False)]
