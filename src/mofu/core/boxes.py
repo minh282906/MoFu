@@ -5,6 +5,8 @@ from __future__ import annotations
 
 from difflib import SequenceMatcher
 
+import numpy as np
+
 from mofu.core import panels as layout
 
 NESTED_SHARE = 0.8             # a box lying this much inside a larger one is the same text again
@@ -97,6 +99,84 @@ def parted_columns(boxes: list[tuple]) -> list[tuple]:
                 elif b[2] > a[2]:
                     out[i] = (*a[:2], b[0], a[3])
     return [b for b in out if b]
+
+
+def even_columns(gray: np.ndarray, box: tuple) -> list[tuple[int, int]]:
+    """[(left, right)] of the columns in box, left to right, when they are of one size, start level and stand evenly
+    apart, as in one printed passage; [] otherwise (furigana, an outline or a wider gap between two speeches)."""
+    x1, y1, x2, y2 = (int(max(0, v)) for v in box[:4])
+    ink = gray[y1:y2, x1:x2] < 140
+    if not ink.size or ink.mean() > 0.4:
+        return []
+    edges = np.flatnonzero(np.diff(np.r_[0, ink.any(axis=0).astype(np.int8), 0]))
+    columns = [(int(s), int(e)) for s, e in zip(edges[::2], edges[1::2])]
+    if len(columns) < 4:
+        return []
+    size = float(np.median([e - s for s, e in columns]))
+    steps = np.diff([(s + e) / 2 for s, e in columns])
+    tops = [int(np.argmax(ink[:, s:e].any(axis=1))) for s, e in columns]
+    if (size < 6 or any(not 0.7 * size <= e - s <= 1.4 * size for s, e in columns)
+            or np.ptp(steps) > 0.2 * np.median(steps) or np.ptp(tops) > 1.2 * size):
+        return []
+    return [(x1 + s, x1 + e) for s, e in columns]
+
+
+def level_line_apart(box: tuple, lines: list[tuple]) -> list[tuple]:
+    """[upper, lower] of an upright box that holds one upright line and one level line (a publisher under the author on
+    a spine) more than a letter apart; [] otherwise. The lines are seen even where a drawing fills the gap."""
+    if box[3] - box[1] < 2.5 * (box[2] - box[0]):
+        return []
+    held = [q for q in lines if overlap_area(box, q) >= 0.7 * area(q)]
+    if len(held) != 2:
+        return []
+    upper, lower = sorted(held, key=lambda q: q[1])
+    level, upright = sorted(held, key=lambda q: (q[3] - q[1]) / max(1, q[2] - q[0]))
+    letter = max(upright[2] - upright[0], level[3] - level[1])
+    if (level[2] - level[0] < 1.4 * (level[3] - level[1]) or upright[3] - upright[1] < 2.5 * (upright[2] - upright[0])
+            or lower[1] - upper[3] < 0.8 * letter):            # each line is seen with a margin: 1.1 letters of print
+        return []
+    cut = (upper[3] + lower[1]) / 2
+    return [(*box[:3], int(min(cut, upper[3] + 0.4 * letter))), (box[0], int(max(cut, lower[1] - 0.4 * letter)), *box[2:4])]
+
+
+def join_passages(gray: np.ndarray, first: list[tuple], second: list[tuple]) -> list[tuple]:
+    """first, with a passage it cut in two between or through its columns made one box again, where the second
+    detector is sure of one box round both."""
+    for whole in second:
+        held = [b for b in first if b[5] == TEXT_CLASS and overlap_area(whole, b) >= 0.85 * area(b)]
+        for a in held:
+            for b in held:
+                if (a not in first or b not in first or not a[0] < b[0]
+                        or min(a[3], b[3]) - max(a[1], b[1]) < 0.7 * (max(a[3], b[3]) - min(a[1], b[1]))):
+                    continue
+                both = (a[0], min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+                if not any(c is not a and c is not b and overlap_area(both, c) > 0 for c in first) and even_columns(gray, both):
+                    first = [c for c in first if c is not a and c is not b] + [(*both, max(a[4], b[4]), TEXT_CLASS)]
+    return first
+
+
+def to_the_end(gray: np.ndarray, first: list[tuple], second: list[tuple]) -> list[tuple]:
+    """first, with an upright box beside another one taken down to where its last column ends (……と。 in smaller
+    letters), when the second detector is sure of a box round both that reaches so far."""
+    for whole in second:
+        held = [b for b in first if b[5] == TEXT_CLASS and overlap_area(whole, b) >= 0.85 * area(b)]
+        for box in held if len(held) > 1 else []:
+            x1, y1, x2, y2 = (int(max(0, v)) for v in box[:4])
+            far = int(min(whole[3], y2 + 0.25 * (y2 - y1), gray.shape[0]))
+            ink = gray[y1:y2, x1:x2] < 140
+            edges = np.flatnonzero(np.diff(np.r_[0, ink.any(axis=0).astype(np.int8), 0]))
+            if y2 - y1 < 1.5 * (x2 - x1) or len(edges) < 4 or ink.mean() > 0.4:
+                continue
+            letter = float(np.median(edges[1::2] - edges[::2]))
+            end = y2
+            for y in np.flatnonzero((gray[y2:far, x1:x2] < 140).any(axis=1)):
+                if y2 + y - end > 0.6 * letter:
+                    break
+                end = y2 + int(y) + 1
+            longer = (*box[:3], float(end), *box[4:])
+            if end - y2 >= 0.6 * letter and not any(c is not box and overlap_area(longer, c) > overlap_area(box, c) for c in first):
+                first = [longer if c is box else c for c in first]
+    return first
 
 
 def same_row(box: tuple, text: str, other: tuple, seen: str) -> bool:

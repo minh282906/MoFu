@@ -11,7 +11,18 @@ from PIL import Image, ImageDraw
 
 from mofu.core import panels as layout
 from mofu.core import ruby
-from mofu.core.boxes import contact_padded, drop_nested, label_candidates, parted_columns, reading_order, same_row
+from mofu.core.boxes import (
+    contact_padded,
+    drop_nested,
+    even_columns,
+    join_passages,
+    label_candidates,
+    level_line_apart,
+    parted_columns,
+    reading_order,
+    same_row,
+    to_the_end,
+)
 from mofu.core.detectors import (
     DETECTOR_LABELS,
     DetectSettings,
@@ -3690,6 +3701,47 @@ class TestFixesOfV029(unittest.TestCase):
         self.assertEqual(put("｜例《たと》えばの何処かに", ["たと", "とこ"], lambda: ["たと", "どこ"]), "｜例《たと》えばの｜何処《どこ》かに")
         self.assertEqual(put("の何処かに", ["とこ"], lambda: ["とこ"]), "の何処かに")
         self.assertEqual(put("｜例《たと》えばの何処かに", ["たと"], lambda: self.fail("nothing left over")), "｜例《たと》えばの何処かに")
+
+
+class PassageCutInTwo(unittest.TestCase):
+    """A blurb of even columns that the first detector cut in two through one of them; the second sees it whole."""
+
+    @staticmethod
+    def _page(lefts: list[int]) -> np.ndarray:
+        gray = np.full((500, 400), 255, dtype=np.uint8)
+        for left in lefts:
+            for top in range(50, 350, 20):
+                gray[top:top + 14, left:left + 14] = 0
+        return gray
+
+    def test_even_columns_are_joined(self) -> None:
+        gray = self._page([100, 127, 154, 181, 208, 235])
+        halves = [(98, 48, 170, 350, 0.7, 0), (160, 48, 251, 350, 0.5, 0)]
+        self.assertEqual(join_passages(gray, halves, [(90, 40, 260, 360, 0.95, 0)]), [(98, 48, 251, 350, 0.7, 0)])
+        self.assertEqual(join_passages(gray, halves, []), halves)
+        self.assertEqual(len(even_columns(gray, (98, 48, 251, 350))), 6)
+
+    def test_two_speeches_stay_apart(self) -> None:
+        halves = [(98, 48, 170, 350, 0.7, 0), (193, 48, 264, 350, 0.5, 0)]
+        for page in (self._page([100, 127, 154, 195, 222, 249]), self._page([100, 127, 154, 181, 208, 235])):
+            page[40:360, 173:175] = 0                       # the outline between two balloons
+            self.assertEqual(join_passages(page, halves, [(90, 40, 270, 360, 0.95, 0)]), halves)
+        self.assertEqual(join_passages(self._page([100, 127, 154, 195, 222, 249]), halves, [(90, 40, 270, 360, 0.95, 0)]), halves)
+
+    def test_a_level_line_under_an_upright_one(self) -> None:
+        spine, author, publisher = (0, 1421, 42, 1638), (3, 1424, 31, 1573), (0, 1600, 35, 1625)
+        self.assertEqual(level_line_apart(spine, [publisher, author, (300, 0, 320, 90)]), [(0, 1421, 42, 1584), (0, 1588, 42, 1638)])
+        self.assertEqual(level_line_apart(spine, [author, (0, 1580, 35, 1605)]), [])        # right under it
+        self.assertEqual(level_line_apart(spine, [author, (3, 1600, 28, 1636)]), [])        # goes on upright
+
+    def test_small_letters_under_the_last_column(self) -> None:
+        gray = self._page([100, 127, 208, 235])
+        for top in range(350, 400, 6):
+            gray[top:top + 2, 106:108] = 0                  # ......
+        gray[470:480, 100:110] = 0                          # something else further down
+        boxes = [(94, 48, 148, 346, 0.4, 0), (202, 48, 256, 346, 0.7, 0)]
+        ends = [b[3] for b in to_the_end(gray, boxes, [(90, 40, 260, 420, 0.95, 0)])]
+        self.assertEqual(ends, [400, 346])
 
 
 if __name__ == "__main__":

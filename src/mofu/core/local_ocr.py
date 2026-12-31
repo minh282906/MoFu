@@ -42,7 +42,10 @@ from mofu.core.boxes import (
     contact_padded,
     drop_lumps,
     drop_nested,
+    even_columns,
+    join_passages,
     label_candidates,
+    level_line_apart,
     merge_effects,
     next_to,
     overlap_area,
@@ -52,6 +55,7 @@ from mofu.core.boxes import (
     same_row,
     seen_twice,
     to_box_2d,
+    to_the_end,
 )
 from mofu.core.detectors import (
     DARK_BORDER,
@@ -177,6 +181,7 @@ LONE_MARK = "\u3099"
 VOICED = "がぎぐげござじずぜぞだぢづでどばびぶべぼガギグゲゴザジズゼゾダヂヅデドバビブベボヴ"
 LATIN_SURE = 0.75              # Latin lettering read less surely than this on the mean is shown to the other reader
 DOUBTFUL_READ = 0.6            # a block with a character less sure than this is read again closer to the text
+SURE_PASSAGE, LONG_PASSAGE = 0.9, 5      # so many even columns read less surely than this are read one by one
 DOUBTFUL_LETTER = 0.5         # a letter the reader is less sure of than this is looked at again in its own column
 LEANING_SURE = 0.9             # mean probability every column of a leaning block must be read with
 WEAK_EFFECT_FLOOR = 0.1        # the first detector's own doubtful effects (ばーん in white on a dark tone, seen at 0.20)
@@ -1525,6 +1530,8 @@ class LocalOcr:
         another text, each surer than the first (on the whole or at its least sure character, which may be another
         one each time), and with no fewer letters."""
         text, probs = first or self._read_scored(crop)
+        if by_column := self._read_long_passage(crop, inner, text, probs):
+            return by_column
         if looped(text) or gibberish(text):
             return self._read_checked_fallback(crop)
         if probs and not _LETTER.search(text) and sum(probs) / len(probs) < GUESSED_MARKS:
@@ -1649,6 +1656,46 @@ class LocalOcr:
         fuller = [t for t in plain if len(t) == len(text) and plain.count(t) > 1 and any(
             t == text[:m.start()] + t[m.start()] + text[m.end():] for m in re.finditer(LONE_MARK, text))]
         return bare if bare in plain or not fuller else fuller[0]
+
+    def _read_long_passage(self, crop: Image.Image, inner: tuple, text: str, probs: list[float]) -> str:
+        """The columns of a long passage in small print read one by one, where the whole is read with doubt: made small
+        enough to be seen at once, its letters are guessed at. "" when it is no such passage or a column is unsure too."""
+        if probs and sum(probs) / len(probs) >= SURE_PASSAGE and not looped(text) and not gibberish(text):
+            return ""
+        gray = np.asarray(crop.convert("L"), dtype=np.uint8)
+        columns, dark = even_columns(gray, inner), gray < 140
+        if len(columns) < LONG_PASSAGE:
+            return ""
+        room = max(2, min(b[0] - a[1] for a, b in zip(columns, columns[1:])) // 2)
+        top, bottom = max(0, int(inner[1]) - 8), min(crop.height, int(inner[3]) + 8)
+        lines = []
+        for left, right in reversed(columns):
+            line, sure = self._read_scored(crop.crop((max(0, left - room), top, min(crop.width, right + room), bottom)))
+            if not sure or sum(sure) / len(sure) < SURE_PASSAGE or looped(line) or gibberish(line):
+                return ""
+            # one stroke well longer than a letter is a dash (――), which reads as the ー of a drawn-out vowel
+            thin = [0 < n <= 0.3 * (right - left) for n in dark[top:bottom, left:right].sum(axis=1)]
+            dashes = sum(len(list(run)) >= 1.3 * (right - left) for there, run in groupby(thin) if there)
+            lines.append(line.replace("ー", "――") if dashes and dashes == line.count("ー") else line)
+        return "".join(lines)
+
+    def _last_column(self, crop: Image.Image, inner: tuple, text: str) -> str:
+        """text with the small letters that end its last column (……と。), when the column read alone goes on after
+        what text ends with."""
+        dark = np.asarray(crop.convert("L"), dtype=np.uint8)[int(inner[1]):int(inner[3]), int(inner[0]):int(inner[2])] < 140
+        edges = np.flatnonzero(np.diff(np.r_[0, dark.any(axis=0).astype(np.int8), 0]))
+        if len(edges) < 4:
+            return text
+        left, right = int(inner[0]) + int(edges[0]), int(inner[0]) + int(edges[1])
+        room, start = max(2, int(edges[2] - edges[1]) // 4), text.rstrip("。")
+        ends = set()
+        for pad in (8, 14):
+            line, sure = self._read_scored(crop.crop((max(0, left - room), max(0, int(inner[1]) - pad),
+                                                      right + room, min(crop.height, int(inner[3]) + pad))))
+            at = line.rfind(start[-6:]) if len(start) >= 6 and sum(sure) >= SURE_PASSAGE * len(sure) else -1
+            ends.add(line[at + 6:] if at >= 0 else "")
+        rest = ends.pop()
+        return start + rest if not ends and len(text) - len(start) < len(rest) <= 4 else text
 
     def _columns_alone(self, crop: Image.Image, inner: tuple, text: str) -> str:
         """text, with a letter mended that both readers see otherwise when its column is all they are shown: a も leaning
@@ -2229,6 +2276,15 @@ class LocalOcr:
                 trimmed = self._trim_ogkalu_box(box, taken)
                 if trimmed is not None and not is_blank(image, trimmed):
                     first.append((*trimmed[:4], max(trimmed[4], used.conf + 0.001), trimmed[5]))
+        surer = [b for b in second if b[5] == TEXT_CLASS and b[4] >= 0.85]
+        if surer:
+            gray = np.asarray(image.convert("L"), dtype=np.uint8)
+            sure = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
+            joined = join_passages(gray, sure, surer)
+            whole = to_the_end(gray, joined, surer)
+            self._lengthened = [b[:4] for b in whole if b not in joined]
+            self._skip_tighten.extend(b[:4] for b in whole if b not in sure)
+            first = [b for b in first if b not in sure or b in whole] + [b for b in whole if b not in sure]
         all_taken = [b for b in first if b[5] == TEXT_CLASS and b[4] > used.conf]
         dark_rescued = self._rescue_dark_ogkalu(image, og_all, all_taken, used)
         first.extend(dark_rescued)
@@ -2287,6 +2343,7 @@ class LocalOcr:
         self._small_panels = []
         self._parts_seen = []
         self._parted = []
+        self._lengthened = []
         self._page_lines = []
         for kept in (self._sure_of, self._seen_in, self._agreed):
             kept.clear()
@@ -2349,6 +2406,10 @@ class LocalOcr:
                 split = split_wide_gap(gray, box)
             if len(split) <= 1 and not region_check:
                 split = split_spaced_column(gray, box)
+            if len(split) <= 1 and not region_check and box[3] - box[1] >= 2.5 * (box[2] - box[0]):
+                if lines is None:
+                    lines = self._line_boxes(image)
+                split = level_line_apart(box, [q[:4] for q in lines])
             if len(split) > 1:
                 c = conf_by_box.get(box, 1.0)
                 for p in split:
@@ -2404,6 +2465,9 @@ class LocalOcr:
             else:
                 text = self._read_speech(crop, gray, box, region_check=True) if region_check else self._read_speech(
                     crop, gray, box, inner=(box[0] - crop_box[0], box[1] - crop_box[1], box[2] - crop_box[0], box[3] - crop_box[1]))
+                if text and box in self._lengthened:
+                    text = self._last_column(crop, (box[0] - crop_box[0], box[1] - crop_box[1],
+                                                    box[2] - crop_box[0], box[3] - crop_box[1]), text)
             if not region_check and raw and (freed := self._line_among_effects(image, box, text, merge_effects(raw))):
                 text, line_box, shown = freed
                 shown_gray = np.asarray(shown.convert("L"), dtype=np.uint8)
